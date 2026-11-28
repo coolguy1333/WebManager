@@ -52,7 +52,12 @@
     </div>
     <div class="card-body stack">
       {% if github %}
-      <p>Connected as <strong>@{{ github.login }}</strong>{% if github.connected_at %} since {{ ui.when(github.connected_at) }}{% endif %}. Your sources on github.com use it to get updates.</p>
+      <p>Connected as <strong>@{{ github.login }}</strong>{% if github.connected_at %} since {{ ui.when(github.connected_at) }}{% endif %}{% if github.kind == "app" %}, read-only{% endif %}. Your sources on github.com use it to get updates.</p>
+      {% if github.reconnect %}
+      <div class="alert warning" data-github-reconnect>{{ ui.icon('shield') }}<div class="alert-body"><strong>Reconnect for read-only access</strong>This connection was made before WebManager's read-only GitHub app and can read and write all your repositories. Reconnect to give WebManager read access to only the repositories you choose; it keeps working until you do.<div class="actions mt-8"><a class="btn btn-sm btn-primary" href="{{ url_for('github.connect') }}">Reconnect for read-only access</a></div></div></div>
+      {% elif github.kind == "app" and github_install_url %}
+      <p class="hint">WebManager reads the repositories you gave its GitHub app. To add more, or another organisation, <a href="{{ github_install_url }}" rel="noopener">install the app there</a>.</p>
+      {% endif %}
       <div class="actions">
         <a class="btn btn-primary" href="{{ url_for('github.repositories') }}">{{ ui.icon('git', 14) }}Pick a repository</a>
         <form method="post" action="{{ url_for('github.disconnect') }}" data-confirm="Disconnect GitHub? Your sources from private GitHub repositories stop updating until you connect again.">
@@ -60,7 +65,7 @@
         </form>
       </div>
       {% elif github_ready %}
-      <p class="hint">GitHub asks you to allow WebManager to read your repositories. You can disconnect any time here or in GitHub's settings (Applications).</p>
+      <p class="hint">{% if github_install_url %}WebManager only reads your code: you sign in to GitHub, then install WebManager's GitHub app on the accounts or organisations whose repositories you want, choosing which ones.{% else %}GitHub asks you to allow WebManager to read your repositories.{% endif %} You can disconnect any time here or in GitHub's settings (Applications).</p>
       <div class="actions"><a class="btn btn-primary" href="{{ url_for('github.connect') }}">{{ ui.icon('git', 14) }}Connect GitHub</a></div>
       {% else %}
       <p class="muted">GitHub isn't set up on this server yet.{% if user.is_admin %} Set it up under <a href="{{ url_for('admin.dashboard', section='updates') }}#github-app">System → Settings → GitHub</a>.{% else %} Ask an administrator.{% endif %}</p>
