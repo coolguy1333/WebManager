@@ -105,9 +105,9 @@
   {% endcall %}
 
   {% call topic("limits", "Limits and plans", "grid") %}
-    <p>{% if super_admin %}You're a super admin: none of these limits apply to you.{% else %}Your plan sets these; an administrator can give you custom limits instead. 0 or "unlimited" means no limit.{% endif %} See what you've used on <a href="{{ url_for('deployments.account') }}"><strong>Your account</strong></a>.</p>
+    <p>{% if super_admin %}You're a super admin: none of these limits apply to you.{% elif custom_limits %}An administrator set some of these for you instead of your plan's. "Unlimited" means no limit.{% else %}Your {{ plan.name ~ " plan" if plan else "plan" }} sets these; an administrator can give you custom limits instead. "Unlimited" means no limit.{% endif %} See what you've used on <a href="{{ url_for('deployments.account') }}"><strong>Your account</strong></a>.</p>
     <table class="table">
-      <thead><tr><th>Limit</th><th>{% if super_admin %}Applies to others{% else %}Yours{% endif %}</th><th>When you reach it</th></tr></thead>
+      <thead><tr><th>Limit</th><th>Yours</th><th>When you reach it</th></tr></thead>
       <tbody>
         <tr><td>Sites (websites and apps together)</td><td>{{ quota.sites.limit or "unlimited" }}</td><td>You can't deploy more until you delete one.</td></tr>
         {% if apps_enabled %}<tr><td>Apps</td><td>{% if can_host_apps %}{{ quota.apps.limit or "unlimited" }}{% else %}not included{% endif %}</td><td>You can't deploy more apps.</td></tr>{% endif %}
@@ -194,7 +194,7 @@
       <tbody>
         <tr><td><code>type</code></td><td>Yes</td><td>Always <code>"app"</code>.</td></tr>
         <tr><td><code>health</code></td><td>Yes</td><td>A path starting with <code>/</code> (up to 200 characters) that answers 2xx or 3xx once the app is ready. Redirects count as ready.</td></tr>
-        <tr><td><code>memory_mb</code></td><td>No</td><td>Memory the app gets, a whole number from 64 to 4096. Default {{ config.APP_DEFAULT_MEMORY_MB }}. Never more than your per-app limit; the app's <strong>Resources</strong> page can change it.</td></tr>
+        <tr><td><code>memory_mb</code></td><td>No</td><td>Memory the app gets, a whole number from 64 to 4096. Default {{ app_defaults.memory_mb }}. Never more than your per-app limit; the app's <strong>Resources</strong> page can change it.</td></tr>
         <tr><td><code>env</code></td><td>No</td><td>Up to 100 settings, shown on the app's <strong>Variables</strong> page.</td></tr>
       </tbody>
     </table>
@@ -271,8 +271,8 @@
     <table class="table">
       <thead><tr><th>Limit</th><th>Default</th><th>When the app hits it</th></tr></thead>
       <tbody>
-        <tr><td>Memory</td><td>its <code>memory_mb</code>, else {{ config.APP_DEFAULT_MEMORY_MB }} MB{% if can_host_apps %}; you may go up to {{ app_caps.memory_mb }} MB{% endif %}</td><td>There's no swap: the process is stopped by the system (out of memory) and the app restarts. If it keeps happening, raise memory on the <strong>Resources</strong> page or make the app use less.</td></tr>
-        <tr><td>CPU</td><td>{{ '%g'|format(config.APP_CPUS) }} CPU{% if can_host_apps %}; up to {{ '%g'|format(app_caps.cpus) }}{% endif %}</td><td>The app is slowed down, never stopped.</td></tr>
+        <tr><td>Memory</td><td>its <code>memory_mb</code>, else {{ app_defaults.memory_mb }} MB{% if can_host_apps %}; you may go up to {{ app_caps.memory_mb }} MB{% endif %}</td><td>There's no swap: the process is stopped by the system (out of memory) and the app restarts. If it keeps happening, raise memory on the <strong>Resources</strong> page or make the app use less.</td></tr>
+        <tr><td>CPU</td><td>{{ '%g'|format(app_defaults.cpus) }} CPU{% if can_host_apps %}; up to {{ '%g'|format(app_caps.cpus) }}{% endif %}</td><td>The app is slowed down, never stopped.</td></tr>
         <tr><td>Processes and threads</td><td>256</td><td>Starting another one fails (your code gets an error).</td></tr>
         <tr><td>/tmp</td><td>64 MB</td><td>Writes fail with "no space left".</td></tr>
       </tbody>
@@ -335,7 +335,7 @@
       <li>Choose the domain when you deploy, or in a site's Settings.</li>
     </ol>
     <ul>
-      <li>Only you and super admins see or use your domains; they never appear in anyone else's list.</li>
+      <li>Your domains are private to your account.</li>
       <li>A domain someone already added, a blocked one, the dashboard's own address, or one under (or above) a shared domain can't be added.</li>
       <li>Removing a domain (or deleting the account) moves its sites to a shared domain under their own name, or stops them if that's not possible. You're warned which sites first.</li>
     </ul>
