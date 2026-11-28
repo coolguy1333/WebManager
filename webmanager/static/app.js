@@ -841,6 +841,11 @@ if (docTopics.length) {
   };
   openFromHash();
   window.addEventListener("hashchange", openFromHash);
+  // A contents link to the topic already in the address bar fires no
+  // hashchange: open it anyway.
+  document.querySelectorAll('.docs a[href^="#"]').forEach((link) => {
+    link.addEventListener("click", () => window.setTimeout(openFromHash, 0));
+  });
   const empty = document.querySelector("[data-doc-empty]");
   const groups = [...document.querySelectorAll(".doc-group")];
   docSearch?.addEventListener("input", () => {
@@ -1051,7 +1056,7 @@ document.querySelectorAll("[data-health]").forEach((panel) => {
 // ---------- Copy buttons ----------
 document.querySelectorAll("[data-copy]").forEach((button) => {
   button.addEventListener("click", async () => {
-    const source = button.closest(".copy-row, [data-copy-scope]")?.querySelector("[data-copy-source]");
+    const source = button.closest(".copy-row, .doc-file, [data-copy-scope]")?.querySelector("[data-copy-source]");
     if (!source) return;
     const text = source.textContent.trim();
     try {
