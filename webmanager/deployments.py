@@ -1782,6 +1782,8 @@ def app_resources(site_id):
 @bp.get("/docs")
 @login_required
 def docs():
+    from .plans import plan_for
+
     database = get_db()
     user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
     owner = app_limits.owner_caps(database, user["id"], current_app.config)
@@ -1793,6 +1795,13 @@ def docs():
         github_ready=github.client(database) is not None,
         quota=quotas.summary(database, user["id"]),
         app_caps=app_limits.caps(current_app.config, bool(user["is_admin"]), owner),
+        app_defaults=app_limits.defaults(current_app.config, None, owner),
+        plan=None if user["is_admin"] else plan_for(database, user),
+        custom_limits=not user["is_admin"] and any(
+            user[column] is not None for column in (
+                "max_sites", "max_sources", "max_apps", "app_max_memory_mb", "app_max_cpus",
+                "can_add_domains", "max_domains")
+        ),
         domain_allowance=own_domains.allowance(database, user),
         site_domains=available_domains(database),
         point_to=dashboard_hostname(),

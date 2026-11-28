@@ -171,3 +171,77 @@ class GuideTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DocsFollowThePlanTests(unittest.TestCase):
+    """The docs show each reader the limits they really have."""
+
+    setUp_base = base.WebManagerTestCase.setUp
+    tearDown = base.WebManagerTestCase.tearDown
+    add_user = base.WebManagerTestCase.add_user
+    login_user = base.WebManagerTestCase.login_user
+
+    def setUp(self):
+        self.setUp_base()
+        self.app.config["APPS_ENABLED"] = True
+
+    def limits_for(self, name, plan=None, admin=False, **overrides):
+        from webmanager.db import get_db
+
+        user_id = self.add_user(name, f"{name}@example.com", is_admin=admin)
+        with self.app.app_context():
+            database = get_db()
+            if plan:
+                database.execute("UPDATE users SET plan_id = (SELECT id FROM plans WHERE name = ?) WHERE id = ?",
+                                 (plan, user_id))
+            for column, value in overrides.items():
+                database.execute(f"UPDATE users SET {column} = ? WHERE id = ?", (value, user_id))
+            database.commit()
+        self.login_user(user_id)
+        page = self.client.get("/docs").get_data(as_text=True)
+        table = page[page.index('id="limits"'):page.index('id="static-folders"')]
+        rows = {name: re.sub("<[^>]+>", "", value) for name, value in re.findall(r"<tr><td>([^<]+)</td><td>(.*?)</td>", table)}
+        return page, table, rows
+
+    def test_starter(self):
+        _page, table, rows = self.limits_for("starter", "Starter")
+        self.assertIn("Your Starter plan sets these", table)
+        self.assertEqual(rows["Sites (websites and apps together)"], "1")
+        self.assertEqual(rows["Apps"], "not included")
+        self.assertEqual(rows["Git sources"], "1")
+        self.assertEqual(rows["Your own domains"], "not included")
+        self.assertNotIn("Memory per app", rows)
+
+    def test_advanced(self):
+        from webmanager import app_limits
+
+        _page, table, rows = self.limits_for("advanced", "Advanced")
+        caps = app_limits.caps(self.app.config, False, {"memory_mb": self.app.config["APP_MAX_MEMORY_MB"],
+                                                        "cpus": self.app.config["APP_MAX_CPUS"]})
+        self.assertEqual((rows["Sites (websites and apps together)"], rows["Apps"], rows["Git sources"]),
+                         ("20", "5", "10"))
+        self.assertEqual(rows["Memory per app"], f"up to {caps['memory_mb']} MB")
+        self.assertEqual(rows["Your own domains"], "3")
+
+    def test_custom_limits_win_and_say_so(self):
+        from webmanager.db import get_db
+
+        with self.app.app_context():
+            get_db().execute("UPDATE plans SET can_host_apps = 1 WHERE name = 'Basic'")
+            get_db().commit()
+        page, table, rows = self.limits_for("custom", max_sites=7, max_apps=2, app_max_memory_mb=128,
+                                            app_max_cpus=0.25, can_add_domains=1, max_domains=2)
+        self.assertIn("An administrator set some of these for you", table)
+        self.assertEqual((rows["Sites (websites and apps together)"], rows["Apps"]), ("7", "2"))
+        self.assertEqual((rows["Memory per app"], rows["CPUs per app"]), ("up to 128 MB", "up to 0.25"))
+        self.assertEqual(rows["Your own domains"], "2")
+        # The default an app gets can't be above its cap.
+        self.assertIn("else 128 MB", page)
+        self.assertIn("<td>0.25 CPU;", page)
+        self.assertIn("Default 128.", page)
+
+    def test_super_admin(self):
+        _page, table, rows = self.limits_for("root", admin=True)
+        self.assertIn("none of these limits apply to you", table)
+        self.assertIn("<th>Yours</th>", table)
+        self.assertEqual(rows["Sites (websites and apps together)"], "unlimited")

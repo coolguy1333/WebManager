@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.2.1
+
+### Fixes
+
+- **Docs follow each reader's plan.** The limits table says which plan (or
+  that an administrator set custom limits), and an app's default memory and
+  CPU shown in the docs never exceed the reader's own per-app cap. Super admins
+  see "Yours" instead of a misleading "Applies to others".
+- **Own domains.** The pages no longer say super admins can use your domains;
+  they're described as private to your account. Verification accepts a value
+  pasted with quotes, and explains when the DNS provider added the domain to
+  the record name twice.
+- Checked end to end with real Nginx: a verified own domain serves its site as
+  a subdomain and as the bare domain, other people can't use it, and removing
+  it moves the site to the shared domain. The TXT check was tested against a
+  real DNS server.
+
 ## 2.2.0
 
 ### New

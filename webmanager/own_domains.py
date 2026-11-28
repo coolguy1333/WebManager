@@ -135,8 +135,9 @@ def verify(database, domain, lookup=None) -> tuple[bool, str]:
     if domain["verified_at"]:
         return True, f"{domain['name']} is already verified."
     expected = record(domain)
+    lookup = lookup or txt_records
     try:
-        found = (lookup or txt_records)(expected["name"])
+        found = [_clean(value) for value in lookup(expected["name"])]
     except DNSLookupError as exc:
         return False, f"The DNS lookup didn't work ({exc}). Try again in a minute."
     if expected["value"] in found:
@@ -145,8 +146,22 @@ def verify(database, domain, lookup=None) -> tuple[bool, str]:
     if found:
         return False, (f"Found a TXT record at {expected['name']}, but not the right value. "
                        f"It must be exactly {expected['value']}.")
+    # A common slip: typing the whole name where the provider adds the domain
+    # itself, which makes _webmanager-verify.example.com.example.com.
+    doubled = f"{expected['name']}.{domain['name']}"
+    try:
+        if expected["value"] in [_clean(value) for value in lookup(doubled)]:
+            return False, (f"The record is at {doubled}: your DNS provider added the domain to the name "
+                           f"again. Change the record's name to just _webmanager-verify.")
+    except DNSLookupError:
+        pass
     return False, (f"No TXT record at {expected['name']} yet. Add it at your DNS provider; it can take "
                    "a few minutes (sometimes an hour) to show up.")
+
+
+def _clean(value: str) -> str:
+    """A TXT value as the person meant it: quotes pasted along are ignored."""
+    return str(value).strip().strip('"').strip()
 
 
 # ---------------------------------------------------------------------------
@@ -356,7 +371,7 @@ def _parse(message: bytes, ident: int) -> tuple[bool, list[str]]:
     return False, found
 
 
-def txt_records(name: str, timeout: float = 4.0) -> list[str]:
+def txt_records(name: str, timeout: float = 4.0, port: int = 53) -> list[str]:
     """TXT values at a name, from this server's resolvers. Raises
     DNSLookupError when no resolver answers."""
     name = name.rstrip(".")
@@ -371,12 +386,12 @@ def txt_records(name: str, timeout: float = 4.0) -> list[str]:
         try:
             with socket.socket(family, socket.SOCK_DGRAM) as udp:
                 udp.settimeout(timeout)
-                udp.sendto(query, (server, 53))
+                udp.sendto(query, (server, port))
                 answer, _ = udp.recvfrom(4096)
             truncated, found = _parse(answer, ident)
             if not truncated:
                 return found
-            with socket.create_connection((server, 53), timeout=timeout) as tcp:
+            with socket.create_connection((server, port), timeout=timeout) as tcp:
                 tcp.sendall(struct.pack("!H", len(query)) + query)
                 size = struct.unpack("!H", _recv_exact(tcp, 2))[0]
                 _truncated, found = _parse(_recv_exact(tcp, size), ident)
