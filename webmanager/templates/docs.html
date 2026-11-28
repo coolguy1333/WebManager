@@ -85,9 +85,14 @@
     {% if github %}
     <p>Your GitHub account <strong>@{{ github.login }}</strong> is connected. Paste any repository's https address, or <a href="{{ url_for('github.repositories') }}">pick it from your GitHub repositories</a>; private ones work too, and your sources on github.com keep updating through it.</p>
     {% else %}
-    <p><a href="{{ url_for('github.connect', next='repos') }}">Connect your GitHub account</a> (also on <a href="{{ url_for('deployments.account') }}#github">Your account</a>), allow WebManager to read your repositories, then pick one. No keys needed.</p>
+    <p><a href="{{ url_for('github.connect', next='repos') }}">Connect your GitHub account</a> (also on <a href="{{ url_for('deployments.account') }}#github">Your account</a>), {% if github_install_url %}then install WebManager's GitHub app where your repositories are{% else %}allow WebManager to read your repositories{% endif %}, then pick one. No keys needed.</p>
     {% endif %}
-    <p>Organisation repositories show once the organisation allows this server's GitHub app (organisation <em>Settings</em> → <em>Third-party access</em>). Disconnecting stops updates of your private GitHub sources until you connect again.</p>
+    {% if github_install_url %}
+    <p>WebManager's GitHub app can only <strong>read</strong> code (Contents and Metadata, read-only). You choose where it's installed (your account, or an organisation you manage) and which repositories it sees: <a href="{{ github_install_url }}" rel="noopener">install it or change its repositories</a>. Updates use a short-lived token for just that repository. {% if github and github.reconnect %}Your connection was made before the app: <a href="{{ url_for('deployments.account') }}#github">reconnect</a> for read-only access.{% endif %}</p>
+    {% else %}
+    <p>Organisation repositories show once the organisation allows this server's GitHub app (organisation <em>Settings</em> → <em>Third-party access</em>).</p>
+    {% endif %}
+    <p>Disconnecting stops updates of your private GitHub sources until you connect again.</p>
     {% endif %}
     {% if super_admin %}
     <h3>Any Git host: the server's deploy key (super admins only)</h3>
