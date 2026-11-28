@@ -17,12 +17,14 @@ from .access_control import (
     has_permission,
     site_access_levels,
 )
-from . import app_limits
+from . import app_limits, own_domains
 from .watchdog import uptime_summary
 from .analytics import aggregate_analytics
 from .db import get_db
 from .domains import (
     available_domains,
+    domain_usable_by,
+    dashboard_hostname,
     binding_hostname,
     blocked_domain_names,
     domain_root_owner,
@@ -396,6 +398,8 @@ def validate_site_domains(
     blocked = blocked_domain_names(database)
     allowed_blocked_domain_ids = set(allowed_blocked_domain_ids)
     for domain in domains:
+        if domain["id"] not in allowed_blocked_domain_ids and not domain_usable_by(domain, g.user):
+            raise ValueError("Unknown domain.")
         if (
             domain_is_blocked(domain["name"], blocked)
             and domain["id"] not in allowed_blocked_domain_ids
@@ -427,6 +431,8 @@ def validate_site_bindings(
     site_stub = {"slug": site_slug}
     for binding in bindings:
         domain = binding["domain"]
+        if domain["id"] not in allowed_blocked_domain_ids and not domain_usable_by(domain, g.user):
+            raise ValueError("Unknown domain.")
         if (
             domain_is_blocked(domain["name"], blocked)
             and domain["id"] not in allowed_blocked_domain_ids
@@ -916,8 +922,19 @@ def account():
 
     user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
     owner = app_limits.owner_caps(database, user["id"], current_app.config)
+    own = [
+        {**dict(row), "record": own_domains.record(row),
+         "removal_warning": own_domains.removal_warning(database, row["id"]),
+         "sites": own_domains.affected_sites(database, row["id"])}
+        for row in database.execute(
+            "SELECT * FROM domains WHERE owner_user_id = ? ORDER BY name COLLATE NOCASE", (user["id"],)
+        ).fetchall()
+    ]
     return render_template(
         "account.html",
+        own_domains=own,
+        domain_allowance=own_domains.allowance(database, user),
+        point_to=dashboard_hostname(),
         app_caps=app_limits.caps(current_app.config, bool(user["is_admin"]), owner),
         custom_app_caps=not user["is_admin"] and (
             user["app_max_memory_mb"] is not None or user["app_max_cpus"] is not None
@@ -930,6 +947,59 @@ def account():
             user[column] is not None for column in ("max_sites", "max_sources", "max_apps")
         ),
     )
+
+
+def _own_domain(domain_id: int):
+    """A domain on someone's own account, for its owner or a super admin
+    (404 for anyone else, so it can't be found by guessing)."""
+    domain = get_db().execute(
+        "SELECT * FROM domains WHERE id = ? AND owner_user_id IS NOT NULL", (domain_id,)
+    ).fetchone()
+    if domain is None or not (g.user["is_admin"] or domain["owner_user_id"] == g.user["id"]):
+        abort(404)
+    return domain
+
+
+@bp.post("/account/domains")
+@login_required
+def add_own_domain():
+    validate_csrf()
+    database = get_db()
+    try:
+        own_domains.add(database, g.user, request.form.get("domain", ""))
+    except ValueError as exc:
+        flash(str(exc), "error")
+    except sqlite3.IntegrityError:
+        database.rollback()
+        flash("That domain has already been added.", "error")
+    else:
+        database.commit()
+        flash("Added. Now prove it's yours with the DNS record shown below.", "success")
+    return redirect(url_for("deployments.account") + "#domains")
+
+
+@bp.post("/account/domains/<int:domain_id>/verify")
+@login_required
+def verify_own_domain(domain_id):
+    validate_csrf()
+    database = get_db()
+    domain = _own_domain(domain_id)
+    ok, message = own_domains.verify(database, domain)
+    database.commit()
+    flash(message, "success" if ok else "error")
+    return redirect(url_for("deployments.account") + "#domains")
+
+
+@bp.post("/account/domains/<int:domain_id>/delete")
+@login_required
+def remove_own_domain(domain_id):
+    validate_csrf()
+    database = get_db()
+    domain = _own_domain(domain_id)
+    outcomes = own_domains.release(database, domain["id"], current_app.extensions.get("runtime_manager"))
+    moved = own_domains.summary_outcomes(outcomes)
+    flash(f"Removed {domain['name']}." + (f" {moved}." if moved else ""), "success")
+    return redirect(url_for("deployments.account") + "#domains")
 
 
 def deploy_public_key() -> str | None:

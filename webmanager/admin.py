@@ -387,19 +387,23 @@ def dashboard():
 def domains_dashboard():
     if not is_admin():
         abort(403)
+    from . import own_domains
+
     database = get_db()
     domain_rows = database.execute(
         """
         SELECT domains.*,
+               owners.email AS owner_email, owners.username AS owner_username,
                COUNT(DISTINCT primary_sites.id)
                + COUNT(DISTINCT alias_sites.site_id) AS site_count
         FROM domains
+        LEFT JOIN users AS owners ON owners.id = domains.owner_user_id
         LEFT JOIN sites AS primary_sites
           ON primary_sites.domain_id = domains.id
         LEFT JOIN site_domain_aliases AS alias_sites
           ON alias_sites.domain_id = domains.id
         GROUP BY domains.id
-        ORDER BY domains.is_default DESC, domains.name COLLATE NOCASE
+        ORDER BY domains.owner_user_id IS NOT NULL, domains.is_default DESC, domains.name COLLATE NOCASE
         """
     ).fetchall()
     blocked = blocked_domain_names(database)
@@ -414,6 +418,8 @@ def domains_dashboard():
             **dict(domain),
             "is_blocked": domain_is_blocked(domain["name"], blocked),
             "is_dashboard": domain_is_dashboard(database, domain["name"]),
+            "removal_warning": own_domains.removal_warning(database, domain["id"])
+            if domain["owner_user_id"] is not None else "",
         }
         for domain in domain_rows
     ]
@@ -603,6 +609,9 @@ def set_default_domain(domain_id):
     if domain_is_blocked(domain["name"], blocked_domain_names(database)):
         flash("A blocked domain cannot be the default.", "error")
         return redirect(url_for("admin.domains_dashboard"))
+    if domain["owner_user_id"] is not None:
+        flash("A domain someone added to their own account can't be the default.", "error")
+        return redirect(url_for("admin.domains_dashboard"))
     database.execute("UPDATE domains SET is_default = 0")
     database.execute(
         "UPDATE domains SET is_default = 1 WHERE id = ?",
@@ -665,6 +674,13 @@ def delete_domain(domain_id):
     ).fetchone()
     if domain is None:
         abort(404)
+    if domain["owner_user_id"] is not None:
+        from . import own_domains
+
+        outcomes = own_domains.release(database, domain_id, current_app.extensions.get("runtime_manager"))
+        moved = own_domains.summary_outcomes(outcomes)
+        flash(f"Domain {domain['name']} removed." + (f" {moved}." if moved else ""), "success")
+        return redirect(url_for("admin.domains_dashboard"))
     if domain["site_count"]:
         flash(
             f"Move the {domain['site_count']} assigned site(s) before deleting this domain.",
@@ -678,7 +694,7 @@ def delete_domain(domain_id):
             (
                 row
                 for row in database.execute(
-                    "SELECT id, name FROM domains ORDER BY id"
+                    "SELECT id, name FROM domains WHERE owner_user_id IS NULL ORDER BY id"
                 ).fetchall()
                 if not domain_is_blocked(row["name"], blocked)
             ),
@@ -726,7 +742,7 @@ def update_domain_blocklist():
             (
                 row
                 for row in database.execute(
-                    "SELECT id, name FROM domains ORDER BY id"
+                    "SELECT id, name FROM domains WHERE owner_user_id IS NULL ORDER BY id"
                 ).fetchall()
                 if not domain_is_blocked(row["name"], blocked)
             ),
@@ -1814,6 +1830,18 @@ def update_user(user_id):
             return redirect(url_for("admin.dashboard", section="people"))
         app_max_memory_mb, app_max_cpus = caps["max_app_memory_mb"], caps["max_app_cpus"]
 
+    can_add_domains, max_domains = user["can_add_domains"], user["max_domains"]
+    if is_admin() and "can_add_domains" in request.form:
+        raw = request.form.get("can_add_domains", "")
+        if raw not in ("", "0", "1"):
+            abort(400, "Unknown choice.")
+        can_add_domains = None if raw == "" else int(raw)
+        try:
+            max_domains = plans.parse_domain_limit(request.form.get("max_domains"), allow_blank=True)
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("admin.dashboard", section="people"))
+
     max_sites, max_sources, max_apps = user["max_sites"], user["max_sources"], user["max_apps"]
     if is_admin() and "max_sites" in request.form:
         try:
@@ -1828,11 +1856,11 @@ def update_user(user_id):
         """
         UPDATE users SET is_active = ?, is_admin = ?, max_sites = ?, max_sources = ?, max_apps = ?,
                          username = ?, display_name = ?, email = ?, plan_id = ?,
-                         app_max_memory_mb = ?, app_max_cpus = ?
+                         app_max_memory_mb = ?, app_max_cpus = ?, can_add_domains = ?, max_domains = ?
         WHERE id = ?
         """,
         (int(active), int(admin), max_sites, max_sources, max_apps, username, display_name, email, plan_id,
-         app_max_memory_mb, app_max_cpus, user_id),
+         app_max_memory_mb, app_max_cpus, can_add_domains, max_domains, user_id),
     )
     database.execute("DELETE FROM user_groups WHERE user_id = ?", (user_id,))
     database.executemany(
@@ -1914,9 +1942,14 @@ def delete_user(user_id):
         )
         flash(f"{name} still owns {owned}. Delete them first, or disable the account instead.", "error")
         return back
+    from . import own_domains
+
+    outcomes = own_domains.release_account(database, user_id, current_app.extensions.get("runtime_manager"))
     database.execute("DELETE FROM users WHERE id = ?", (user_id,))
     database.commit()
-    flash(f"Deleted the account of {name}.", "success")
+    moved = own_domains.summary_outcomes(outcomes)
+    flash(f"Deleted the account of {name}." + (f" Their own domains were removed: {moved}." if moved else ""),
+          "success")
     return back
 
 
@@ -1970,11 +2003,12 @@ def create_plan():
     database.execute(
         """
         INSERT INTO plans (name, max_sites, max_apps, max_sources, can_host_apps, position,
-                           max_app_memory_mb, max_app_cpus)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                           max_app_memory_mb, max_app_cpus, can_add_domains, max_domains)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (values["name"], values["max_sites"], values["max_apps"], values["max_sources"],
-         values["can_host_apps"], position, values["max_app_memory_mb"], values["max_app_cpus"]),
+         values["can_host_apps"], position, values["max_app_memory_mb"], values["max_app_cpus"],
+         values["can_add_domains"], values["max_domains"]),
     )
     database.commit()
     flash(f"Added the {values['name']} plan.", "success")
@@ -2001,11 +2035,12 @@ def update_plan(plan_id):
     database.execute(
         """
         UPDATE plans SET name = ?, max_sites = ?, max_apps = ?, max_sources = ?, can_host_apps = ?,
-                         max_app_memory_mb = ?, max_app_cpus = ?
+                         max_app_memory_mb = ?, max_app_cpus = ?, can_add_domains = ?, max_domains = ?
         WHERE id = ?
         """,
         (values["name"], values["max_sites"], values["max_apps"], values["max_sources"],
-         values["can_host_apps"], values["max_app_memory_mb"], values["max_app_cpus"], plan_id),
+         values["can_host_apps"], values["max_app_memory_mb"], values["max_app_cpus"],
+         values["can_add_domains"], values["max_domains"], plan_id),
     )
     database.commit()
     flash(f"Saved the {values['name']} plan. Existing sites are never removed; people over a new limit just can't add more.", "success")

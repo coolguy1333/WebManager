@@ -1,6 +1,7 @@
 """Plans: named levels (Starter, Basic, Advanced…) that set how many sites,
 apps and Git sources a person may have, whether they may host apps, and the
-most memory and CPU they may give one app. Left blank (stored as 0) those two
+most memory and CPU they may give one app, and whether they may add their own
+domains (and how many). Left blank (stored as 0) those two
 follow the server's settings, WEBMANAGER_APP_MAX_MEMORY_MB and
 WEBMANAGER_APP_MAX_CPUS; nothing ever goes past what the machine has.
 
@@ -42,11 +43,16 @@ def ensure_table(database):
         # limits change.
         memory, cpus = _server_app_caps()
         database.execute("UPDATE plans SET max_app_memory_mb = ?, max_app_cpus = ?", (memory, cpus))
+    # Own domains (2.1.0). Existing plans don't get them: nothing changes on upgrade.
+    for column in ("can_add_domains", "max_domains"):
+        if column not in plan_columns:
+            database.execute(f"ALTER TABLE plans ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
     columns = {row["name"] for row in database.execute("PRAGMA table_info(users)").fetchall()}
     if "plan_id" not in columns:
         database.execute("ALTER TABLE users ADD COLUMN plan_id INTEGER REFERENCES plans(id) ON DELETE SET NULL")
     # A person's own per-app caps (NULL = their plan's).
-    for column, definition in (("app_max_memory_mb", "INTEGER"), ("app_max_cpus", "REAL")):
+    for column, definition in (("app_max_memory_mb", "INTEGER"), ("app_max_cpus", "REAL"),
+                               ("can_add_domains", "INTEGER"), ("max_domains", "INTEGER")):
         if column not in columns:
             database.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
 
@@ -60,16 +66,17 @@ def seed(database):
 
     defaults = get_defaults(database)
     # Per-app memory and CPU left blank (0): they follow the server's settings.
+    # Advanced may also add up to 3 of its own domains.
     rows = (
-        ("Starter", 1, 1, 1, 0, 1, 0, 0),
-        ("Basic", defaults["sites"], defaults["apps"], defaults["sources"], 0, 2, 0, 0),
-        ("Advanced", 20, 5, 10, 1, 3, 0, 0),
+        ("Starter", 1, 1, 1, 0, 1, 0, 0, 0, 0),
+        ("Basic", defaults["sites"], defaults["apps"], defaults["sources"], 0, 2, 0, 0, 0, 0),
+        ("Advanced", 20, 5, 10, 1, 3, 0, 0, 1, 3),
     )
     database.executemany(
         """
         INSERT INTO plans (name, max_sites, max_apps, max_sources, can_host_apps, position,
-                           max_app_memory_mb, max_app_cpus)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                           max_app_memory_mb, max_app_cpus, can_add_domains, max_domains)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         rows,
     )
@@ -167,7 +174,24 @@ def parse(form) -> dict:
             raise ValueError(f"{label}: must be between 0 and {MAX_LIMIT} (0 means unlimited).")
         values[field] = number
     values.update(parse_app_caps(form, allow_blank=False))
+    values["can_add_domains"] = 1 if form.get("can_add_domains") == "1" else 0
+    values["max_domains"] = parse_domain_limit(form.get("max_domains"), allow_blank=False)
     return values
+
+
+def parse_domain_limit(raw, allow_blank: bool):
+    """Most own domains (0 = unlimited). Blank: 0 for a plan, None (the
+    plan's) for a person. Raises ValueError."""
+    raw = (raw or "").strip()
+    if raw == "":
+        return None if allow_blank else 0
+    try:
+        number = int(raw)
+    except ValueError:
+        raise ValueError("Own domains: enter a whole number (0 means unlimited).") from None
+    if not 0 <= number <= MAX_LIMIT:
+        raise ValueError(f"Own domains: must be between 0 and {MAX_LIMIT} (0 means unlimited).")
+    return number
 
 
 def parse_app_caps(form, allow_blank: bool) -> dict:

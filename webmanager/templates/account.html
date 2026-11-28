@@ -42,6 +42,69 @@
     </div>
   </section>
 
+  <section class="card" id="domains">
+    <div class="card-header">
+      <div>
+        <h2>Your domains</h2>
+        <p>Domains you own, for your sites and apps. Only you{% if not user.is_admin %} and super admins{% endif %} can see or use them.</p>
+      </div>
+      {% if domain_allowance.allowed and domain_allowance.limit %}<span class="badge">{{ domain_allowance.used }} of {{ domain_allowance.limit }}</span>{% endif %}
+    </div>
+    <div class="card-body stack">
+      {% for domain in own_domains %}
+      <div class="own-domain">
+        <div class="own-domain-head">
+          <strong>{{ domain.name }}</strong>
+          {% if domain.verified_at %}<span class="badge badge-success">Verified</span>{% else %}<span class="badge badge-warning">Waiting for proof</span>{% endif %}
+        </div>
+        {% if not domain.verified_at %}
+        <p>Prove it's yours: at your DNS provider, add this <strong>TXT</strong> record, then choose <strong>Check now</strong>.</p>
+        <dl class="dns-record">
+          <div><dt>Type</dt><dd><code>TXT</code></dd></div>
+          <div class="copy-row"><dt>Name</dt><dd><code data-copy-source>{{ domain.record.name }}</code></dd><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
+          <div class="copy-row"><dt>Value</dt><dd><code data-copy-source>{{ domain.record.value }}</code></dd><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
+        </dl>
+        <p class="hint">Some providers want only the first part of the name (<code>_webmanager-verify</code>) and add your domain themselves. New records can take a few minutes, sometimes an hour, to show up.</p>
+        {% else %}
+        <details class="inline-disclosure">
+          <summary>{{ ui.icon('link', 14) }}Point it at this server</summary>
+          <ol class="plain-steps mt-16">
+            <li>At your DNS provider, add a <strong>CNAME</strong> record for <code>{{ domain.name }}</code> pointing to <code>{{ point_to or "this server's address (ask an administrator)" }}</code>. If your provider doesn't allow a CNAME on a bare domain, use its <em>ALIAS</em>, <em>ANAME</em> or <em>CNAME flattening</em> record instead.</li>
+            <li>For addresses like <code>blog.{{ domain.name }}</code>, also add a CNAME for <code>*.{{ domain.name }}</code> to the same place.</li>
+            <li>If this server is behind Cloudflare Tunnel or another proxy, ask an administrator to route <code>{{ domain.name }}</code> and <code>*.{{ domain.name }}</code> to it.</li>
+            <li>Choose <strong>{{ domain.name }}</strong> as the address when you deploy, or in a site's Settings.</li>
+          </ol>
+        </details>
+        {% if domain.sites %}<p class="hint">Used by: {% for site in domain.sites %}<a href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ site.name }}</a>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+        {% endif %}
+        <div class="actions">
+          <form method="post" action="{{ url_for('deployments.remove_own_domain', domain_id=domain.id) }}" data-confirm="Remove {{ domain.name }}? {{ domain.removal_warning }}">
+            {{ ui.csrf() }}<button class="btn btn-sm btn-danger-outline" type="submit">{{ ui.icon('trash', 14) }}Remove</button>
+          </form>
+          {% if not domain.verified_at %}
+          <form method="post" action="{{ url_for('deployments.verify_own_domain', domain_id=domain.id) }}" data-loading>
+            {{ ui.csrf() }}<button class="btn btn-sm btn-primary" type="submit" data-loading-text="Checking…">{{ ui.icon('check', 14) }}Check now</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+
+      {% if domain_allowance.allowed and not domain_allowance.full %}
+      <form class="form-row" method="post" action="{{ url_for('deployments.add_own_domain') }}" data-loading>
+        {{ ui.csrf() }}
+        <label class="field grow"><span>Add a domain</span><input name="domain" maxlength="253" placeholder="example.com" required autocomplete="off" spellcheck="false"></label>
+        <button class="btn" type="submit">{{ ui.icon('plus', 14) }}Add</button>
+      </form>
+      {% if not own_domains %}<p class="hint">Add a domain you own, like <code>example.com</code>. You'll be shown a DNS record that proves it's yours; after that you can put sites on it.</p>{% endif %}
+      {% elif domain_allowance.allowed %}
+      <p class="hint">You've added all {{ domain_allowance.limit }} of your own domains. Remove one to add another.</p>
+      {% elif not own_domains %}
+      <p class="muted">Your plan doesn't include your own domains. Your sites use the shared ones. Ask an administrator if you need one.</p>
+      {% endif %}
+    </div>
+  </section>
+
   <form class="card" method="post" data-loading>
     {{ ui.csrf() }}
     <div class="card-header"><div><h2>Your name</h2><p>Shown to administrators and on things you own.</p></div></div>

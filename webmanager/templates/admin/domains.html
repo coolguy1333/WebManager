@@ -45,6 +45,7 @@
         <span class="record-icon">{{ ui.icon('link', 18) }}</span>
         <span class="record-title"><strong>{{ domain.name }}</strong><small>*.{{ domain.name }}</small></span>
         <span class="record-tags">
+          {% if domain.owner_user_id %}<span class="badge" title="Only its owner and super admins can use it">Own domain of {{ domain.owner_email or domain.owner_username or "account #" ~ domain.owner_user_id }}</span>{% if not domain.verified_at %}<span class="badge badge-warning">Not verified</span>{% endif %}{% endif %}
           {% if domain.is_default %}<span class="badge badge-accent">Default</span>{% endif %}
           {% if domain.is_blocked %}<span class="badge badge-danger">Blocked</span>{% endif %}
           {% if domain.is_dashboard %}<span class="badge badge-warning">Dashboard address reserved</span>{% endif %}
@@ -87,12 +88,12 @@
           <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">Always include <code>:8080</code>. A target such as <code>http://192.168.10.20</code> uses port 80 and may reach Debian's default Nginx site instead of WebManager.</div></div>
         </div>
         <div class="record-actions">
-          <form method="post" action="{{ url_for('admin.delete_domain', domain_id=domain.id) }}" data-confirm="Remove {{ domain.name }} from WebManager?">
+          <form method="post" action="{{ url_for('admin.delete_domain', domain_id=domain.id) }}" data-confirm="Remove {{ domain.name }} from WebManager?{% if domain.owner_user_id %} {{ domain.removal_warning }}{% endif %}">
             {{ ui.csrf() }}
-            <button class="btn btn-sm btn-danger-outline" type="submit" {% if domain.site_count %}disabled title="Move assigned sites first"{% endif %}>{{ ui.icon('trash', 14) }}Delete</button>
+            <button class="btn btn-sm btn-danger-outline" type="submit" {% if domain.site_count and not domain.owner_user_id %}disabled title="Move assigned sites first"{% endif %}>{{ ui.icon('trash', 14) }}Delete</button>
           </form>
           <div class="actions">
-            {% if not domain.is_default and not domain.is_blocked %}
+            {% if not domain.is_default and not domain.is_blocked and not domain.owner_user_id %}
             <form method="post" action="{{ url_for('admin.set_default_domain', domain_id=domain.id) }}">
               {{ ui.csrf() }}
               <button class="btn btn-sm btn-primary" type="submit">Make default</button>

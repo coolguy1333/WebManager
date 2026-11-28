@@ -76,15 +76,25 @@
         <span><strong>Can sign in</strong><small>Untick to disable the account without deleting anything.</small></span>
       </label>
       {% if super_admin and not user.is_admin %}
-      <details class="inline-disclosure"{% if user.max_sites is not none or user.max_sources is not none or user.max_apps is not none or user.app_max_memory_mb is not none or user.app_max_cpus is not none %} open{% endif %}>
+      <details class="inline-disclosure"{% if user.max_sites is not none or user.max_sources is not none or user.max_apps is not none or user.app_max_memory_mb is not none or user.app_max_cpus is not none or user.can_add_domains is not none or user.max_domains is not none %} open{% endif %}>
         <summary>{{ ui.icon('settings', 14) }}Custom limits <span class="hint">instead of the plan's · blank = the plan's · 0 = unlimited</span></summary>
         <div class="form-row mt-16">
           <label class="field"><span>Sites</span><input type="number" name="max_sites" min="0" max="10000" value="{{ user.max_sites if user.max_sites is not none else '' }}" placeholder="Plan ({{ limit_text(user_limits.sites) }})"></label>
           <label class="field"><span>Git sources</span><input type="number" name="max_sources" min="0" max="10000" value="{{ user.max_sources if user.max_sources is not none else '' }}" placeholder="Plan ({{ limit_text(user_limits.sources) }})"></label>
           {% if config.APPS_ENABLED %}<label class="field"><span>Apps</span><input type="number" name="max_apps" min="0" max="10000" value="{{ user.max_apps if user.max_apps is not none else '' }}" placeholder="Plan ({{ limit_text(user_limits.apps) }})"></label>{% endif %}
         </div>
-        {% if config.APPS_ENABLED %}
         {% set user_plan = (plan_list|selectattr("id", "equalto", user.plan_id or default_plan)|list or [none])[0] %}
+        <div class="form-row">
+          <label class="field"><span>Own domains</span>
+            <select name="can_add_domains">
+              <option value="" {% if user.can_add_domains is none %}selected{% endif %}>Plan ({{ "allowed" if user_plan and user_plan.can_add_domains else "not allowed" }})</option>
+              <option value="1" {% if user.can_add_domains == 1 %}selected{% endif %}>Allowed</option>
+              <option value="0" {% if user.can_add_domains == 0 %}selected{% endif %}>Not allowed</option>
+            </select>
+          </label>
+          <label class="field"><span>Most own domains</span><input type="number" name="max_domains" min="0" max="10000" value="{{ user.max_domains if user.max_domains is not none else '' }}" placeholder="Plan ({{ limit_text(user_plan.max_domains if user_plan else 0) }})"></label>
+        </div>
+        {% if config.APPS_ENABLED %}
         <div class="form-row">
           <label class="field"><span>Memory per app (MB)</span><input type="number" name="max_app_memory_mb" min="0" max="262144" value="{{ user.app_max_memory_mb if user.app_max_memory_mb is not none else '' }}" placeholder="Plan ({{ (user_plan.max_app_memory_mb if user_plan else 0) or config.APP_MAX_MEMORY_MB }})"></label>
           <label class="field"><span>CPUs per app</span><input type="number" name="max_app_cpus" min="0" max="256" step="0.05" value="{{ '%g'|format(user.app_max_cpus) if user.app_max_cpus is not none else '' }}" placeholder="Plan ({{ '%g'|format((user_plan.max_app_cpus if user_plan else 0) or config.APP_MAX_CPUS) }})"></label>
@@ -108,7 +118,7 @@
       <div class="record-actions">
         <small class="faint">Joined {{ ui.when(user.created_at) }}</small>
         {% if super_admin and user.id != g.user.id %}
-        <button class="btn btn-sm btn-danger-outline" type="submit" formaction="{{ url_for('admin.delete_user', user_id=user.id) }}" formnovalidate data-confirm-button="Delete the account of {{ user.display_name or user.username }}? This can't be undone. Their sites and Git sources must be deleted first.">{{ ui.icon('trash', 14) }}Delete</button>
+        <button class="btn btn-sm btn-danger-outline" type="submit" formaction="{{ url_for('admin.delete_user', user_id=user.id) }}" formnovalidate data-confirm-button="Delete the account of {{ user.display_name or user.username }}? This can't be undone. Their sites and Git sources must be deleted first. Any domains they added to their own account are removed too; sites on them move to the default shared domain or are stopped.">{{ ui.icon('trash', 14) }}Delete</button>
         {% endif %}
         <button class="btn btn-primary btn-sm" type="submit" data-loading-text="Saving…">Save</button>
       </div>
@@ -127,7 +137,7 @@
       <span class="record-icon">{{ ui.icon('grid', 18) }}</span>
       <span class="record-title">
         <strong>{{ plan.name }}</strong>
-        <small>{{ limit_text(plan.max_sites)|capitalize }} site{{ "" if plan.max_sites == 1 else "s" }} · {{ limit_text(plan.max_sources) }} Git source{{ "" if plan.max_sources == 1 else "s" }}{% if config.APPS_ENABLED %} · {% if plan.can_host_apps %}{{ limit_text(plan.max_apps) }} app{{ "" if plan.max_apps == 1 else "s" }}, each up to {{ plan.max_app_memory_mb or config.APP_MAX_MEMORY_MB }} MB and {{ "%g"|format(plan.max_app_cpus or config.APP_MAX_CPUS) }} CPU{{ "" if (plan.max_app_cpus or config.APP_MAX_CPUS) == 1 else "s" }}{% else %}no apps{% endif %}{% endif %}</small>
+        <small>{{ limit_text(plan.max_sites)|capitalize }} site{{ "" if plan.max_sites == 1 else "s" }} · {{ limit_text(plan.max_sources) }} Git source{{ "" if plan.max_sources == 1 else "s" }}{% if config.APPS_ENABLED %} · {% if plan.can_host_apps %}{{ limit_text(plan.max_apps) }} app{{ "" if plan.max_apps == 1 else "s" }}, each up to {{ plan.max_app_memory_mb or config.APP_MAX_MEMORY_MB }} MB and {{ "%g"|format(plan.max_app_cpus or config.APP_MAX_CPUS) }} CPU{{ "" if (plan.max_app_cpus or config.APP_MAX_CPUS) == 1 else "s" }}{% else %}no apps{% endif %}{% endif %} · {% if plan.can_add_domains %}{{ limit_text(plan.max_domains) }} own domain{{ "" if plan.max_domains == 1 else "s" }}{% else %}no own domains{% endif %}</small>
       </span>
       <span class="record-tags">
         {% if plan.id == default_plan %}<span class="badge badge-accent">Default</span>{% endif %}
@@ -154,6 +164,10 @@
           <label class="field"><span>CPUs</span><input type="number" name="max_app_cpus" min="0" max="256" step="0.05" value="{{ '%g'|format(plan.max_app_cpus) if plan.max_app_cpus else '' }}" placeholder="{{ '%g'|format(config.APP_MAX_CPUS) }}"></label>
         </div>
       </fieldset>
+      <div class="form-row">
+        <label class="check plain grow"><input type="checkbox" name="can_add_domains" value="1" {% if plan.can_add_domains %}checked{% endif %}><span><strong>Can add own domains</strong><small>Proved with a DNS record; only that person and super admins can use them.</small></span></label>
+        <label class="field"><span>Most own domains</span><input type="number" name="max_domains" min="0" max="10000" value="{{ plan.max_domains }}"></label>
+      </div>
       <div class="record-actions">
         {% if plan.id != default_plan %}
         <button class="btn btn-sm btn-danger-outline" type="submit" formaction="{{ url_for('admin.delete_plan', plan_id=plan.id) }}" formnovalidate data-confirm-button="Delete the {{ plan.name }} plan? Its people move to the default plan.">{{ ui.icon('trash', 14) }}Delete</button>
@@ -179,6 +193,10 @@
     <div class="form-row">
       <label class="field"><span>Memory per app (MB)</span><input type="number" name="max_app_memory_mb" min="0" max="262144" placeholder="{{ config.APP_MAX_MEMORY_MB }}"><small class="hint">blank = the server's setting</small></label>
       <label class="field"><span>CPUs per app</span><input type="number" name="max_app_cpus" min="0" max="256" step="0.05" placeholder="{{ '%g'|format(config.APP_MAX_CPUS) }}"><small class="hint">blank = the server's setting</small></label>
+    </div>
+    <div class="form-row">
+      <label class="check plain grow"><input type="checkbox" name="can_add_domains" value="1"><span><strong>Can add own domains</strong><small>Proved with a DNS record.</small></span></label>
+      <label class="field"><span>Most own domains</span><input type="number" name="max_domains" min="0" max="10000" value="1"></label>
     </div>
     <div class="record-actions"><span></span><button class="btn btn-primary btn-sm" type="submit">Add plan</button></div>
   </form>
