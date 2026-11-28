@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>Teams and sharing</h1>
+    <p>Make a team of people, then share your sites and apps with it (or with one person) from the site's page, under <strong>Sharing</strong>.</p>
+  </div>
+</header>
+
+<div class="account-page">
+  <section class="card">
+    <div class="card-header"><div><h2>Your teams</h2><p>A team is just a list of people. You can have up to {{ max_teams }}.</p></div></div>
+    <div class="card-body stack">
+      {% for team in teams %}
+      <div class="own-domain">
+        <div class="own-domain-head">
+          <strong>{{ team.name }}</strong>
+          {% if team.owns %}<span class="badge">{{ team.member_count + 1 }} {{ "person" if team.member_count == 0 else "people" }}</span>{% else %}<span class="badge badge-info">Member · owned by {{ team.owner }}</span>{% endif %}
+        </div>
+        {% if team.owns %}
+        <ul class="plain-list share-list">
+          <li><span>{{ ui.icon('user', 14) }} You <span class="faint">owner</span></span></li>
+          {% for member in team.members %}
+          <li>
+            <span>{{ ui.icon('user', 14) }} {{ member.display_name or member.email or member.username }}{% if member.display_name and member.email %} <span class="faint">{{ member.email }}</span>{% endif %}</span>
+            <form method="post" action="{{ url_for('sharing.remove_member', team_id=team.id, user_id=member.id) }}">{{ ui.csrf() }}<button class="btn btn-sm btn-ghost" type="submit">Remove</button></form>
+          </li>
+          {% endfor %}
+        </ul>
+        <form class="form-row" method="post" action="{{ url_for('sharing.add_member', team_id=team.id) }}" data-loading>
+          {{ ui.csrf() }}
+          <label class="field grow"><span>Add someone by email</span><input type="email" name="email" maxlength="254" placeholder="name@example.com" required autocomplete="off"></label>
+          <button class="btn" type="submit">{{ ui.icon('plus', 14) }}Add</button>
+        </form>
+        <details class="inline-disclosure">
+          <summary>{{ ui.icon('settings', 14) }}Rename or delete</summary>
+          <div class="actions mt-16">
+            <form class="form-row" method="post" action="{{ url_for('sharing.rename_team', team_id=team.id) }}">
+              {{ ui.csrf() }}<label class="field"><span>Name</span><input name="name" value="{{ team.name }}" maxlength="60" required></label><button class="btn btn-sm" type="submit">Rename</button>
+            </form>
+            <form method="post" action="{{ url_for('sharing.delete_team', team_id=team.id) }}" data-confirm="Delete the team {{ team.name }}? Sites shared with it stop being shared with its people.">
+              {{ ui.csrf() }}<button class="btn btn-sm btn-danger-outline" type="submit">{{ ui.icon('trash', 14) }}Delete team</button>
+            </form>
+          </div>
+        </details>
+        {% else %}
+        <p class="hint">{{ team.member_count }} {{ "person" if team.member_count == 1 else "people" }} besides its owner. You can share your own sites with this team too.</p>
+        <form method="post" action="{{ url_for('sharing.remove_member', team_id=team.id, user_id=g.user.id) }}" data-confirm="Leave {{ team.name }}? You lose access to what's shared with it.">
+          {{ ui.csrf() }}<button class="btn btn-sm btn-ghost" type="submit">Leave team</button>
+        </form>
+        {% endif %}
+      </div>
+      {% else %}
+      <p class="muted">No teams yet. Make one below, or share a site with one person straight from its page.</p>
+      {% endfor %}
+      <form class="form-row" method="post" action="{{ url_for('sharing.create_team') }}" data-loading>
+        {{ ui.csrf() }}
+        <label class="field grow"><span>New team</span><input name="name" maxlength="60" placeholder="Design team" required></label>
+        <button class="btn btn-primary" type="submit">{{ ui.icon('plus', 14) }}Make team</button>
+      </form>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header"><div><h2>Shared with you</h2><p>Sites and apps other people shared with you or your teams.</p></div></div>
+    <div class="card-body">
+      {% if shared_with_me %}
+      <ul class="plain-list share-list">
+        {% for site in shared_with_me %}
+        <li><a href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ ui.icon('box' if site.kind == 'app' else 'globe', 14) }} {{ site.name }}</a> <span class="faint">from {{ site.display_name or site.email or site.username }} · {{ "can manage" if site.level >= 2 else "can view" }}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted">Nothing yet.</p>{% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

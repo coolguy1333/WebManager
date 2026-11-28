@@ -16,8 +16,9 @@ from .access_control import (
     can_view_resource,
     has_permission,
     site_access_levels,
+    can_delete_site,
 )
-from . import app_limits, github, own_domains
+from . import app_limits, github, own_domains, sharing
 from .watchdog import uptime_summary
 from .analytics import aggregate_analytics
 from .db import get_db
@@ -1854,7 +1855,14 @@ def site_detail(site_id):
         site_public_scheme=current_app.config["SITE_PUBLIC_SCHEME"],
         nginx_available=bool(current_app.extensions["runtime_manager"].nginx_binary),
         can_manage=can_manage_site(site, database),
+        can_delete=can_delete_site(site, database),
         can_manage_repository=can_manage_resource(site["user_id"]),
+        can_share=sharing.can_share(site),
+        shares=sharing.shares_of(database, site_id) if sharing.can_share(site) else [],
+        share_teams=[team for team in sharing.teams_for(database, site["user_id"])] if sharing.can_share(site) else [],
+        share_roles=sharing.ROLES,
+        my_share_level=None if can_manage_resource(site["user_id"]) else
+        site_access_levels(database, g.user["id"]).get(site_id),
         routing=site_routing_details(site),
         domain_summary=site_domain_summary(site),
         attention_reasons=site_attention_reasons(site),
@@ -2368,6 +2376,9 @@ def edit_config(site_id):
 def delete_site(site_id):
     validate_csrf()
     site = owned_site(site_id, manage=True)
+    if not can_delete_site(site):
+        flash("Only the site's owner can delete it.", "error")
+        return action_redirect("deployments.site_detail", site_id=site_id)
     try:
         current_app.extensions["runtime_manager"].stop_site(site_id)
     except RuntimeErrorDetail as exc:
