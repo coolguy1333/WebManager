@@ -299,13 +299,13 @@ class GitHubSignInTests(AccountsBase):
 
         with patch.object(github.requests, "post", return_value=response(200, {"access_token": "gho_x"})), \
                 patch.object(github.requests, "request", side_effect=api):
-            return self.client.get(f"/github/callback/signin?code=abc&state={params['state']}",
+            return self.client.get(f"/github/callback?code=abc&state={params['state']}",
                                    base_url="https://webmanager.example")
 
     def test_asks_only_for_profile_and_email(self):
         params = self.start()
         self.assertEqual(params["scope"], "read:user user:email")
-        self.assertEqual(params["redirect_uri"], "https://webmanager.example/github/callback/signin")
+        self.assertEqual(params["redirect_uri"], "https://webmanager.example/github/callback")
 
     def test_new_account_from_the_verified_primary_address(self):
         params = self.start()
@@ -350,7 +350,7 @@ class GitHubSignInTests(AccountsBase):
         with self.client.session_transaction(base_url="https://webmanager.example") as session:
             session.pop("github_signin_nonce", None)
         with patch.object(github.requests, "post") as post:
-            self.client.get(f"/github/callback/signin?code=abc&state={params['state']}",
+            self.client.get(f"/github/callback?code=abc&state={params['state']}",
                             base_url="https://webmanager.example")
         post.assert_not_called()
         self.assertIsNone(self.signed_in())
