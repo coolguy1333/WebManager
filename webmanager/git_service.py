@@ -80,6 +80,123 @@ def check_repository_host(url: str):
             )
 
 
+# A repository's web page (or a page inside it) pasted instead of its Git
+# address: https://github.com/you/project, …/tree/main/docs, …/-/tree/main.
+_WEB_PAGE_RE = re.compile(
+    r"^(?P<base>https?://[^/\s]+/[^/\s]+/[^/\s?#]+?)(?:\.git)?/?"
+    r"(?:/(?:-/)?(?:tree|src/branch|src)/(?P<branch>[^/?#\s]+)[^?#\s]*)?(?:[?#].*)?$"
+)
+# host/owner/project without https:// in front.
+_BARE_RE = re.compile(r"^(?P<host>[A-Za-z0-9.-]+\.[A-Za-z]{2,})/(?P<path>[^\s]+)$")
+
+
+def normalize_repo_url(text: str) -> tuple[str, str | None]:
+    """Turn whatever was pasted into a Git address, and a branch if the paste
+    named one: "github.com/you/site" and "https://github.com/you/site/tree/dev"
+    become ("https://github.com/you/site.git", None / "dev"). SSH addresses
+    (git@host:you/site.git, ssh://…) are kept as they are."""
+    text = (text or "").strip()
+    if not text or SCP_STYLE_RE.fullmatch(text) or text.startswith(("ssh://", "git://")):
+        return text, None
+    bare = _BARE_RE.fullmatch(text)
+    if bare and "://" not in text:
+        text = f"https://{text}"
+    match = _WEB_PAGE_RE.fullmatch(text)
+    if match is None:
+        return text, None
+    base = match.group("base")
+    if base.lower().endswith(".git"):
+        base = base[:-4]
+    return f"{base}.git", match.group("branch")
+
+
+def explain_git_error(detail: str, url: str = "", branch: str | None = None) -> str:
+    """What a Git failure means, in plain words, with what to do."""
+    text = (detail or "").lower()
+    ssh = bool(SCP_STYLE_RE.fullmatch(url or "")) or (url or "").startswith("ssh://")
+    if "permission denied (publickey" in text or "could not read from remote repository" in text and ssh:
+        return ("The server's deploy key can't read this repository. Add the key below to the repository "
+                "as a read-only deploy key, then try again.")
+    if "host key verification failed" in text:
+        return ("The Git server's identity changed since this server last connected, so the connection "
+                "was refused for safety. Ask an administrator to check it.")
+    if any(phrase in text for phrase in ("authentication failed", "could not read username",
+                                         "terminal prompts disabled", "invalid username or password")):
+        return ("This repository is private, so it needs the server's deploy key. Use its SSH address "
+                "(like git@github.com:you/project.git) and add the key below to the repository.")
+    if branch and ("remote branch" in text and "not found" in text or "couldn't find remote ref" in text):
+        return f"The repository has no branch called {branch}. Leave the branch empty to use its default."
+    if "repository not found" in text or "not found" in text and "remote" in text or "does not appear to be a git repository" in text:
+        return ("No repository at that address, or it's private. Check the address; for a private "
+                "repository use its SSH address and add the server's deploy key.")
+    if "could not resolve host" in text or "name or service not known" in text or "temporary failure in name resolution" in text:
+        return "That address doesn't exist (the server can't find its host). Check for a typo."
+    if "connection timed out" in text or "timed out" in text or "connection refused" in text or "no route to host" in text:
+        return "The server couldn't reach that Git host. It may be down, or blocked from this server."
+    return ""
+
+
+def test_repository_access(url: str, branch: str | None = None, timeout: int = 25) -> dict:
+    """Can this server read the repository? {"ok", "message", "default_branch",
+    "branches"} (at most 20 branch names). Never raises."""
+    try:
+        result = subprocess.run(
+            ["git", "-c", "protocol.file.allow=never", "ls-remote", "--symref", "--heads", "--", url, "HEAD"],
+            capture_output=True, text=True, timeout=timeout, check=False, env=_git_environment(),
+        )
+    except FileNotFoundError:
+        return {"ok": False, "message": "Git isn't installed on this server. Ask an administrator.",
+                "default_branch": None, "branches": []}
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "message": "The Git host didn't answer in time. It may be down, or blocked from this server.",
+                "default_branch": None, "branches": []}
+    except OSError as exc:
+        return {"ok": False, "message": f"Git couldn't run: {exc}", "default_branch": None, "branches": []}
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()
+        return {"ok": False, "message": explain_git_error(detail, url, branch) or detail[-400:] or "Git couldn't read it.",
+                "default_branch": None, "branches": []}
+    default_branch, branches = None, []
+    for line in result.stdout.splitlines():
+        if line.startswith("ref: refs/heads/") and line.endswith("\tHEAD"):
+            default_branch = line[len("ref: refs/heads/"):-len("\tHEAD")]
+        elif "\trefs/heads/" in line:
+            branches.append(line.split("\trefs/heads/", 1)[1])
+    if branch and branches and branch not in branches:
+        return {"ok": False, "message": f"The repository has no branch called {branch}. "
+                f"Its branches: {', '.join(branches[:8])}.", "default_branch": default_branch, "branches": branches[:20]}
+    if not branches and default_branch is None:
+        return {"ok": False, "message": "The repository is empty: push something to it first.",
+                "default_branch": None, "branches": []}
+    return {"ok": True, "message": "Connected. This server can read the repository.",
+            "default_branch": default_branch, "branches": branches[:20]}
+
+
+def deploy_key_paths(home: Path) -> tuple[Path, Path]:
+    return home / ".ssh" / "id_ed25519", home / ".ssh" / "id_ed25519.pub"
+
+
+def create_deploy_key(home: Path) -> str:
+    """Make the server's SSH key (ed25519, no passphrase) if it has none, the
+    one Git uses to read private repositories. Returns the public key."""
+    private, public = deploy_key_paths(home)
+    if public.is_file():
+        return public.read_text(encoding="utf-8").strip()
+    private.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(private.parent, 0o700)
+    try:
+        result = subprocess.run(
+            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "webmanager-deploy-key", "-f", str(private)],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GitError(f"Could not make a key: {exc}") from exc
+    if result.returncode != 0 or not public.is_file():
+        raise GitError((result.stderr or "ssh-keygen failed.").strip()[-300:])
+    os.chmod(private, 0o600)
+    return public.read_text(encoding="utf-8").strip()
+
+
 def display_repo_url(url: str) -> str:
     if SCP_STYLE_RE.fullmatch(url):
         return url
@@ -146,9 +263,7 @@ def clone_repository(
 
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
-        if "Authentication failed" in detail or "could not read Username" in detail:
-            detail = "Authentication failed. Configure Git credentials or SSH keys on this server."
-        raise GitError(detail[-1200:] or "Git clone failed.")
+        raise GitError(explain_git_error(detail, url, branch) or detail[-1200:] or "Git clone failed.")
 
     _scrub_remote_credentials(staging, url)
     if max_bytes:
@@ -193,7 +308,9 @@ def _git_environment():
     environment = os.environ.copy()
     environment["GIT_TERMINAL_PROMPT"] = "0"
     environment.setdefault("GIT_ASKPASS", "echo")
-    environment.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+    # accept-new: the first connection to a Git host (github.com…) learns its
+    # key instead of failing; a host whose known key changed is still refused.
+    environment.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new")
     return environment
 
 

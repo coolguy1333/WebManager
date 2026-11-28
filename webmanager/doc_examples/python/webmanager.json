@@ -1,0 +1,8 @@
+{
+  "type": "app",
+  "health": "/health",
+  "memory_mb": 128,
+  "env": [
+    {"name": "ADMIN_PASSWORD", "description": "Lets you clear the guest book", "secret": true}
+  ]
+}

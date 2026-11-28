@@ -1,0 +1,8 @@
+{
+  "type": "app",
+  "health": "/health",
+  "memory_mb": 256,
+  "env": [
+    {"name": "SITE_TITLE", "description": "Shown at the top of the page", "default": "My app"}
+  ]
+}

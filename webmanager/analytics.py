@@ -12,6 +12,7 @@ again. A background thread keeps the totals current (keep_index_fresh).
 """
 
 import gzip
+import ipaddress
 import json
 import re
 import threading
@@ -27,6 +28,13 @@ MAX_DAYS = 90
 MAX_LOG_BYTES = 512 * 1024 * 1024
 # Top pages are kept per hostname and day; beyond this many the rarest go.
 MAX_PATHS_PER_BUCKET = 400
+# Paths come from visitors; longer ones are cut (they are only shown).
+MAX_PATH_LENGTH = 200
+# Distinct visitors remembered per hostname and day. The address comes from a
+# header clients can set, so it is bounded: past this, a day shows "5000+".
+MAX_VISITORS_PER_BUCKET = 5000
+# Logs are read this much at a time, never all at once.
+READ_CHUNK_BYTES = 8 * 1024 * 1024
 # The System page's health check visits each site; that is not traffic.
 HEALTH_PROBE_AGENT = "webmanager-health"
 _ROTATED_SUFFIX_RE = re.compile(r"\.(\d+)(?:\.gz)?")
@@ -70,7 +78,8 @@ def _identity(file: Path) -> bytes | None:
             line = handle.readline(4096)
     except (OSError, EOFError, gzip.BadGzipFile):
         return None
-    return line if line.endswith(b"\n") else None
+    # A first line longer than that still identifies the file by its start.
+    return line if line.endswith(b"\n") or len(line) >= 4096 else None
 
 
 def _day_of(stamp) -> str | None:
@@ -88,6 +97,17 @@ def _day_of(stamp) -> str | None:
     return moment.astimezone(timezone.utc).date().isoformat()
 
 
+def _visitor_address(value) -> str | None:
+    """The first address in X-Forwarded-For, if it really is an IP address."""
+    first = str(value or "").split(",", 1)[0].strip()
+    if not first or len(first) > 45:
+        return None
+    try:
+        return str(ipaddress.ip_address(first))
+    except ValueError:
+        return None
+
+
 def _day_keys(days: int) -> list[str]:
     now = datetime.now(timezone.utc)
     return [(now - timedelta(days=offset)).date().isoformat() for offset in range(days - 1, -1, -1)]
@@ -102,10 +122,21 @@ class TrafficIndex:
         self.files: dict[bytes, dict] = {}
         self.bytes_read = 0  # how much the last refresh read (tests check it)
         self.files_read: list[Path] = []
+        # Only these hostnames are counted: the ones that belong to a site.
+        # The tunnel sends every name under a domain here, so a flood of
+        # made-up subdomains must not each get totals kept for 90 days.
+        self.allowed: frozenset = frozenset()
 
     # -- reading ----------------------------------------------------------
-    def refresh(self):
+    def refresh(self, hostnames=None):
+        """Read what's new. ``hostnames``: every hostname that belongs to a
+        site now (lines for any other host are skipped, and totals kept for
+        hosts that no longer belong to a site are dropped)."""
         with self.lock:
+            if hostnames is not None:
+                self.allowed = frozenset(name.lower() for name in hostnames)
+                for key in [key for key in self.buckets if key[0] not in self.allowed]:
+                    del self.buckets[key]
             self._refresh()
 
     def _refresh(self):
@@ -144,39 +175,51 @@ class TrafficIndex:
 
     def _read(self, file: Path, offset, budget: int, cutoff_day: str) -> tuple[int, int]:
         """Read whole new lines from ``offset`` (None: never read before, so
-        the newest ``budget`` bytes). Returns (bytes read, new offset)."""
+        the newest ``budget`` bytes), READ_CHUNK_BYTES at a time. Returns
+        (bytes read, new offset)."""
         try:
-            if file.suffix == ".gz":
-                with gzip.open(file, "rb") as handle:
+            gz = file.suffix == ".gz"
+            handle = gzip.open(file, "rb") if gz else file.open("rb")
+        except OSError:
+            return 0, offset or 0
+        with handle:
+            try:
+                if gz:
                     skipped = 0
                     while offset and skipped < offset:
-                        chunk = handle.read(min(1 << 20, offset - skipped))
+                        chunk = handle.read(min(READ_CHUNK_BYTES, offset - skipped))
                         if not chunk:
                             break
                         skipped += len(chunk)
-                    data = handle.read(budget)
-                start = offset or 0
-            else:
-                with file.open("rb") as handle:
+                    start = offset or 0
+                else:
                     size = handle.seek(0, 2)
                     start = offset if offset is not None else max(0, size - budget)
                     if start > size:
                         start = 0  # truncated in place since the last read
                     handle.seek(start)
-                    data = handle.read(min(budget, size - start))
-                if offset is None and start:
-                    cut = data.find(b"\n")  # begin at a whole line
-                    start += cut + 1
-                    data = data[cut + 1:] if cut >= 0 else b""
-        except (OSError, EOFError, gzip.BadGzipFile):
-            return 0, offset or 0
-        last = data.rfind(b"\n")
-        if last < 0:
-            return 0, start
-        data = data[: last + 1]
-        for line in data.splitlines():
-            self._ingest(line, cutoff_day)
-        return len(data), start + len(data)
+                    if offset is None and start:
+                        start += len(handle.readline())  # begin at a whole line
+                consumed = 0
+                pending = b""
+                while consumed + len(pending) < budget:
+                    chunk = handle.read(min(READ_CHUNK_BYTES, budget - consumed - len(pending)))
+                    if not chunk:
+                        break
+                    data = pending + chunk
+                    last = data.rfind(b"\n")
+                    if last < 0:
+                        pending = data
+                        continue
+                    for line in data[: last + 1].splitlines():
+                        self._ingest(line, cutoff_day)
+                    consumed += last + 1
+                    pending = data[last + 1:]
+                    if len(pending) > READ_CHUNK_BYTES:
+                        break  # a "line" this long isn't a log line
+            except (OSError, EOFError, gzip.BadGzipFile):
+                return 0, offset or 0
+        return consumed, start + consumed
 
     def _ingest(self, line: bytes, cutoff_day: str):
         try:
@@ -186,8 +229,10 @@ class TrafficIndex:
         if not isinstance(record, dict) or record.get("agent") == HEALTH_PROBE_AGENT:
             return
         host = str(record.get("host", "")).lower()
+        if host not in self.allowed:
+            return  # not a site's hostname (or a made-up one)
         day = _day_of(record.get("time"))
-        if not host or day is None or day < cutoff_day:
+        if day is None or day < cutoff_day:
             return
         bucket = self.buckets.get((host, day))
         if bucket is None:
@@ -202,13 +247,14 @@ class TrafficIndex:
         bucket.statuses[status] += 1
         if status[:1] in {"4", "5"}:
             bucket.errors += 1
-        path = str(record.get("uri", "/")).split("?", 1)[0].split("#", 1)[0] or "/"
+        path = str(record.get("uri", "/")).split("?", 1)[0].split("#", 1)[0][:MAX_PATH_LENGTH] or "/"
         bucket.paths[path] += 1
         if len(bucket.paths) > MAX_PATHS_PER_BUCKET:
             bucket.paths = Counter(dict(bucket.paths.most_common(MAX_PATHS_PER_BUCKET // 2)))
-        client = str(record.get("client", "")).split(",", 1)[0].strip()
-        if client:
-            bucket.visitors.add(client)
+        if len(bucket.visitors) < MAX_VISITORS_PER_BUCKET:
+            visitor = _visitor_address(record.get("client"))
+            if visitor is not None:
+                bucket.visitors.add(visitor)
 
     # -- reports ----------------------------------------------------------
     def report(self, site_hostnames: dict, days: int) -> dict:
@@ -278,11 +324,33 @@ def _index_for(path) -> TrafficIndex:
         return index
 
 
+def all_site_hostnames(database) -> set[str]:
+    """Every hostname that belongs to a site right now."""
+    from .domains import site_hostnames
+
+    names = set()
+    for site in database.execute("SELECT * FROM sites").fetchall():
+        names.update(name.lower() for name in site_hostnames(database, site))
+    return names
+
+
+def _known_hostnames(site_hostnames: dict) -> set[str]:
+    """The hostnames to index: every site's, from the database when there is
+    an app to ask, else (a report outside the app) the ones asked about."""
+    from flask import has_app_context
+
+    if has_app_context():
+        from .db import get_db
+
+        return all_site_hostnames(get_db())
+    return {name for names in site_hostnames.values() for name in names}
+
+
 def aggregate_analytics(log_path, site_hostnames: dict, days: int = 30) -> dict:
     """Traffic for several sites over the last ``days`` days. Only log lines
     added since the last report are read."""
     index = _index_for(log_path)
-    index.refresh()
+    index.refresh(_known_hostnames(site_hostnames))
     return index.report(site_hostnames, days)
 
 
@@ -308,10 +376,15 @@ def keep_index_fresh(app, log_path, every_seconds: int = 60):
     """Build the index at start-up and keep it current in the background, so
     even the first visit to Analytics after a restart is quick."""
     def run():
+        from .db import close_db, get_db
+
         index = _index_for(log_path)
         while True:
             try:
-                index.refresh()
+                with app.app_context():
+                    hostnames = all_site_hostnames(get_db())
+                    close_db()
+                index.refresh(hostnames)
             except Exception:  # never let the reader stop over one bad file
                 app.logger.exception("Could not read the traffic logs")
             time.sleep(every_seconds)

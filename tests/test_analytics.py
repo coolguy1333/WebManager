@@ -7,6 +7,7 @@ import os
 import tempfile
 import time
 import unittest
+import unittest.mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -184,3 +185,111 @@ class ChartAxisTests(unittest.TestCase):
         self.assertEqual(self.labels(21), ["24", "18", "12", "6", "0"])
         self.assertEqual(self.labels(950), ["1,200", "900", "600", "300", "0"])
         self.assertEqual(self.labels(0), ["4", "3", "2", "1", "0"])
+
+
+class FloodResistanceTests(unittest.TestCase):
+    """The tunnel sends every name under a domain to the gateway, and the
+    visitor address comes from a header clients set. Neither may make the
+    traffic index grow without bound."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.log = Path(self.directory.name) / "access.log"
+        analytics._indexes.clear()
+
+    def write(self, lines):
+        self.log.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+
+    def index(self):
+        return analytics._index_for(self.log)
+
+    def test_made_up_subdomains_are_not_kept(self):
+        flood = [entry(0, host=f"x{n}.example.com", client=f"10.0.{n % 250}.{n % 200}") for n in range(50_000)]
+        self.write(flood + [entry(0, host="real.example.com")])
+        data = analytics.aggregate_analytics(self.log, {1: ["real.example.com"]}, 30)
+        self.assertEqual(data["requests"], 1)
+        hosts = {host for host, _day in self.index().buckets}
+        self.assertEqual(hosts, {"real.example.com"}, "only the site's hostname has totals")
+
+    def test_the_hostnames_come_from_the_sites_each_refresh(self):
+        self.write([entry(0, host="a.example.com"), entry(0, host="b.example.com")])
+        index = self.index()
+        index.refresh({"a.example.com", "b.example.com"})
+        self.assertEqual({host for host, _ in index.buckets}, {"a.example.com", "b.example.com"})
+        index.refresh({"a.example.com"})  # b's site was deleted
+        self.assertEqual({host for host, _ in index.buckets}, {"a.example.com"})
+
+    def test_only_real_ip_addresses_count_as_visitors(self):
+        self.write([
+            entry(0, client="203.0.113.5"),
+            entry(0, client="203.0.113.6, 10.0.0.1"),
+            entry(0, client="2001:db8::1"),
+            entry(0, client="not-an-ip"),
+            entry(0, client="<script>"),
+            entry(0, client="999.1.1.1"),
+            entry(0, client=""),
+        ])
+        data = analytics.aggregate_analytics(self.log, {1: ["demo.example"]}, 30)
+        self.assertEqual(data["requests"], 7)
+        self.assertEqual(data["visitors"], 3)
+
+    def test_visitors_per_day_are_capped(self):
+        original = analytics.MAX_VISITORS_PER_BUCKET
+        analytics.MAX_VISITORS_PER_BUCKET = 10
+        self.addCleanup(setattr, analytics, "MAX_VISITORS_PER_BUCKET", original)
+        self.write([entry(0, client=f"198.51.100.{n}") for n in range(50)])
+        data = analytics.aggregate_analytics(self.log, {1: ["demo.example"]}, 30)
+        self.assertEqual(data["requests"], 50)
+        self.assertEqual(data["visitors"], 10)
+
+    def test_long_paths_are_cut(self):
+        self.write([entry(0, uri="/" + "a" * 5000)])
+        data = analytics.aggregate_analytics(self.log, {1: ["demo.example"]}, 30)
+        self.assertEqual(len(data["top_paths"][0][0]), analytics.MAX_PATH_LENGTH)
+
+    def test_logs_are_read_in_chunks_and_lines_across_chunks_still_count(self):
+        original = analytics.READ_CHUNK_BYTES
+        analytics.READ_CHUNK_BYTES = 37  # shorter than one line: every line spans chunks
+        self.addCleanup(setattr, analytics, "READ_CHUNK_BYTES", original)
+        self.write([entry(0, uri=f"/p{n}") for n in range(40)])
+        reads = []
+        real_open = Path.open
+
+        def spy_open(path, *args, **kwargs):
+            handle = real_open(path, *args, **kwargs)
+            if path == self.log:
+                real_read = handle.read
+                handle.read = lambda size=-1: (reads.append(size), real_read(size))[1]
+            return handle
+
+        with unittest.mock.patch.object(Path, "open", spy_open):
+            data = analytics.aggregate_analytics(self.log, {1: ["demo.example"]}, 30)
+        self.assertEqual(data["requests"], 40)
+        self.assertTrue(reads)
+        self.assertLessEqual(max(reads), 37)
+        self.assertNotIn(-1, reads)
+
+
+class IndexedHostnamesInTheAppTests(unittest.TestCase):
+    def test_the_app_indexes_every_sites_hostnames_and_nothing_else(self):
+        from tests import test_app as base
+
+        case = base.WebManagerTestCase()
+        case.setUp()
+        self.addCleanup(case.tearDown)
+        user = case.add_user("alice")
+        root = Path(case.temp_directory.name) / "repo" / "public"
+        root.mkdir(parents=True)
+        (root / "index.html").write_text("x")
+        site = case.add_site(user, case.add_repository(user, root), root)
+        log = Path(case.app.config["NGINX_ROOT"]) / "access.log"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(entry(0, host="demo.webmanager.example") + "\n" + entry(0, host="made-up.webmanager.example") + "\n")
+        analytics._indexes.clear()
+        with case.app.app_context():
+            analytics.aggregate_analytics(log, {site: ["demo.webmanager.example"]}, 30)
+        index = analytics._index_for(log)
+        self.assertIn("demo.webmanager.example", index.allowed)
+        self.assertNotIn("made-up.webmanager.example", index.allowed)
+        self.assertEqual({host for host, _ in index.buckets}, {"demo.webmanager.example"})

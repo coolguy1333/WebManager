@@ -139,9 +139,11 @@ Everything below is optional reference material for custom networking, private r
 - Editable site name, hostname slug, source folder, port, and fallback settings
 - Per-site traffic analytics from structured Nginx logs
 - Site pools with team access and optional individual exceptions
-- Per-person limits on sites, Git sources, and apps (defaults: 3 sites, 2 sources, 1 app; 0 = unlimited; super admins unlimited)
+- Plans (Starter, Basic, Advanced or your own) with limits on sites, Git sources and apps, the most memory and CPUs per app, and own domains; custom limits per person (0 = unlimited; super admins unlimited)
+- Own domains per account, proved with a DNS TXT record and usable only by their owner and super admins
+- Sources page: paste any repository or web page address, **Test connection** with plain-language errors, the server's deploy key with steps for GitHub, GitLab and Gitea/Forgejo, and which sites use each source
 - Source updates are always checked; install automatically every N minutes, hours, or days, or approve each one
-- Analytics page with traffic charts for every site you can see (admins see all sites)
+- Analytics page with traffic charts for every site you can see (admins see all sites); only hostnames of real sites are indexed, so floods of made-up subdomains can't use up memory
 - System page with live CPU, memory, and disk usage plus WebManager and site update status
 - Custom 404 pages: add a `404.html` to a site's folder, or visitors see a clean built-in page
 - Friendly built-in pages for unknown hostnames ("No site here") and stopped sites ("Site temporarily unavailable")
@@ -155,7 +157,7 @@ Everything below is optional reference material for custom networking, private r
 - Automatic daily backups with one-click download and a `webmanager-restore` command
 - Watchdog that restarts a dead site web server, brings back an app that stops answering, and tracks each site's uptime
 - Notifications to a Discord, Slack or any webhook (site down or back, failed or waiting updates, failed backup, full disk)
-- Activity log of every change (who, what, the outcome) and of what WebManager did by itself
+- Activity log of every change (who, with their account's email next to their display name, what, the outcome) and of what WebManager did by itself
 - Deploy hooks: a secret per-source address that deploys the moment you push
 - Health checks on the System page and a `webmanager-doctor` command that say what is wrong and how to fix it
 - Debian systemd service
@@ -418,17 +420,43 @@ administrator) or **Custom permissions**.
 ### Plans and limits
 
 Every person except super admins is on a **plan**: how many sites, apps and
-Git sources they may have (apps also count as sites; 0 means unlimited) and
-whether they may host apps. WebManager starts with **Starter** (1 site, 1
-source, no apps), **Basic** (the old default limits: 3 sites, 2 sources) and
-**Advanced** (20 sites, 10 sources, 5 apps, can host apps), with Basic the
-default for new people. Super admins add, edit and delete plans and choose
-the default under **People & access > Plans**, and pick each person's plan on
-their row (**Custom limits** there override the plan for one person).
+Git sources they may have (apps also count as sites; 0 means unlimited),
+whether they may host apps, the most memory (MB) and CPUs they may give one
+app, and whether they may add their own domains and how many. WebManager
+starts with **Starter** (1 site, 1 source, no apps), **Basic** (the old
+default limits: 3 sites, 2 sources) and **Advanced** (20 sites, 10 sources,
+5 apps, can host apps, 3 own domains), with Basic the default for new people.
+Super admins add, edit and delete plans and choose the default under
+**People & access > Plans**, and pick each person's plan on their row
+(**Custom limits** there override the plan for one person; blank = the plan's).
 Lowering a limit never removes existing sites; it only blocks adding more.
 
-Everyone sees their plan and what they've used of it on **Your account** (their
-name at the bottom of the sidebar), where they can also change their name.
+Memory and CPUs per app left blank on a plan follow the server's
+`WEBMANAGER_APP_MAX_MEMORY_MB` / `WEBMANAGER_APP_MAX_CPUS`, and nothing can go
+above what the machine has. Upgrading from 2.0 copies today's server values
+into the existing plans, so no app's limits change. An app already set higher
+than its owner's new cap keeps running; its Resources page says so and only
+lets the value go down.
+
+Everyone sees their plan, what they've used of it and their effective
+per-app memory and CPU limits on **Your account** (their name at the bottom of
+the sidebar), where they can also change their name (not to "WebManager") and
+manage their own domains.
+
+#### Own domains
+
+A plan (or a person's custom limits) can let people add domains to their own
+account under **Your account > Your domains**. A domain only becomes usable
+once a DNS TXT record proves it (`_webmanager-verify.<domain>` with the value
+shown), and only its owner and super admins see or use it. WebManager refuses
+a domain someone already added, a blocked one, the dashboard's own address, and
+anything under or above a shared domain. The page shows how to point the domain
+at the server (a CNAME to the dashboard's hostname); behind Cloudflare Tunnel a
+super admin also routes `domain` and `*.domain` to `http://localhost:8080`.
+Removing the domain, or deleting the account, first warns which sites use it,
+then moves them to the default shared domain under their own name, or stops
+them when that address is taken. Super admins see every own domain, with its
+owner, under **System > Domains**; one can't be made the default.
 App hosting given by a plan can't be handed on to others through a team.
 
 Each site can belong to one pool. Pool access and direct site access use two
@@ -865,7 +893,19 @@ WEBMANAGER_REPLICA_OF=https://primary.example.com   # this server's primary; bla
   on the primary is served the same way on the replica within those 15
   seconds, and a change made *through* the replica shows there at once.
 - It fetches the primary's `SECRET_KEY` once at startup, so a session
-  works on every server in the group.
+  works on every server in the group (and saved app secrets decrypt).
+- Every minute it also copies what lives outside the database: the
+  dashboard settings that are the same for the whole group, the Google
+  sign-in client ID and secret, and the SSH deploy key with its
+  `known_hosts`, so a promoted replica can pull private repositories and
+  sign people in with no manual steps. They travel only over the
+  token-protected peer channel, are checked again on the replica, and are
+  written the same way as on the primary: settings through the root helper
+  (so `WEBMANAGER_DASHBOARD_SETTINGS=0` on the replica still keeps its file a
+  shell-only matter), the key with `0700`/`0600`/`0644`. Its own address,
+  role, peer token, secure-cookie and proxy settings, paths and ports stay
+  its own, and app memory/CPU values are capped to its machine.
+  **System > Servers > Sync status** lists what synced, when, and any errors.
 - It never writes its own database: any write it receives (from someone
   using its own address) is transparently forwarded to the primary and the
   response relayed back, so every function works identically no matter
@@ -972,6 +1012,11 @@ troubleshooting.
 ## Private Git repositories
 
 SSH deploy keys are the recommended way to access private repositories.
+The easy way: a super admin presses **Make the server's deploy key** on
+**Sources > Private repositories**; the page then shows the key with a Copy
+button and the steps for GitHub, GitLab and Gitea/Forgejo, and **Test
+connection** checks access before adding the source. Replicas copy the key.
+The manual steps below do the same from a shell.
 
 WebManager runs Git as the restricted `webmanager` Linux account with:
 

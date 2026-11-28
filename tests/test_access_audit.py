@@ -19,6 +19,7 @@ from webmanager.services import RuntimeManager
 SELF_SERVICE = {
     "deployments.account", "auth.logout", "deployments.inspect_repository",
     "deployments.dashboard", "deployments.docs", "deployments.new_site", "deployments.analytics",
+    "deployments.test_source", "deployments.add_own_domain",
     "deployments.apps_stats_json", "static", "health",
 }
 PUBLIC_OR_TOKEN = {
@@ -27,6 +28,7 @@ PUBLIC_OR_TOKEN = {
     "mesh.mesh_control", "mesh.mesh_join_info", "mesh.mesh_register", "mesh.mesh_secret_key",
     "mesh.mesh_status", "mesh.mesh_update",
     "replication.db_snapshot", "replication.find_or_create_user", "data_replication.data_snapshot",
+    "config_sync.config_sync_endpoint",
 }
 TABLES = ("users", "plans", "groups", "user_groups", "group_permissions", "sites", "repositories", "domains",
           "dashboard_domains", "pools", "pool_sites", "pool_acl", "site_acl", "app_settings", "blocked_domains")
@@ -217,7 +219,7 @@ class AccessAuditTests(unittest.TestCase):
     def test_token_only_endpoints_refuse_a_signed_in_person(self):
         self.login_user(self.mallory)
         for method, path in (("GET", "/mesh/secret-key"), ("GET", "/replication/db-snapshot"),
-                             ("GET", "/replication/data-snapshot"), ("GET", "/mesh/join-info"),
+                             ("GET", "/replication/data-snapshot"), ("GET", "/mesh/join-info"), ("GET", "/replication/config-sync"),
                              ("POST", "/mesh/control"), ("POST", "/mesh/update"), ("POST", "/mesh/register"),
                              ("POST", "/replication/find-or-create-user"), ("POST", "/hooks/deploy/guess")):
             with self.subTest(path=path):
