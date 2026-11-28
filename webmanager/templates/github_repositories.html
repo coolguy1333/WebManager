@@ -5,7 +5,7 @@
   <div>
     <a class="back-link" href="{{ url_for('deployments.dashboard', view='sources') }}">{{ ui.icon('arrow-left', 14) }}Sources</a>
     <h1>Your GitHub repositories</h1>
-    <p>Connected as <strong>@{{ github.login }}</strong>. Pick one to add as a source, private ones too.</p>
+    <p>Connected as <strong>@{{ github.login }}</strong>{% if github.kind == "app" %}, read-only{% endif %}. Pick one to add as a source, private ones too.</p>
   </div>
   <div class="actions">
     <a class="btn btn-ghost btn-sm" href="{{ url_for('github.repositories', refresh=1, q=query or none) }}">{{ ui.icon('refresh', 14) }}Refresh</a>
@@ -50,8 +50,12 @@
 <section class="card empty">
   <span class="record-icon">{{ ui.icon('git', 22) }}</span>
   <h2>{% if query %}No repositories match "{{ query }}"{% else %}No repositories found{% endif %}</h2>
-  <p>{% if query %}Try another word.{% else %}Your GitHub account has no repositories WebManager can see yet. Repositories of an organisation show once the organisation allows this server's GitHub app (on GitHub: the organisation's Settings → Third-party access).{% endif %}</p>
+  <p>{% if query %}Try another word.{% elif install_url %}WebManager's GitHub app isn't installed anywhere you can reach yet. <a href="{{ install_url }}" rel="noopener">Install it</a> on your account or an organisation and choose the repositories, then press Refresh.{% else %}Your GitHub account has no repositories WebManager can see yet. Repositories of an organisation show once the organisation allows this server's GitHub app (on GitHub: the organisation's Settings → Third-party access).{% endif %}</p>
 </section>
 {% endif %}
+{% if install_url %}
+<p class="hint mt-16">Shows the repositories you gave WebManager's GitHub app (read-only), most recently pushed first. Missing one? <a href="{{ install_url }}" rel="noopener">Install the app</a> on its account or organisation, or give it that repository, then press Refresh.</p>
+{% else %}
 <p class="hint mt-16">Shows up to 500 repositories, most recently pushed first. Not seeing an organisation's repositories? Its owners may need to approve this server's GitHub app.</p>
+{% endif %}
 {% endblock %}

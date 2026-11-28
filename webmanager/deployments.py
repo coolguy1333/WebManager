@@ -630,7 +630,7 @@ def dashboard():
         deploy_key=deploy_public_key() if active_view == "sources" and g.user["is_admin"] else None,
         ssh_sources_to_check=_ssh_sources_to_check(database) if active_view == "sources" and g.user["is_admin"] else [],
         github=github.connection(database, g.user["id"]) if active_view == "sources" else None,
-        github_ready=active_view == "sources" and github.client(database) is not None,
+        github_ready=active_view == "sources" and github.connect_ready(database),
         title={"sites": "Sites", "apps": "Apps"}.get(active_view, "Sources"),
         sites=sites,
         repositories=repositories,
@@ -942,7 +942,8 @@ def account():
     return render_template(
         "account.html",
         github=github.connection(database, user["id"]),
-        github_ready=github.client(database) is not None,
+        github_install_url=github.install_url(database),
+        github_ready=github.connect_ready(database),
         has_password=accounts.has_password(user),
         own_domains=own,
         domain_allowance=own_domains.allowance(database, user),
@@ -1031,7 +1032,7 @@ def _ssh_sources_to_check(database) -> list[dict]:
 
 def _ssh_refusal(database) -> str:
     """Why a non-super-admin can't use an SSH address, and what to do instead."""
-    if github.client(database) is not None:
+    if github.connect_ready(database):
         return SSH_ADMIN_ONLY + " For a private GitHub repository, connect your GitHub account (Your account → GitHub) first."
     return SSH_ADMIN_ONLY + " For a private repository, ask an administrator."
 
@@ -1142,7 +1143,7 @@ def new_site():
         source_limit_error=None if g.user["is_admin"] else quotas.check(database, g.user["id"], "sources"),
         deploy_key=deploy_public_key() if g.user["is_admin"] else None,
         github=github.connection(database, g.user["id"]),
-        github_ready=github.client(database) is not None,
+        github_ready=github.connect_ready(database),
     )
 
 
@@ -1841,7 +1842,8 @@ def docs():
         title="Docs",
         examples=doc_examples(),
         github=github.connection(database, user["id"]),
-        github_ready=github.client(database) is not None,
+        github_install_url=github.install_url(database),
+        github_ready=github.connect_ready(database),
         quota=quotas.summary(database, user["id"]),
         app_caps=app_limits.caps(current_app.config, bool(user["is_admin"]), owner),
         app_defaults=app_limits.defaults(current_app.config, None, owner),

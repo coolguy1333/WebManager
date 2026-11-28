@@ -607,7 +607,7 @@ turn on:
   address; **Send me a test email** checks it). Passwords are hashed with
   scrypt; reset links work once and expire after an hour; attempts are rate
   limited, and no message says whether an address has an account.
-- **GitHub.** Uses the same GitHub OAuth App as Connect GitHub (no new
+- **GitHub.** Uses the GitHub sign-in client (System > Settings > GitHub; no new
   callback to register: it uses the same exact `/github/callback`. If GitHub
   says "redirect_uri is not associated", paste the app's callback URL into
   **Callback URL** in the GitHub card). It asks only for the profile and email addresses, and only
@@ -1077,25 +1077,43 @@ troubleshooting.
 
 ## Private Git repositories
 
-**On GitHub, the easiest way is to connect GitHub accounts.** A super admin
-creates a GitHub OAuth App once (GitHub → Settings → Developer settings →
-OAuth Apps → New OAuth App; the callback URL to use,
-`https://<dashboard host>/github/callback`, is shown with a Copy button) and
-pastes its client ID and secret under **System > Settings > GitHub**. They're
-stored in the database (the secret encrypted), so replicas get them too and
-nothing restarts. Then anyone presses **Connect GitHub** on **Your account**,
-**Sources** or **New site**, allows WebManager to read their repositories, and
+**On GitHub, the easiest way is to connect GitHub accounts, read-only.** A
+super admin creates a **GitHub App** once and fills it in under **System >
+Settings > GitHub** (the card lists every step, with the callback URL to copy):
+
+1. GitHub → Settings → Developer settings → **GitHub Apps** → New GitHub App.
+2. Callback URL: `https://<dashboard host>/github/callback` (the same single
+   callback sign-in with GitHub uses). Keep *Expire user authorization tokens*
+   on; untick the webhook.
+3. Permissions → Repository: **Contents: Read-only** and **Metadata:
+   Read-only**, nothing else (add Account → Email addresses: Read-only only if
+   this app is also the sign-in client).
+4. Installable on **Any account**. Generate a client secret and a private key.
+5. Paste the App ID, client ID, client secret, the private key (.pem) and the
+   app's public link (`https://github.com/apps/<name>`).
+
+They're stored in the database (secret and key encrypted), so replicas get
+them too and nothing restarts. If the sign-in client ID already starts with
+`Iv` it is a GitHub App, and its client ID and secret are reused.
+
+Then anyone presses **Connect GitHub** on **Your account**, **Sources** or
+**New site**, signs in to GitHub, installs the app on the accounts or
+organisations whose repositories they want (choosing which repositories), and
 picks one from **Your GitHub repositories** (or pastes its https address).
 
-- The access token (GitHub's `repo` scope, since GitHub has no read-only one)
-  is stored encrypted on the person's account and is only ever sent to
-  `https://github.com/`: to list their repositories, and to Git as an HTTP
-  header for their own sources on github.com, never on a command line or in a
-  saved remote URL. Scheduled updates of those sources use it too.
-- **Disconnect** deletes it and asks GitHub to revoke it; the person's private
-  GitHub sources then stop updating until they connect again.
-- Organisation repositories appear once the organisation allows the OAuth App
-  (organisation Settings → Third-party access).
+- Repositories are listed from the person's own installations, with their own
+  user token (renewed with its refresh token, encrypted at rest). Git gets a
+  short-lived **installation token** for that one repository and only to read
+  it, kept in memory and renewed before it expires.
+- Tokens are only ever sent to `https://github.com/`, to Git as an HTTP header
+  for their own sources on github.com, never on a command line or in a saved
+  remote URL. Scheduled updates use them too.
+- **Disconnect** deletes the connection and asks GitHub to revoke it; the
+  person's private GitHub sources then stop updating until they connect again.
+- **Before 2.5**, Connect GitHub used an OAuth App with GitHub's `repo` scope
+  (full read and write access). Those connections and the OAuth settings keep
+  working; people see **Reconnect for read-only access** until they do.
+  Without a GitHub App set up, Connect GitHub still uses the sign-in client.
 
 For other Git hosts, or without connecting an account, use SSH deploy keys.
 The easy way: a super admin presses **Make the server's deploy key** on

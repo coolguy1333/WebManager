@@ -1463,9 +1463,22 @@ def _github_app_view(database):
         callback = github.callback_url()
     except RuntimeError:
         callback = ""
+    client_id = get_setting(database, github.CLIENT_ID_SETTING) or ""
+    configured_app = github.app(database)
     return {
         "configured": configured is not None,
-        "client_id": (get_setting(database, github.CLIENT_ID_SETTING) or ""),
+        "client_id": client_id,
+        # What the saved client ID belongs to: "Iv…" a GitHub App, "Ov…" an OAuth App.
+        "client_kind": ("app" if github.is_app_client_id(client_id) else "oauth") if client_id else None,
+        "app_ready": configured_app is not None,
+        "app_id": get_setting(database, github.APP_ID_SETTING) or "",
+        "app_client_id": get_setting(database, github.APP_CLIENT_ID_SETTING) or "",
+        "app_has_secret": bool(get_setting(database, github.APP_CLIENT_SECRET_SETTING)),
+        "app_has_key": bool(get_setting(database, github.APP_PRIVATE_KEY_SETTING)),
+        "app_url": get_setting(database, github.APP_URL_SETTING) or "",
+        "oauth_connections": database.execute(
+            "SELECT COUNT(*) FROM users WHERE github_token IS NOT NULL AND COALESCE(github_kind, '') != 'app'"
+        ).fetchone()[0],
         "pinned": (get_setting(database, github.CALLBACK_SETTING) or ""),
         "callback": callback,
         "homepage": callback.rsplit("/github/", 1)[0] if callback else "",
@@ -1497,6 +1510,28 @@ def github_settings():
             database.commit()
             flash("GitHub settings saved." if github.client(database) else "GitHub connections are turned off.",
                   "success")
+    return redirect(url_for("admin.dashboard", section="updates") + "#github-app")
+
+
+@bp.post("/github/app")
+@login_required
+def github_app_settings():
+    """Super admins: the GitHub App for read-only connections."""
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    from . import github
+
+    database = get_db()
+    try:
+        github.save_app_settings(database, request.form)
+    except ValueError as exc:
+        database.rollback()
+        flash(str(exc), "error")
+    else:
+        database.commit()
+        flash("GitHub app saved: new connections are read-only." if github.app(database)
+              else "GitHub app turned off.", "success")
     return redirect(url_for("admin.dashboard", section="updates") + "#github-app")
 
 

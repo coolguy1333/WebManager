@@ -908,29 +908,57 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
 </section>
 {% endif %}
 
-{# ---------- GitHub (OAuth App for connecting accounts) ---------- #}
+{# ---------- GitHub (sign-in client, and the read-only GitHub App) ---------- #}
 {% if github_app %}
 <section class="card mb-24" id="github-app">
   <div class="card-header">
-    <div><h2>GitHub</h2><p>Lets people connect their GitHub account and deploy any repository they can read, private ones too. Saved in the database, so replicas get it too; no restart.</p></div>
-    {% if github_app.configured %}<span class="badge badge-success">On</span>{% else %}<span class="badge">Off</span>{% endif %}
+    <div><h2>GitHub</h2><p>Sign-in with GitHub, and Connect GitHub so people can deploy their repositories, private ones too. Saved in the database (secrets encrypted), so replicas get it too; no restart.</p></div>
+    {% if github_app.app_ready %}<span class="badge badge-success">Read-only</span>{% elif github_app.configured %}<span class="badge badge-warning">On</span>{% else %}<span class="badge">Off</span>{% endif %}
   </div>
-  <form class="card-body stack" method="post" action="{{ url_for('admin.github_settings') }}" data-loading>
-    {{ ui.csrf() }}
+  <div class="card-body stack">
+    <h3>1. GitHub app for read-only access {% if github_app.app_ready %}<span class="badge badge-success">Set up</span>{% endif %}</h3>
+    {% if github_app.client_kind == "app" %}
+    <p class="hint" data-client-kind="app">The client ID saved below (<code>{{ github_app.client_id[:6] }}…</code>) belongs to a <strong>GitHub App</strong>, so Connect GitHub already only gets what that app's permissions allow. Add its App ID, private key and public link here so WebManager can list people's installations and use short-lived, read-only installation tokens (its client ID and secret are reused).</p>
+    {% elif github_app.client_kind == "oauth" %}
+    <p class="hint" data-client-kind="oauth">The client ID saved below belongs to an <strong>OAuth App</strong>: its connections get full read and write access to all of a person's repositories. Set up a GitHub App here for read-only access; sign-in keeps using the OAuth App.</p>
+    {% endif %}
     <ol class="plain-steps">
-      <li>On GitHub: <em>Settings</em> → <em>Developer settings</em> → <em>OAuth Apps</em> → <em>New OAuth App</em> (for an organisation: the organisation's <em>Settings</em> → <em>Developer settings</em>).</li>
+      <li>On GitHub: <em>Settings</em> → <em>Developer settings</em> → <em>GitHub Apps</em> → <em>New GitHub App</em> (for an organisation: the organisation's <em>Settings</em> → <em>Developer settings</em>).</li>
       <li>Homepage URL: <code>{{ github_app.homepage }}</code></li>
-      <li>Authorization callback URL: <span class="copy-row"><code data-copy-source>{{ github_app.callback }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></span></li>
-      <li>Register it, press <em>Generate a new client secret</em>, and paste both below.</li>
+      <li>Callback URL: <span class="copy-row"><code data-copy-source>{{ github_app.pinned or github_app.callback }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></span> (the same single callback sign-in uses). Leave <em>Expire user authorization tokens</em> on, and tick <em>Redirect on update</em>.</li>
+      <li>Webhook: untick <em>Active</em>.</li>
+      <li>Permissions → Repository: <strong>Contents: Read-only</strong> and <strong>Metadata: Read-only</strong>. Nothing else (if this same app is used for sign-in, also Account → <strong>Email addresses: Read-only</strong>).</li>
+      <li>Where can this GitHub App be installed: <strong>Any account</strong>, so people can install it on their own accounts and organisations.</li>
+      <li>Create it, then <em>Generate a new client secret</em> and <em>Generate a private key</em> (a .pem file). Paste the App ID, client ID, secret, the whole .pem file and the app's public link below.</li>
     </ol>
-    <div class="form-row">
-      <label class="field grow"><span>Client ID</span><input name="github_client_id" value="{{ github_app.client_id }}" maxlength="100" autocomplete="off" spellcheck="false"></label>
-      <label class="field grow"><span>Client secret</span><input type="password" name="github_client_secret" maxlength="200" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if github_app.configured else '' }}"></label>
-    </div>
-    <label class="field"><span>Callback URL <span class="hint">optional: only if GitHub says "redirect_uri is not associated"</span></span><input name="github_callback_url" value="{{ github_app.pinned }}" placeholder="{{ github_app.callback }}" maxlength="300" autocomplete="off" spellcheck="false"><small class="hint">Paste exactly the Authorization callback URL from your GitHub app. Sign-in with GitHub and Connect GitHub both use it.</small></label>
-    <p class="hint">{{ github_app.connected }} {{ "person has" if github_app.connected == 1 else "people have" }} connected GitHub. Clearing the client ID turns this off; connected people keep their access to sources they already added until they disconnect.</p>
-    <div class="actions"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button></div>
-  </form>
+    <form class="stack" method="post" action="{{ url_for('admin.github_app_settings') }}" data-loading>
+      {{ ui.csrf() }}
+      <div class="form-row">
+        <label class="field"><span>App ID</span><input name="github_app_id" value="{{ github_app.app_id }}" maxlength="12" inputmode="numeric" autocomplete="off"></label>
+        <label class="field grow"><span>Public link</span><input name="github_app_url" value="{{ github_app.app_url }}" placeholder="https://github.com/apps/your-app" maxlength="140" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="form-row">
+        <label class="field grow"><span>Client ID {% if github_app.client_kind == "app" %}<span class="hint">blank: the sign-in one below</span>{% endif %}</span><input name="github_app_client_id" value="{{ github_app.app_client_id }}" placeholder="Iv23…" maxlength="100" autocomplete="off" spellcheck="false"></label>
+        <label class="field grow"><span>Client secret</span><input type="password" name="github_app_client_secret" maxlength="200" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if github_app.app_has_secret else '' }}"></label>
+      </div>
+      <label class="field"><span>Private key</span><textarea name="github_app_private_key" rows="3" maxlength="10000" autocomplete="off" spellcheck="false" placeholder="{{ 'Saved: leave blank to keep it' if github_app.app_has_key else '-----BEGIN RSA PRIVATE KEY-----' }}"></textarea></label>
+      <p class="hint">Clearing the App ID turns the app off. {% if github_app.oauth_connections %}{{ github_app.oauth_connections }} {{ "person is" if github_app.oauth_connections == 1 else "people are" }} still connected through the OAuth App: they keep working and are asked to reconnect for read-only access.{% endif %}</p>
+      <div class="actions"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save the GitHub app</button></div>
+    </form>
+
+    <h3>2. Sign-in client {% if github_app.configured %}<span class="badge badge-success">Set up</span>{% endif %}</h3>
+    <p class="hint">Sign-in with GitHub uses this client ID and secret (only the profile and verified email addresses). {% if not github_app.app_ready %}Until the GitHub app above is set up, Connect GitHub uses it too.{% endif %} An OAuth App (<em>Developer settings</em> → <em>OAuth Apps</em>) or the GitHub app above both work; register the callback URL above on it.</p>
+    <form class="stack" method="post" action="{{ url_for('admin.github_settings') }}" data-loading>
+      {{ ui.csrf() }}
+      <div class="form-row">
+        <label class="field grow"><span>Client ID</span><input name="github_client_id" value="{{ github_app.client_id }}" maxlength="100" autocomplete="off" spellcheck="false"></label>
+        <label class="field grow"><span>Client secret</span><input type="password" name="github_client_secret" maxlength="200" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if github_app.configured else '' }}"></label>
+      </div>
+      <label class="field"><span>Callback URL <span class="hint">optional: only if GitHub says "redirect_uri is not associated"</span></span><input name="github_callback_url" value="{{ github_app.pinned }}" placeholder="{{ github_app.callback }}" maxlength="300" autocomplete="off" spellcheck="false"><small class="hint">Paste exactly the callback URL registered on GitHub. Sign-in with GitHub and Connect GitHub both use it.</small></label>
+      <p class="hint">{{ github_app.connected }} {{ "person has" if github_app.connected == 1 else "people have" }} connected GitHub. Clearing the client ID turns sign-in with GitHub off{% if not github_app.app_ready %} and Connect GitHub too; connected people keep their access to sources they already added until they disconnect{% endif %}.</p>
+      <div class="actions"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button></div>
+    </form>
+  </div>
 </section>
 {% endif %}
 </div>
