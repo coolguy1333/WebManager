@@ -38,7 +38,7 @@ from .domains import (
 )
 import secrets
 
-from . import activity, app_limits, backups, failover, health, mesh, notifications, plans, quotas, server_aliases, server_control, settings_editor, settings_rollout, system_metrics
+from . import activity, app_limits, backups, config_sync, failover, health, mesh, notifications, plans, quotas, server_aliases, server_control, settings_editor, settings_rollout, system_metrics
 from .security import insecure_cookie_reasons, login_required, validate_csrf
 from .version import VERSION
 from .services import RuntimeErrorDetail
@@ -374,6 +374,10 @@ def dashboard():
         # servers will reach this one (the page lets them change it).
         join_address=request.host_url.rstrip("/"),
         replication=(_replication_status() if active_section == "updates" else None),
+        sync_status=(
+            {"rows": config_sync.status_rows(current_app), "per_server": config_sync.PER_SERVER}
+            if active_section == "updates" and super_admin else None
+        ),
         updater_is_active=(updater_active() if active_section == "updates" else None),
         google_access_unrestricted=not (
             current_app.config["GOOGLE_ALLOWED_DOMAINS"]
@@ -1388,6 +1392,9 @@ def sync_replication():
     if not manager.is_replica:
         flash("This server is not a replica; there is nothing to sync.", "error")
         return redirect(url_for("admin.dashboard", section="updates") + "#replication")
+    config_manager = current_app.extensions.get("config_sync_manager")
+    if config_manager is not None and config_manager.is_replica:
+        config_manager.sync_once()
     if manager.sync_once():
         flash("Synced the latest config from the primary.", "success")
     else:
@@ -1421,6 +1428,8 @@ def promote_replica():
     previous_primary = manager.primary_url
     manager.promote()
     data_manager.promote()
+    if current_app.extensions.get("config_sync_manager"):
+        current_app.extensions["config_sync_manager"].promote()
     current_app.config["REPLICA_OF"] = ""
     current_app.config["PROMOTED_FROM"] = previous_primary
     current_app.extensions["watchdog"].check_failover_now()

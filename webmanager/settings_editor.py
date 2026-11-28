@@ -79,13 +79,28 @@ SETTINGS = [
              "How long an app may take to start answering.", "Apps", config="APP_START_TIMEOUT",
              low=10, high=900, apps=True),
 ]
-BY_KEY = {setting["key"]: setting for setting in SETTINGS}
+# Never on the Settings form: a replica copies these from its primary
+# (config_sync.py) so it can take over Google sign-in when promoted.
+SYNC_ONLY_SETTINGS = [
+    _setting("WEBMANAGER_GOOGLE_CLIENT_ID", "Google client ID", "google_client_id", "", "Sign-in",
+             config="GOOGLE_CLIENT_ID"),
+    _setting("WEBMANAGER_GOOGLE_CLIENT_SECRET", "Google client secret", "secret", "", "Sign-in",
+             config="GOOGLE_CLIENT_SECRET"),
+]
+GOOGLE_CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,120}\.apps\.googleusercontent\.com$")
+SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
+BY_KEY = {setting["key"]: setting for setting in SETTINGS + SYNC_ONLY_SETTINGS}
 
 
-def normalize(key: str, raw) -> str:
-    """The value as it goes into the file. Raises ValueError with a message."""
+SYNC_SOURCE = "replica-sync"
+
+
+def normalize(key: str, raw, allow_sync_only: bool = False) -> str:
+    """The value as it goes into the file. Raises ValueError with a message.
+    The Google client (SYNC_ONLY_SETTINGS) is never changed from the
+    dashboard: only a replica copying its primary passes allow_sync_only."""
     setting = BY_KEY.get(key)
-    if setting is None:
+    if setting is None or (setting in SYNC_ONLY_SETTINGS and not allow_sync_only):
         raise ValueError(f"{key} can't be changed from the dashboard.")
     value = str(raw if raw is not None else "").strip()
     label = setting["label"]
@@ -100,6 +115,14 @@ def normalize(key: str, raw) -> str:
         if value.lower() in setting["choices"]:
             return value.lower()
         raise ValueError(f"{label}: choose {' or '.join(setting['choices'])}.")
+    if kind == "google_client_id":
+        if value and not GOOGLE_CLIENT_ID_RE.fullmatch(value):
+            raise ValueError(f"{label}: not a Google OAuth client ID.")
+        return value
+    if kind == "secret":
+        if value and not SECRET_RE.fullmatch(value):
+            raise ValueError(f"{label}: only letters, digits, - and _ are allowed.")
+        return value
     if kind in ("int", "float"):
         try:
             number = int(value) if kind == "int" else float(value)
@@ -122,11 +145,11 @@ def normalize(key: str, raw) -> str:
     return ",".join(items)
 
 
-def validate(changes) -> dict:
+def validate(changes, allow_sync_only: bool = False) -> dict:
     """{key: file value} for a request. Raises ValueError."""
     if not isinstance(changes, dict) or not changes:
         raise ValueError("No settings were given.")
-    values = {key: normalize(key, value) for key, value in changes.items()}
+    values = {key: normalize(key, value, allow_sync_only) for key, value in changes.items()}
     for key, value in values.items():
         # The last safety net: whatever the rules above allow, nothing but
         # these characters ever reaches the file.
@@ -135,17 +158,18 @@ def validate(changes) -> dict:
     return values
 
 
-def current_values(config) -> dict:
-    """{key: file value} as the running WebManager has them."""
+def current_values(config, include_sync_only=False) -> dict:
+    """{key: file value} as the running WebManager has them (with the
+    sync-only Google client only when asked: never shown on a page)."""
     values = {}
-    for setting in SETTINGS:
+    for setting in SETTINGS + (SYNC_ONLY_SETTINGS if include_sync_only else []):
         value = config.get(setting["config"])
         if setting["key"] == "WEBMANAGER_MAX_REPOSITORY_MB":
             value = int(value or 0) // (1024 * 1024)
         elif setting["kind"] == "flag":
             value = "1" if value else "0"
         try:
-            values[setting["key"]] = normalize(setting["key"], value)
+            values[setting["key"]] = normalize(setting["key"], value, allow_sync_only=True)
         except ValueError:
             values[setting["key"]] = str(value if value is not None else "")
     return values
@@ -154,8 +178,13 @@ def current_values(config) -> dict:
 def apply_to_file(path: str, changes: dict) -> list[str]:
     """Write the changes into the settings file, keeping everything else
     (other settings, comments, order, owner and mode). Returns the keys whose
-    value changed."""
-    changes = validate(changes)
+    value changed. A replica copying its primary files
+    {"source": "replica-sync", "changes": {...}}, which may also hold the
+    Google client; anything else is a plain {key: value} from the dashboard."""
+    allow_sync_only = False
+    if isinstance(changes, dict) and changes.get("source") == SYNC_SOURCE and set(changes) == {"source", "changes"}:
+        changes, allow_sync_only = changes["changes"], True
+    changes = validate(changes, allow_sync_only)
     for key, value in changes.items():  # validate() checked this; never skip it
         if key not in BY_KEY or not SAFE_VALUE_RE.fullmatch(value):
             raise ValueError(f"{key}: refused.")
