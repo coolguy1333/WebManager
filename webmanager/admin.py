@@ -1850,6 +1850,8 @@ def _account_details(database, user, form):
     display_name = " ".join((form.get("display_name") or "").split())
     if len(display_name) > 100:
         raise ValueError("Names can be at most 100 characters.")
+    if activity.is_reserved_name(display_name):
+        raise ValueError("That name is reserved for WebManager itself. Choose another.")
     email = user["email"]
     if not user["google_sub"] and "email" in form:
         email = (form.get("email") or "").strip().lower() or None

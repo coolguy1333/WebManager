@@ -108,6 +108,10 @@ def _find_or_create_user(claims):
     subject = claims["sub"]
     email = claims["email"].lower()
     display_name = (claims.get("name") or email).strip()
+    from .activity import is_reserved_name
+
+    if is_reserved_name(display_name):
+        display_name = email  # a Google name can't pass for WebManager either
     picture_url = (claims.get("picture") or "").strip() or None
 
     user = database.execute(
