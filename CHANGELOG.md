@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.0](https://github.com/coolguy1333/WebManager/compare/v2.4.2...v2.5.0) (2026-11-28)
+
+
+### Features
+
+* read-only GitHub access through a GitHub App ([#40](https://github.com/coolguy1333/WebManager/issues/40)) ([00a2c8b](https://github.com/coolguy1333/WebManager/commit/00a2c8b7767d36543e359f48ba5d5d48c2dfeb5b))
+
 ## [2.4.2](https://github.com/coolguy1333/WebManager/compare/v2.4.1...v2.4.2) (2026-11-28)
 
 
