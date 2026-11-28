@@ -16,6 +16,7 @@ Disconnecting deletes it and asks GitHub to revoke it.
 """
 
 import base64
+import re
 import hashlib
 import secrets
 import time
@@ -42,6 +43,8 @@ STATE_MAX_AGE = 600
 MAX_PAGES = 5  # 500 repositories, most recently pushed first
 CLIENT_ID_SETTING = "github_client_id"
 CLIENT_SECRET_SETTING = "github_client_secret"
+CALLBACK_SETTING = "github_callback_url"
+CALLBACK_RE = re.compile(r"^https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?/github/callback$")
 HOSTS = {"github.com", "www.github.com"}
 
 
@@ -209,9 +212,14 @@ def callback_url() -> str:
     primary address (GitHub allows only one)."""
     from .domains import dashboard_hostname
 
+    pinned = (get_setting(get_db(), CALLBACK_SETTING) or "").strip()
+    if pinned:
+        return pinned  # exactly what the admin registered on GitHub
     host = dashboard_hostname() or request.host
     redirect_uri = current_app.config.get("GOOGLE_REDIRECT_URI") or ""
-    scheme = urlsplit(redirect_uri).scheme or request.scheme
+    scheme = urlsplit(redirect_uri).scheme or ("https" if request.is_secure
+                                               or request.headers.get("X-Forwarded-Proto") == "https"
+                                               else request.scheme)
     return f"{scheme}://{host}{url_for('github.callback')}"
 
 
@@ -246,8 +254,15 @@ def connect():
 
 
 @bp.get("/github/callback")
-@login_required
 def callback():
+    """The one callback GitHub knows. Sign-in (accounts.py) and Connect
+    GitHub share it; the signed state says which one started."""
+    from . import accounts
+
+    if accounts.is_signin_state(request.args.get("state", "")):
+        return accounts.github_callback()
+    if g.user is None:
+        return redirect(url_for("auth.login"))
     database = get_db()
     account = url_for("deployments.account") + "#github"
     try:
@@ -367,7 +382,7 @@ def repositories():
     )
 
 
-def save_settings(database, client_id: str, client_secret: str | None):
+def save_settings(database, client_id: str, client_secret: str | None, callback: str | None = None):
     """Store the OAuth App (super admins). A blank secret keeps the saved one.
     Raises ValueError."""
     import re
@@ -382,6 +397,10 @@ def save_settings(database, client_id: str, client_secret: str | None):
         set_setting(database, CLIENT_ID_SETTING, None)
         set_setting(database, CLIENT_SECRET_SETTING, None)
         return
+    callback = (callback or "").strip()
+    if callback and not CALLBACK_RE.fullmatch(callback):
+        raise ValueError("The callback URL must look like https://your-dashboard/github/callback.")
+    set_setting(database, CALLBACK_SETTING, callback or None)
     set_setting(database, CLIENT_ID_SETTING, client_id)
     if secret:
         set_setting(database, CLIENT_SECRET_SETTING, encrypt(secret))

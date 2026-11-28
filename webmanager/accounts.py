@@ -430,8 +430,17 @@ def change_password():
 # GitHub
 # ---------------------------------------------------------------------------
 def github_callback_url() -> str:
-    # Under the OAuth App's registered callback, which GitHub allows.
-    return github.callback_url() + "/signin"
+    # Exactly the registered callback: GitHub Apps (and strict setups)
+    # refuse anything else, even a sub-path.
+    return github.callback_url()
+
+
+def is_signin_state(state: str) -> bool:
+    try:
+        _serializer("webmanager-github-signin").loads(state, max_age=600)
+    except BadSignature:
+        return False
+    return True
 
 
 @bp.get("/github")
