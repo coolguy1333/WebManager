@@ -72,7 +72,7 @@
     <div class="card-header">
       <div>
         <h2>Your domains</h2>
-        <p>Domains you own, for your sites and apps. Only you{% if not user.is_admin %} and super admins{% endif %} can see or use them.</p>
+        <p>Domains you own, for your sites and apps. They're private to your account.</p>
       </div>
       {% if domain_allowance.allowed and domain_allowance.limit %}<span class="badge">{{ domain_allowance.used }} of {{ domain_allowance.limit }}</span>{% endif %}
     </div>

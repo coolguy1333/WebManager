@@ -377,3 +377,148 @@ class DnsParserTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EndToEndTests(OwnDomainsBase):
+    """Deploying on an own domain through the real pages."""
+
+    def repository_for(self, user_id, folder):
+        root = Path(self.temp_directory.name) / f"repo-{user_id}" / folder
+        root.mkdir(parents=True)
+        (root / "index.html").write_text("hi", encoding="utf-8")
+        return self.add_repository(user_id, root)
+
+    def deploy(self, repository, slug, domain_id, root=False):
+        return self.client.post(f"/repositories/{repository}/deploy-choice", data={
+            "_csrf_token": self.csrf(), "choice": "site:public", "site_name": slug.title(), "slug": slug,
+            "domain_id": str(domain_id), **({"use_domain_root": "on"} if root else {}),
+        }, follow_redirects=True)
+
+    def test_owner_deploys_on_it_others_cannot(self):
+        row = self.verified_domain()
+        repository = self.repository_for(self.alice, "public")
+        self.login_user(self.alice)
+        choose = self.client.get(f"/repositories/{repository}/select").get_data(as_text=True)
+        self.assertIn('data-domain="alice-shop.test"', choose)
+        self.deploy(repository, "shop", row["id"])
+        with self.app.app_context():
+            site = get_db().execute("SELECT * FROM sites WHERE slug = 'shop'").fetchone()
+        self.assertEqual(site["domain_id"], row["id"])
+        self.assertIn("shop.alice-shop.test", site["nginx_config"])
+        settings = self.client.get(f"/sites/{site['id']}/settings").get_data(as_text=True)
+        self.assertIn("alice-shop.test", settings)
+
+        bob_repository = self.repository_for(self.bob, "public")
+        self.login_user(self.bob)
+        self.assertNotIn("alice-shop.test", self.client.get(f"/repositories/{bob_repository}/select").get_data(as_text=True))
+        self.deploy(bob_repository, "evil", row["id"])
+        with self.app.app_context():
+            self.assertIsNone(get_db().execute("SELECT 1 FROM sites WHERE slug = 'evil'").fetchone())
+
+    def test_unverified_domain_cannot_be_used_even_by_its_owner(self):
+        self.allow_domains(self.alice)
+        self.add_domain(self.alice)
+        row = self.domain("alice-shop.test")
+        repository = self.repository_for(self.alice, "public")
+        self.login_user(self.alice)
+        self.assertNotIn('data-domain="alice-shop.test"',
+                         self.client.get(f"/repositories/{repository}/select").get_data(as_text=True))
+        self.deploy(repository, "shop", row["id"])
+        with self.app.app_context():
+            self.assertIsNone(get_db().execute("SELECT 1 FROM sites WHERE slug = 'shop'").fetchone())
+
+    def test_bare_domain(self):
+        row = self.verified_domain()
+        repository = self.repository_for(self.alice, "public")
+        self.login_user(self.alice)
+        self.deploy(repository, "shop", row["id"], root=True)
+        with self.app.app_context():
+            site = get_db().execute("SELECT * FROM sites WHERE slug = 'shop'").fetchone()
+        self.assertEqual(site["use_domain_root"], 1)
+        self.assertRegex(site["nginx_config"], r"server_name alice-shop\.test;")
+
+
+class WordingAndVerifyDetailsTests(OwnDomainsBase):
+    def test_pages_dont_mention_super_admins(self):
+        self.allow_domains(self.alice)
+        self.login_user(self.alice)
+        account = self.client.get("/account").get_data(as_text=True)
+        section = account[account.index('id="domains"'):]
+        self.assertNotIn("super admin", section.lower())
+        self.assertIn("private to your account", section)
+        docs = self.client.get("/docs").get_data(as_text=True)
+        topic = docs[docs.index('id="own-domains"'):docs.index('id="analytics"')]
+        self.assertNotIn("super admin", topic.lower())
+
+    def test_quotes_pasted_with_the_value_are_fine(self):
+        self.allow_domains(self.alice)
+        self.add_domain(self.alice)
+        row = self.domain("alice-shop.test")
+        self.verify(self.alice, row["id"], [f'"webmanager-verify={row["verify_token"]}"'])
+        self.assertIsNotNone(self.domain("alice-shop.test")["verified_at"])
+
+    def test_name_with_the_domain_twice_is_explained(self):
+        self.allow_domains(self.alice)
+        self.add_domain(self.alice)
+        row = self.domain("alice-shop.test")
+        value = f"webmanager-verify={row['verify_token']}"
+        answers = {"_webmanager-verify.alice-shop.test.alice-shop.test": [value]}
+        self.login_user(self.alice)
+        with patch.object(own_domains, "txt_records", side_effect=lambda name: answers.get(name, [])):
+            page = self.client.post(f"/account/domains/{row['id']}/verify", data={"_csrf_token": self.csrf()},
+                                    follow_redirects=True).get_data(as_text=True)
+        self.assertIn("added the domain to the name again", page)
+        self.assertIsNone(self.domain("alice-shop.test")["verified_at"])
+
+
+try:
+    import dnslib  # noqa: F401
+except ImportError:  # optional: only for the real DNS server check
+    dnslib = None
+
+
+@unittest.skipIf(dnslib is None, "dnslib isn't installed")
+class RealDnsServerTests(unittest.TestCase):
+    """txt_records against a real DNS server on this machine (dnslib)."""
+
+    def setUp(self):
+        import socket
+
+        from dnslib.server import DNSServer
+        from dnslib.zoneresolver import ZoneResolver
+
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        zone = (
+            '_webmanager-verify.shop.test. 60 IN TXT "webmanager-verify=abc"\n'
+            '_webmanager-verify.shop.test. 60 IN TXT "other=1"\n'
+            '_webmanager-verify.split.test. 60 IN TXT "webmanager-verify=" "def"\n'
+            f'_webmanager-verify.big.test. 60 IN TXT "{"y" * 250}" "{"z" * 250}" "{"w" * 250}"\n'
+            "shop.test. 60 IN A 192.0.2.1\n"
+        )
+        resolver = ZoneResolver(zone)
+
+        class Quiet:
+            def __getattr__(self, _name):
+                return lambda *args, **kwargs: None
+
+        self.servers = [DNSServer(resolver, port=self.port, address="127.0.0.1", logger=Quiet()),
+                        DNSServer(resolver, port=self.port, address="127.0.0.1", tcp=True, logger=Quiet())]
+        for server in self.servers:
+            server.start_thread()
+        patcher = patch.object(own_domains, "_nameservers", return_value=["127.0.0.1"])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        for server in self.servers:
+            server.stop()
+
+    def test_lookups(self):
+        lookup = lambda name: own_domains.txt_records(name, port=self.port)  # noqa: E731
+        self.assertEqual(lookup("_webmanager-verify.shop.test"), ["webmanager-verify=abc", "other=1"])
+        self.assertEqual(lookup("_webmanager-verify.split.test"), ["webmanager-verify=def"])
+        self.assertEqual(len(lookup("_webmanager-verify.big.test")[0]), 750)
+        self.assertEqual(lookup("_webmanager-verify.none.test"), [])
+        self.assertEqual(lookup("shop.test"), [])
