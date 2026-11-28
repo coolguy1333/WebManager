@@ -96,6 +96,22 @@ bash uninstall.sh --purge
 
 Everything below is optional reference material for custom networking, private repositories, HTTPS, backups, and troubleshooting.
 
+## Releases
+
+Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
+[release-please](https://github.com/googleapis/release-please):
+
+- Start commit messages and PR titles with `fix:` (a bug fix, raises PATCH) or
+  `feat:` (a new feature, raises MINOR); use `feat!:` or a `BREAKING CHANGE:`
+  footer for breaking changes (raises MAJOR). Other types (`docs:`, `chore:`,
+  `refactor:`, `test:`, `ci:`, `perf:`, `build:`) don't make a release. PRs are
+  squash-merged, so the PR title is the commit message; a check enforces the
+  format.
+- After each merge to main, release-please opens or updates one release PR with
+  the next version and its changelog. Merge that PR when you want to ship: it
+  updates `webmanager/version.py` and `CHANGELOG.md`, tags `vX.Y.Z` and
+  publishes the release. Servers then update from main as usual.
+
 ## Reference
 
 - [Features](#features)
