@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+<section class="card auth-card">
+  <h1>Forgot your password?</h1>
+  <p>Enter your email and we'll send a link to choose a new password.</p>
+  <form class="stack" method="post" action="{{ url_for('accounts.forgot') }}" data-loading>
+    {{ ui.csrf() }}
+    <label class="field"><span>Email</span><input type="email" name="email" required autocomplete="email" maxlength="254"></label>
+    <button class="btn btn-primary btn-block" type="submit" data-loading-text="Sending…">Send the link</button>
+  </form>
+  <p class="auth-foot"><a href="{{ url_for('auth.login') }}">Back to sign in</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+<section class="card auth-card">
+  <h1>Check your email</h1>
+  <p>{{ message }}</p>
+  <p class="auth-foot"><a href="{{ url_for('auth.login') }}">Back to sign in</a></p>
+</section>
+{% endblock %}

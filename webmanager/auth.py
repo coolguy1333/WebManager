@@ -97,7 +97,12 @@ def _identity_is_allowed(claims, *, account_exists, first_account=False):
     With WEBMANAGER_GOOGLE_ALLOWED_EMAILS or _DOMAINS set, only listed
     identities. With both empty, only accounts that already exist, plus the
     very first account on an empty database (so setup works): a stranger
-    never gets a new account."""
+    never gets a new account. Unless a super admin turned on "Anyone may sign
+    up" (accounts.py), which applies to every way of signing up."""
+    from .accounts import signup_open
+
+    if signup_open(get_db()):
+        return True
     if allow_lists_configured():
         return _identity_is_listed(claims)
     return account_exists or first_account
@@ -242,9 +247,12 @@ def login():
     if g.user is not None:
         return redirect(url_for("deployments.dashboard"))
     manager = current_app.extensions.get("replication_manager")
+    from . import accounts
+
     return render_template(
         "auth/login.html",
         title="Sign in",
+        rules=accounts.policy(get_db()),
         next_url=_safe_next(request.args.get("next")),
         primary_url=manager.primary_url if manager is not None and manager.is_replica else None,
     )
@@ -297,7 +305,9 @@ def google_callback():
             raise ValueError("Google has not verified this account's email address.")
         # The full check (existing account, first account) happens where the
         # account is written: here, or on the primary for a replica.
-        if allow_lists_configured() and not _identity_is_listed(claims):
+        from .accounts import signup_open
+
+        if allow_lists_configured() and not _identity_is_listed(claims) and not signup_open(get_db()):
             raise ValueError(REFUSED_MESSAGE)
 
         replication_manager = current_app.extensions["replication_manager"]
@@ -453,8 +463,7 @@ def handoff_complete():
 
 @bp.get("/register")
 def register():
-    flash("WebManager accounts are created through Google sign-in.", "info")
-    return redirect(url_for("auth.login"))
+    return redirect(url_for("accounts.signup"))
 
 
 @bp.post("/logout")

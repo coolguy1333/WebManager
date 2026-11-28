@@ -1,4 +1,4 @@
 """The WebManager release this code is. Bump it with every release: the
 release workflow refuses a tag that doesn't match."""
 
-VERSION = "2.3.0"
+VERSION = "2.4.0"

@@ -22,11 +22,14 @@ SELF_SERVICE = {
     "deployments.test_source", "deployments.add_own_domain",
     "github.connect", "github.callback", "github.disconnect", "github.repositories",
     "sharing.teams", "sharing.create_team",
+    "accounts.change_password",
     "deployments.apps_stats_json", "static", "health",
 }
 PUBLIC_OR_TOKEN = {
     "auth.login", "auth.google_login", "auth.google_callback", "auth.handoff", "auth.handoff_complete",
     "auth.register", "auth.via_primary", "hooks.deploy",
+    "accounts.signup", "accounts.verify", "accounts.password_login", "accounts.forgot", "accounts.reset",
+    "accounts.github_login", "accounts_github.github_callback",
     "mesh.mesh_control", "mesh.mesh_join_info", "mesh.mesh_register", "mesh.mesh_secret_key",
     "mesh.mesh_status", "mesh.mesh_update",
     "replication.db_snapshot", "replication.find_or_create_user", "data_replication.data_snapshot",
