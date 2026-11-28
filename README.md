@@ -141,6 +141,7 @@ Everything below is optional reference material for custom networking, private r
 - Site pools with team access and optional individual exceptions
 - Plans (Starter, Basic, Advanced or your own) with limits on sites, Git sources and apps, the most memory and CPUs per app, and own domains; custom limits per person (0 = unlimited; super admins unlimited)
 - Own domains per account, proved with a DNS TXT record and usable only by their owner and super admins
+- Sign up and sign in with an email and password (address confirmed by email, password reset by email) or with GitHub, besides Google; off until a super admin turns them on
 - Teams and sharing for everyone: anyone can make personal teams and share their own sites and apps with a person or a team ("Can view" or "Can manage", which can't delete)
 - Connect GitHub: people link their GitHub account and deploy any repository they can read, private ones included, with no deploy keys
 - Sources page: paste any repository or web page address, **Test connection** with plain-language errors, the server's deploy key with steps for GitHub, GitLab and Gitea/Forgejo, and which sites use each source
@@ -577,6 +578,33 @@ loopback gateway serves only exact site hostnames stored by WebManager.
 Unconfigured hostnames return `404` with a built-in "No site here" page. A
 stopped site keeps its hostname and returns `503` with a "Site temporarily
 unavailable" page.
+
+### Email/password and GitHub sign-in (optional)
+
+Google stays the default. Under **System > Settings** a super admin can also
+turn on:
+
+- **Email and password.** People sign up with their email, confirm it through
+  an emailed link before they can sign in, and reset a forgotten password the
+  same way. This needs **Email** set up in the same tab (an SMTP server, its
+  port and STARTTLS/SSL, optional username and password, and the From
+  address; **Send me a test email** checks it). Passwords are hashed with
+  scrypt; reset links work once and expire after an hour; attempts are rate
+  limited, and no message says whether an address has an account.
+- **GitHub.** Uses the same GitHub OAuth App as Connect GitHub (no new
+  callback to register: GitHub accepts `/github/callback/signin` under the
+  registered one). It asks only for the profile and email addresses, and only
+  GitHub-verified addresses count. An existing account with the same verified
+  address is linked to it.
+- **Anyone may sign up.** Off by default: then only addresses and domains on
+  the allowed lists (`WEBMANAGER_GOOGLE_ALLOWED_EMAILS` / `_DOMAINS`) can
+  create an account, whichever way they sign up (Google included; the
+  **Create an account** page offers Google, GitHub and email). New accounts
+  start on the default plan and are never administrators.
+
+The settings, like the email server (its password encrypted), are stored in
+the database, so replicas get them; sign-ups and sign-ins made on a replica go
+to the primary.
 
 ### 3. Restrict who may sign in
 

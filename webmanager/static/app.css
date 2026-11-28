@@ -1156,3 +1156,9 @@ fieldset.field legend { margin-bottom: 6px; }
 /* Teams and sharing */
 .share-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .share-list li:last-child { border-bottom: 0; }
+
+/* Sign-in options */
+.auth-card .github-button { margin-top: 10px; }
+.auth-or { display: flex; align-items: center; gap: 10px; margin: 18px 0 14px; color: var(--text-faint); font-size: 0.8rem; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.auth-card h1 + .google-button, .auth-card h1 + .btn { margin-top: 18px; }

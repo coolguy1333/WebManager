@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.4.0
+
+### New
+
+- **Sign up with an email and password, or with GitHub.** Besides Google,
+  people can create an account with their email and a password (confirmed
+  through an emailed link before they can sign in; forgotten passwords are
+  reset by email) or with their GitHub account (GitHub-verified addresses
+  only; an existing account with the same address is linked).
+- Off until a super admin turns them on under **System > Settings >
+  Sign-in and sign-up**. **Anyone may sign up** is off by default, so only
+  addresses and domains on the allowed lists can create accounts. New accounts
+  start on the default plan and are never administrators.
+- **Email** settings (SMTP server, security, login, From address, with a test
+  button) for confirmation and reset emails; stored in the database with the
+  password encrypted, so replicas get them.
+- The **Create an account** page also offers **Sign up with Google**, and
+  "Anyone may sign up" applies to Google too.
+- Password accounts can change their password on **Your account**.
+
 ## 2.3.0
 
 ### New

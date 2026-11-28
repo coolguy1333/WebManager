@@ -8,7 +8,7 @@ from flask import Flask, render_template, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import (
-    activity, admin, auth, backups, config_sync, data_replication, db, deployments, domains, github, hooks, mesh, sharing,
+    accounts, activity, admin, auth, backups, config_sync, data_replication, db, deployments, domains, github, hooks, mesh, sharing,
     notifications, replication, watchdog,
 )
 from .data_replication import DataReplicationManager
@@ -234,6 +234,8 @@ def create_app(test_config=None):
     app.register_blueprint(config_sync.bp)
     app.register_blueprint(github.bp)
     app.register_blueprint(sharing.bp)
+    app.register_blueprint(accounts.bp)
+    app.register_blueprint(accounts.callback_bp)
     replication_manager = ReplicationManager(app, app.config["REPLICA_OF"], app.config["MESH_TOKEN"])
     app.extensions["replication_manager"] = replication_manager
     data_replication_manager = DataReplicationManager(app, app.config["REPLICA_OF"], app.config["MESH_TOKEN"])
