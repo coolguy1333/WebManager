@@ -193,23 +193,45 @@
 {% endif %}
 
 {% if quota.sources.full %}
-<div class="alert warning mb-24" id="connect">{{ ui.icon('info') }}<div class="alert-body"><strong>You've reached your limit of {{ quota.sources.limit }} Git source{{ "" if quota.sources.limit == 1 else "s" }}</strong>You can still deploy more folders from the sources below{% if quota.sites.limit %} (up to {{ quota.sites.limit }} sites){% endif %}. To connect another repository, delete one or ask an administrator to raise your limit.</div></div>
+<div class="alert warning mb-24" id="connect">{{ ui.icon('info') }}<div class="alert-body"><strong>You've reached your limit of {{ quota.sources.limit }} Git source{{ "" if quota.sources.limit == 1 else "s" }}</strong>You can still put more folders online from the sources below{% if quota.sites.limit %} (up to {{ quota.sites.limit }} sites){% endif %}. To add another repository, remove one or ask an administrator for a bigger plan.</div></div>
 {% else %}
-<details class="card disclosure mb-24" id="connect" {% if not repositories or request.args.get('connect') %}open{% endif %}>
-  <summary>{{ ui.icon('plus') }}Connect a Git repository<span class="chev">{{ ui.icon('chevron') }}</span></summary>
-  <div class="card-body">
-    <form method="post" action="{{ url_for('deployments.inspect_repository') }}" data-loading>
-      {{ ui.csrf() }}
-      <div class="form-row">
-        <label class="field grow"><span>Repository URL</span><input type="url" name="repository_url" maxlength="2048" placeholder="https://github.com/you/project.git" required autocomplete="off" {% if request.args.get('connect') %}autofocus{% endif %}></label>
-        <label class="field"><span>Branch <span class="hint">optional</span></span><input name="branch" maxlength="200" placeholder="Default branch" autocomplete="off"></label>
-        <button class="btn btn-primary" type="submit" data-loading-text="Cloning…">Connect source</button>
-      </div>
-      <p class="hint">Public HTTPS repositories work right away. Private repositories can use the server's SSH deploy key. Next, you'll choose which folders to publish.</p>
-    </form>
+<section class="card mb-24" id="connect">
+  <div class="card-header"><div><h2>Add a source</h2><p>A source is a Git repository WebManager copies your site or app from. Paste its address: from GitHub, GitLab, Gitea, Forgejo or any Git server. The address of its web page works too.</p></div></div>
+  <form class="card-body stack" method="post" action="{{ url_for('deployments.inspect_repository') }}" data-loading data-source-form>
+    {{ ui.csrf() }}
+    <div class="form-row">
+      <label class="field grow"><span>Repository address</span><input name="repository_url" maxlength="2048" placeholder="https://github.com/you/project" required autocomplete="off" spellcheck="false" {% if request.args.get('connect') %}autofocus{% endif %} data-source-url></label>
+      <label class="field"><span>Branch <span class="hint">optional</span></span><input name="branch" maxlength="200" placeholder="Its default branch" autocomplete="off" spellcheck="false" data-source-branch></label>
+    </div>
+    <div class="alert" data-source-result hidden role="status" aria-live="polite"></div>
+    <div class="actions">
+      <button class="btn" type="submit" formaction="{{ url_for('deployments.test_source') }}" formnovalidate data-source-test>{{ ui.icon('check', 14) }}Test connection</button>
+      <button class="btn btn-primary" type="submit" data-loading-text="Adding…">Add source</button>
+    </div>
+    <p class="hint">Public repositories work right away. Private ones need the server's deploy key: see <a href="#private">Private repositories</a>. After adding, you choose what to put online from it.</p>
+  </form>
+</section>
+{% endif %}
+
+<details class="card disclosure mb-24" id="private" {% if request.args.get('private') or not repositories %}open{% endif %}>
+  <summary>{{ ui.icon('shield') }}Private repositories: the server's deploy key<span class="chev">{{ ui.icon('chevron') }}</span></summary>
+  <div class="card-body stack">
+    {% if deploy_key %}
+    <p>To let WebManager read a private repository, add this key to it as a <strong>read-only deploy key</strong>. Then add the repository here with its <strong>SSH address</strong>, like <code>git@github.com:you/project.git</code>.</p>
+    <div class="copy-row"><code class="mono" data-copy-source>{{ deploy_key }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
+    <div class="provider-steps">
+      <div><strong>GitHub</strong><ol><li>Open the repository → <em>Settings</em> → <em>Deploy keys</em> → <em>Add deploy key</em>.</li><li>Paste the key. Leave <em>Allow write access</em> off.</li><li>The SSH address is under the green <em>Code</em> button → <em>SSH</em>.</li></ol></div>
+      <div><strong>GitLab</strong><ol><li>Open the project → <em>Settings</em> → <em>Repository</em> → <em>Deploy keys</em> → <em>Add new key</em>.</li><li>Paste the key. Leave <em>Grant write permissions</em> off.</li><li>The SSH address is under <em>Code</em> → <em>Clone with SSH</em>.</li></ol></div>
+      <div><strong>Gitea / Forgejo</strong><ol><li>Open the repository → <em>Settings</em> → <em>Deploy keys</em> → <em>Add key</em>.</li><li>Paste the key. Leave <em>Enable write access</em> off.</li><li>The SSH address is on the repository's main page (choose <em>SSH</em>).</li></ol></div>
+    </div>
+    {% elif g.user.is_admin %}
+    <p>This server has no deploy key yet, so only public repositories work. Make one: you then add it to each private repository.</p>
+    <form method="post" action="{{ url_for('deployments.make_deploy_key') }}" data-loading>{{ ui.csrf() }}<button class="btn" type="submit">{{ ui.icon('plus', 14) }}Make the server's deploy key</button></form>
+    {% else %}
+    <p>This server isn't set up for private repositories yet, so only public ones work. Ask an administrator.</p>
+    {% endif %}
   </div>
 </details>
-{% endif %}
 
 {% if repositories %}
 <div class="records">
@@ -217,34 +239,47 @@
   {% set update = repository_update_states[repository.id] %}
   {% set can_edit = manage_all or repository.user_id == g.user.id %}
   {% set hook_open = request.args.get('hook') == repository.id|string %}
-  <details class="record" id="source-{{ repository.id }}" {% if hook_open or repository.pending_commit or update.state in ['failed', 'checking', 'updating'] %}open{% endif %}>
+  {% set users_of = repository_sites.get(repository.id, []) %}
+  <details class="record" id="source-{{ repository.id }}" {% if hook_open or repository.pending_commit or update.state in ['failed', 'checking', 'updating'] or repository.status == 'error' %}open{% endif %}>
     <summary>
       <span class="record-icon">{{ ui.icon('git', 18) }}</span>
-      <span class="record-title"><strong>{{ repository.name }}</strong><small>{{ repository.url }}{% if repository.branch %} · {{ repository.branch }}{% endif %}</small></span>
+      <span class="record-title"><strong>{{ repository.name }}</strong><small>{{ repository.url }} · <span class="mono">{{ repository.branch or "default branch" }}</span> · {% if repository.last_refreshed_at %}pulled {{ repository.last_refreshed_at|ago }}{% else %}not pulled yet{% endif %}</small></span>
       <span class="record-tags">
-        {% if repository.pending_commit %}<span class="badge badge-warning">Update ready</span>{% endif %}
-        {% if repository.status == "error" %}<span class="badge badge-danger">Clone failed</span>{% endif %}
-        <span class="badge {{ 'badge-danger' if update.state == 'failed' else 'badge-info' if update.state in ['checking', 'updating'] else 'badge-success' if update.automatic else '' }}" title="How updates are installed">{{ update.label if update.state in ['failed', 'checking', 'updating'] or update.automatic else "Approve updates" }}</span>
-        <span class="badge">{{ repository.site_count }} site{{ "" if repository.site_count == 1 else "s" }}</span>
+        {% if repository.status == "error" %}<span class="badge badge-danger">Can't be read</span>
+        {% elif update.state == "failed" %}<span class="badge badge-danger">Last update failed</span>
+        {% elif update.state in ['checking', 'updating'] %}<span class="badge badge-info">{{ update.label }}</span>
+        {% elif repository.pending_commit %}<span class="badge badge-warning">Update ready</span>
+        {% else %}<span class="badge badge-success">OK</span>{% endif %}
+        <span class="badge" title="Sites and apps that use it">{{ users_of|length if users_of else repository.site_count }} in use</span>
       </span>
       <span class="chev">{{ ui.icon('chevron') }}</span>
     </summary>
     <div class="record-body">
       <dl class="facts">
-        <div><dt>Status</dt><dd>{{ repository.status|replace('_', ' ')|capitalize }}</dd></div>
-        <div><dt>Branch</dt><dd>{{ repository.branch or "Default" }}</dd></div>
-        <div><dt>Last checked</dt><dd>{{ ui.when(repository.last_checked_at) }}</dd></div>
-        <div><dt>Next check</dt><dd>{% if auto_refresh_service_enabled %}{{ ui.when(repository.next_refresh_at, "Soon") }}{% else %}Manual only{% endif %}</dd></div>
-        <div><dt>Last update applied</dt><dd>{{ ui.when(repository.last_update_at, "None yet") }}</dd></div>
+        <div><dt>Branch</dt><dd>{{ repository.branch or "Its default branch" }}</dd></div>
+        <div><dt>Last pull</dt><dd>{{ ui.when(repository.last_refreshed_at, "Not yet") }}</dd></div>
+        <div><dt>Last checked for changes</dt><dd>{{ ui.when(repository.last_checked_at, "Not yet") }}</dd></div>
+        <div><dt>New changes</dt><dd>{% if update.automatic %}Installed by themselves{% else %}Wait for your approval{% endif %}</dd></div>
         {% if show_all %}<div><dt>Owner</dt><dd>{{ repository.owner_name or repository.owner_email }}</dd></div>{% endif %}
       </dl>
 
+      <div class="used-by">
+        <strong>Used by</strong>
+        {% if users_of %}
+        <ul class="plain-list">
+          {% for site in users_of %}<li><a href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ ui.icon('box' if site.kind == 'app' else 'globe', 12) }} {{ site.name }}</a> <span class="faint">{{ "app" if site.kind == "app" else "website" }} · {{ site.status }}</span></li>{% endfor %}
+        </ul>
+        {% else %}
+        <p class="muted">Nothing yet.{% if can_edit and repository.status in ["ready", "update_available"] %} <a href="{{ url_for('deployments.select_folder', repository_id=repository.id) }}">Put something from it online</a>.{% endif %}</p>
+        {% endif %}
+      </div>
+
       {% if repository.status == "error" and repository.error %}
-      <div class="alert error">{{ ui.icon('alert') }}<div class="alert-body"><strong>Repository could not be cloned</strong>{{ repository.error }}</div></div>
+      <div class="alert error">{{ ui.icon('alert') }}<div class="alert-body"><strong>WebManager can't read this repository</strong>{{ repository.error }}</div></div>
       {% elif update.state == "failed" %}
       <div class="alert error">
         {{ ui.icon('alert') }}
-        <div class="alert-body"><strong>Update check failed</strong>{{ update.error or "No error details were recorded." }}</div>
+        <div class="alert-body"><strong>The last update didn't go through</strong>{{ update.error or "No details were recorded." }}</div>
         {% if can_edit %}
         <div class="actions">
           <form method="post" action="{{ url_for('deployments.force_repository_update', repository_id=repository.id) }}" data-loading data-confirm="Install the latest commit anyway? This skips the safety check above, so the affected site(s) may go missing or fail their health check until you fix the branch.">
@@ -255,22 +290,22 @@
         {% endif %}
       </div>
       {% elif update.state == "checking" %}
-      <div class="alert info">{{ ui.icon('refresh') }}<div class="alert-body"><strong>Checking for updates</strong>Validating the latest repository revision.</div></div>
+      <div class="alert info">{{ ui.icon('refresh') }}<div class="alert-body"><strong>Looking for changes</strong>Checking the newest commit.</div></div>
       {% elif update.state == "updating" %}
-      <div class="alert info">{{ ui.icon('refresh') }}<div class="alert-body"><strong>Applying update</strong>Activating the validated revision; running sites will reload.</div></div>
+      <div class="alert info">{{ ui.icon('refresh') }}<div class="alert-body"><strong>Updating</strong>Putting the newest commit online; running sites reload.</div></div>
       {% endif %}
 
       {% if repository.pending_commit %}
       <div class="alert warning">
         {{ ui.icon('download') }}
-        <div class="alert-body"><strong>Update ready for approval</strong>Revision <code>{{ repository.pending_commit[:12] }}</code> will update {{ repository.affected_site_names or "future deployments" }}.</div>
+        <div class="alert-body"><strong>A new version is ready</strong>Commit <code>{{ repository.pending_commit[:12] }}</code> will update {{ repository.affected_site_names or "what you put online from it next" }}.</div>
         {% if can_edit %}
         <div class="actions">
-          <form method="post" action="{{ url_for('deployments.discard_repository_update', repository_id=repository.id) }}" data-confirm="Discard this staged update?">
+          <form method="post" action="{{ url_for('deployments.discard_repository_update', repository_id=repository.id) }}" data-confirm="Discard this new version?">
             {{ ui.csrf() }}
             <button class="btn btn-sm btn-ghost" type="submit">Discard</button>
           </form>
-          <form method="post" action="{{ url_for('deployments.approve_repository_update', repository_id=repository.id) }}" data-loading data-confirm="Apply this validated revision to every site using this repository?">
+          <form method="post" action="{{ url_for('deployments.approve_repository_update', repository_id=repository.id) }}" data-loading data-confirm="Put this version online for every site and app that uses this source?">
             {{ ui.csrf() }}
             <button class="btn btn-sm btn-primary" type="submit" data-loading-text="Applying…">Approve update</button>
           </form>
@@ -284,7 +319,7 @@
         {{ ui.csrf() }}
         {% set amount, unit = split_interval(repository.auto_refresh_minutes if update.automatic else 60) %}
         <fieldset>
-          <legend>Updates</legend>
+          <legend>When there are new commits</legend>
           <div class="form-row">
             <div class="field shrink">
               <div class="segmented" role="radiogroup" aria-label="When a new commit is found">
@@ -303,51 +338,51 @@
             </div>
             <button class="btn" type="submit">Save</button>
           </div>
-          <p class="hint mt-16" data-update-hint>{% if update.automatic %}New commits are checked, tested, and installed every {{ repository.auto_refresh_minutes|interval }}.{% else %}WebManager checks for new commits every {{ repository.auto_refresh_minutes|interval }} and flags the site under <strong>Needs attention</strong> until you approve.{% endif %}</p>
+          <p class="hint mt-16" data-update-hint>{% if update.automatic %}New commits are checked, tested and put online every {{ repository.auto_refresh_minutes|interval }}.{% else %}WebManager looks for new commits every {{ repository.auto_refresh_minutes|interval }} and asks you before putting them online.{% endif %}</p>
         </fieldset>
       </form>
 
       <details class="inline-disclosure" {% if hook_open %}open{% endif %}>
-        <summary>{{ ui.icon('link', 14) }}Deploy hook{% if repository.hook_token %} <span class="badge badge-success">On</span>{% endif %}</summary>
+        <summary>{{ ui.icon('link', 14) }}Update the moment you push{% if repository.hook_token %} <span class="badge badge-success">On</span>{% endif %}</summary>
         <div class="stack mt-16">
           {% if repository.hook_token %}
-          <p class="hint">Call this address when you push and WebManager checks this source straight away instead of waiting for the next scheduled check. On GitHub: repository <strong>Settings → Webhooks → Add webhook</strong>, paste it as the Payload URL. Or from a script: <code>curl -X POST</code> it. Keep it secret.</p>
+          <p class="hint">Add this address as a webhook on your Git host and WebManager looks for changes as soon as you push. GitHub: repository → <em>Settings</em> → <em>Webhooks</em> → <em>Add webhook</em>, paste it as the Payload URL. GitLab: <em>Settings</em> → <em>Webhooks</em>. Gitea/Forgejo: <em>Settings</em> → <em>Webhooks</em> → <em>Add webhook</em>. Keep it secret.</p>
           <div class="copy-row"><code data-copy-source>{{ request.host_url.rstrip('/') }}{{ url_for('hooks.deploy', token=repository.hook_token) }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
           <div class="actions">
             <form method="post" action="{{ url_for('deployments.repository_hook', repository_id=repository.id) }}" data-confirm="Replace the address? The old one stops working, so update it wherever you pasted it.">
               {{ ui.csrf() }}<input type="hidden" name="action" value="create">
               <button class="btn btn-sm" type="submit">New address</button>
             </form>
-            <form method="post" action="{{ url_for('deployments.repository_hook', repository_id=repository.id) }}" data-confirm="Turn the deploy hook off? The address stops working.">
+            <form method="post" action="{{ url_for('deployments.repository_hook', repository_id=repository.id) }}" data-confirm="Turn the webhook address off? It stops working.">
               {{ ui.csrf() }}<input type="hidden" name="action" value="remove">
               <button class="btn btn-sm btn-ghost" type="submit">Turn off</button>
             </form>
           </div>
           {% else %}
-          <p class="hint">Get a secret address that makes WebManager check this source the moment you push (for GitHub/GitLab webhooks or CI), instead of waiting for the next scheduled check.</p>
+          <p class="hint">Get a secret address to add as a webhook on GitHub, GitLab, Gitea or Forgejo: WebManager then looks for changes the moment you push instead of on its schedule.</p>
           <form method="post" action="{{ url_for('deployments.repository_hook', repository_id=repository.id) }}">
             {{ ui.csrf() }}<input type="hidden" name="action" value="create">
-            <button class="btn btn-sm" type="submit">Create deploy hook</button>
+            <button class="btn btn-sm" type="submit">Get a webhook address</button>
           </form>
           {% endif %}
         </div>
       </details>
 
       <div class="record-actions">
-        <form method="post" action="{{ url_for('deployments.delete_repository', repository_id=repository.id) }}" data-confirm="Delete this source and every site created from it? This cannot be undone.">
+        <form method="post" action="{{ url_for('deployments.delete_repository', repository_id=repository.id) }}" data-confirm="{% if users_of %}Remove {{ repository.name }}? These use it and are deleted with it: {{ users_of|map(attribute='name')|join(', ') }}. This can't be undone.{% else %}Remove {{ repository.name }}? Nothing uses it.{% endif %}">
           {{ ui.csrf() }}
-          <button class="btn btn-sm btn-danger-outline" type="submit">{{ ui.icon('trash', 14) }}Delete source</button>
+          <button class="btn btn-sm btn-danger-outline" type="submit">{{ ui.icon('trash', 14) }}Remove</button>
         </form>
         <div class="actions">
           <form method="post" action="{{ url_for('deployments.refresh_repository', repository_id=repository.id) }}" data-loading>
             {{ ui.csrf() }}
-            <button class="btn btn-sm" type="submit" data-loading-text="Checking…">{{ ui.icon('refresh', 14) }}Check now</button>
+            <button class="btn btn-sm" type="submit" data-loading-text="Pulling…" title="Get the newest commit now">{{ ui.icon('refresh', 14) }}Pull now</button>
           </form>
           {% if repository.status in ["ready", "update_available"] %}<a class="btn btn-sm btn-primary" href="{{ url_for('deployments.select_folder', repository_id=repository.id) }}">{{ ui.icon('plus', 14) }}Deploy from it</a>{% endif %}
         </div>
       </div>
       {% else %}
-      <p class="muted">This source is read-only for your account.</p>
+      <p class="muted">You can look at this source but not change it.</p>
       {% endif %}
     </div>
   </details>
@@ -356,8 +391,8 @@
 {% else %}
 <section class="card empty">
   <span class="record-icon">{{ ui.icon('git', 22) }}</span>
-  <h2>No Git sources yet</h2>
-  <p>Paste a repository URL above to connect your first source.</p>
+  <h2>No sources yet</h2>
+  <p>A source is the Git repository your site or app lives in. Paste its address in <strong>Add a source</strong> above; WebManager copies it and keeps it up to date.</p>
 </section>
 {% endif %}
 {% endif %}

@@ -38,7 +38,10 @@ from .git_service import (
     GitError,
     check_repository_host,
     clone_repository,
+    create_deploy_key,
     display_repo_url,
+    normalize_repo_url,
+    test_repository_access,
     find_index_folders,
     repo_name_from_url,
     repository_commit,
@@ -599,8 +602,23 @@ def dashboard():
         repository["id"]: repository_update_display(repository)
         for repository in repositories
     }
+    # Which sites and apps each source feeds (named in the list and in the
+    # warning before it is removed).
+    repository_sites = {repository["id"]: [] for repository in repositories}
+    if active_view == "sources" and repositories:
+        for row in database.execute(
+            f"""
+            SELECT id, name, kind, status, repository_id FROM sites
+            WHERE repository_id IN ({",".join("?" for _ in repositories)})
+            ORDER BY name COLLATE NOCASE
+            """,
+            tuple(repository["id"] for repository in repositories),
+        ).fetchall():
+            repository_sites[row["repository_id"]].append(row)
     return render_template(
         "dashboard.html",
+        repository_sites=repository_sites,
+        deploy_key=deploy_public_key() if active_view == "sources" else None,
         title={"sites": "Sites", "apps": "Apps"}.get(active_view, "Sources"),
         sites=sites,
         repositories=repositories,
@@ -711,8 +729,8 @@ def analytics():
 def inspect_repository():
     validate_csrf()
     database = get_db()
-    raw_url = request.form.get("repository_url", "")
-    branch = request.form.get("branch", "").strip() or None
+    raw_url, branch_in_url = normalize_repo_url(request.form.get("repository_url", ""))
+    branch = request.form.get("branch", "").strip() or branch_in_url
 
     try:
         if branch and len(branch) > 200:
@@ -928,6 +946,50 @@ def deploy_public_key() -> str | None:
         if key.startswith(("ssh-", "ecdsa-")) and len(key) < 2000 and "\n" not in key:
             return key
     return None
+
+
+@bp.post("/sources/test")
+@login_required
+def test_source():
+    """Can this server read a repository? Answers in plain words; as JSON for
+    the Sources page's Test connection button, else as a message."""
+    validate_csrf()
+    url, branch_in_url = normalize_repo_url(request.form.get("repository_url", ""))
+    branch = request.form.get("branch", "").strip() or branch_in_url
+    try:
+        if branch and len(branch) > 200:
+            raise GitError("Branch names are at most 200 characters.")
+        url = validate_repo_url(url)
+        if not g.user["is_admin"]:
+            check_repository_host(url)
+        result = test_repository_access(url, branch)
+    except GitError as exc:
+        result = {"ok": False, "message": str(exc), "default_branch": None, "branches": []}
+    result["url"] = display_repo_url(url) if url else ""
+    result["branch"] = branch or result.get("default_branch")
+    if request.accept_mimetypes.best == "application/json":
+        return jsonify(result)
+    flash(result["message"], "success" if result["ok"] else "error")
+    return redirect(url_for("deployments.dashboard", view="sources") + "#connect")
+
+
+@bp.post("/sources/deploy-key")
+@login_required
+def make_deploy_key():
+    """Super admins: give the server an SSH key for private repositories."""
+    validate_csrf()
+    if not g.user["is_admin"]:
+        abort(403)
+    import os
+
+    try:
+        create_deploy_key(Path(os.environ.get("HOME") or current_app.instance_path))
+    except GitError as exc:
+        flash(f"Could not make the deploy key: {exc}", "error")
+    else:
+        flash("The server has a deploy key now. Add it to each private repository as a read-only deploy key.",
+              "success")
+    return redirect(url_for("deployments.dashboard", view="sources") + "#private")
 
 
 @bp.get("/new")

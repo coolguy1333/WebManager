@@ -956,7 +956,7 @@ class WebManagerTestCase(unittest.TestCase):
 
         sources = self.client.get("/?view=sources")
         self.assertIn(b"Git sources", sources.data)
-        self.assertIn(b"Connect a Git repository", sources.data)
+        self.assertIn(b"Add a source", sources.data)
         self.assertIn(b"Install automatically", sources.data)
 
     def test_dashboard_explains_every_site_needing_attention(self):
@@ -2678,7 +2678,7 @@ class WebManagerTestCase(unittest.TestCase):
             self.assertEqual(repository["update_state"], "failed")
 
         sources_page = self.client.get("/?view=sources")
-        self.assertIn(b"Update check failed", sources_page.data)
+        self.assertIn(b"Last update failed", sources_page.data)
         self.assertIn(b"Force update anyway", sources_page.data)
 
         with (
