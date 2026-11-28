@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.6.0](https://github.com/coolguy1333/WebManager/compare/v2.5.0...v2.6.0) (2026-11-28)
+
+
+### Features
+
+* read-only status feed for monitors ([#42](https://github.com/coolguy1333/WebManager/issues/42)) ([86e8b9b](https://github.com/coolguy1333/WebManager/commit/86e8b9b44a34b0d87c6f92363c43945d47475825))
+
 ## [2.5.0](https://github.com/coolguy1333/WebManager/compare/v2.4.2...v2.5.0) (2026-11-28)
 
 
