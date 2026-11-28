@@ -1117,3 +1117,14 @@ fieldset.field legend { margin-bottom: 6px; }
 .provider-steps ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; }
 .used-by { display: grid; gap: 6px; margin: 12px 0; }
 .copy-row code.mono { word-break: break-all; }
+
+/* Your domains */
+.own-domain { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.own-domain-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.own-domain-head strong { word-break: break-all; }
+.dns-record { display: grid; gap: 6px; margin: 0; }
+.dns-record > div { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.dns-record dt { color: var(--text-faint); font-size: 0.8rem; }
+.dns-record dd { margin: 0; min-width: 0; }
+.dns-record code { word-break: break-all; }
+.plain-steps { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
