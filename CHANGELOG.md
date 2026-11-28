@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.2.0
+
+### New
+
+- **Connect GitHub.** People can link their GitHub account and deploy any
+  repository they can read on GitHub, private ones included, with no deploy
+  keys: **Connect GitHub** on Your account, Sources or New site, then pick from
+  **Your GitHub repositories** (searchable, private ones marked) or paste the
+  https address. A super admin sets it up once under **System > Settings >
+  GitHub** with a GitHub OAuth App (the callback URL to register is shown).
+  The token is stored encrypted, sent only to github.com (as a Git header
+  scoped to `https://github.com/`, never on a command line), used for the
+  person's own github.com sources including scheduled updates, and revoked on
+  **Disconnect**. Replicas get the setup and connections with the database.
+
+### Fixes
+
+- **Test connection** on Sources reported every real repository as empty
+  (2.1.0). It now lists the default branch and branches correctly.
+- New site accepts an address without `https://` (like `github.com/you/site`),
+  as Sources already did.
+
 ## 2.1.0
 
 Upgrading from 2.0.0 needs nothing extra: database changes are migrations, and

@@ -872,6 +872,31 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
   </form>
 </section>
 {% endif %}
+
+{# ---------- GitHub (OAuth App for connecting accounts) ---------- #}
+{% if github_app %}
+<section class="card mb-24" id="github-app">
+  <div class="card-header">
+    <div><h2>GitHub</h2><p>Lets people connect their GitHub account and deploy any repository they can read, private ones too. Saved in the database, so replicas get it too; no restart.</p></div>
+    {% if github_app.configured %}<span class="badge badge-success">On</span>{% else %}<span class="badge">Off</span>{% endif %}
+  </div>
+  <form class="card-body stack" method="post" action="{{ url_for('admin.github_settings') }}" data-loading>
+    {{ ui.csrf() }}
+    <ol class="plain-steps">
+      <li>On GitHub: <em>Settings</em> → <em>Developer settings</em> → <em>OAuth Apps</em> → <em>New OAuth App</em> (for an organisation: the organisation's <em>Settings</em> → <em>Developer settings</em>).</li>
+      <li>Homepage URL: <code>{{ github_app.homepage }}</code></li>
+      <li>Authorization callback URL: <span class="copy-row"><code data-copy-source>{{ github_app.callback }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></span></li>
+      <li>Register it, press <em>Generate a new client secret</em>, and paste both below.</li>
+    </ol>
+    <div class="form-row">
+      <label class="field grow"><span>Client ID</span><input name="github_client_id" value="{{ github_app.client_id }}" maxlength="100" autocomplete="off" spellcheck="false"></label>
+      <label class="field grow"><span>Client secret</span><input type="password" name="github_client_secret" maxlength="200" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if github_app.configured else '' }}"></label>
+    </div>
+    <p class="hint">{{ github_app.connected }} {{ "person has" if github_app.connected == 1 else "people have" }} connected GitHub. Clearing the client ID turns this off; connected people keep their access to sources they already added until they disconnect.</p>
+    <div class="actions"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button></div>
+  </form>
+</section>
+{% endif %}
 </div>
 
 <div class="tab-panel" id="panel-notifications" role="tabpanel" aria-labelledby="tab-notifications" data-tab-panel="notifications">

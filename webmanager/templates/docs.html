@@ -80,6 +80,16 @@
   {% endcall %}
 
   {% call topic("private-repositories", "Use a private repository", "shield") %}
+    {% if github_ready %}
+    <h3>On GitHub: connect your account (easiest)</h3>
+    {% if github %}
+    <p>Your GitHub account <strong>@{{ github.login }}</strong> is connected. Paste any repository's https address, or <a href="{{ url_for('github.repositories') }}">pick it from your GitHub repositories</a>; private ones work too, and your sources on github.com keep updating through it.</p>
+    {% else %}
+    <p><a href="{{ url_for('github.connect', next='repos') }}">Connect your GitHub account</a> (also on <a href="{{ url_for('deployments.account') }}#github">Your account</a>), allow WebManager to read your repositories, then pick one. No keys needed.</p>
+    {% endif %}
+    <p>Organisation repositories show once the organisation allows this server's GitHub app (organisation <em>Settings</em> → <em>Third-party access</em>). Disconnecting stops updates of your private GitHub sources until you connect again.</p>
+    <h3>Any Git host: the server's deploy key</h3>
+    {% endif %}
     {% if deploy_key %}
     <p>WebManager reads private repositories with the server's <strong>deploy key</strong>. Add it to your repository as a <strong>read-only</strong> deploy key, then add the repository with its <strong>SSH address</strong> (like <code>git@github.com:you/project.git</code>), not its https one.</p>
     <div class="copy-row"><code class="mono" data-copy-source>{{ deploy_key }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
@@ -351,6 +361,8 @@
       <thead><tr><th>You see</th><th>Why, and the fix</th></tr></thead>
       <tbody>
         <tr><td>"No repository at that address, or it's private"</td><td>Check the address. For a private repository use its SSH address and add the <a href="#private-repositories">deploy key</a>.</td></tr>
+        <tr><td>"Your GitHub account … can't read it either"</td><td>You don't have access to it on GitHub, or it belongs to an organisation that hasn't allowed this server's GitHub app. Check on GitHub, then try again.</td></tr>
+        <tr><td>"GitHub no longer accepts this connection"</td><td>You revoked it on GitHub (or it expired). Connect GitHub again on Your account.</td></tr>
         <tr><td>"The server's deploy key can't read this repository"</td><td>The key isn't on that repository yet, or was added to another one. Add it as a deploy key there.</td></tr>
         <tr><td>"The repository has no branch called …"</td><td>Fix the branch name, or leave it empty to use the default branch.</td></tr>
         <tr><td>"The repository is empty"</td><td>Push at least one commit first.</td></tr>

@@ -42,6 +42,32 @@
     </div>
   </section>
 
+  <section class="card" id="github">
+    <div class="card-header">
+      <div>
+        <h2>GitHub</h2>
+        <p>Connect your GitHub account to deploy any repository you can read on GitHub, private ones too, without deploy keys.</p>
+      </div>
+      {% if github %}<span class="badge badge-success">Connected</span>{% endif %}
+    </div>
+    <div class="card-body stack">
+      {% if github %}
+      <p>Connected as <strong>@{{ github.login }}</strong>{% if github.connected_at %} since {{ ui.when(github.connected_at) }}{% endif %}. Your sources on github.com use it to get updates.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="{{ url_for('github.repositories') }}">{{ ui.icon('git', 14) }}Pick a repository</a>
+        <form method="post" action="{{ url_for('github.disconnect') }}" data-confirm="Disconnect GitHub? Your sources from private GitHub repositories stop updating until you connect again.">
+          {{ ui.csrf() }}<button class="btn btn-danger-outline" type="submit">Disconnect</button>
+        </form>
+      </div>
+      {% elif github_ready %}
+      <p class="hint">GitHub asks you to allow WebManager to read your repositories. You can disconnect any time here or in GitHub's settings (Applications).</p>
+      <div class="actions"><a class="btn btn-primary" href="{{ url_for('github.connect') }}">{{ ui.icon('git', 14) }}Connect GitHub</a></div>
+      {% else %}
+      <p class="muted">GitHub isn't set up on this server yet.{% if user.is_admin %} Set it up under <a href="{{ url_for('admin.dashboard', section='updates') }}#github-app">System → Settings → GitHub</a>.{% else %} Ask an administrator.{% endif %}</p>
+      {% endif %}
+    </div>
+  </section>
+
   <section class="card" id="domains">
     <div class="card-header">
       <div>

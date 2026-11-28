@@ -141,6 +141,7 @@ Everything below is optional reference material for custom networking, private r
 - Site pools with team access and optional individual exceptions
 - Plans (Starter, Basic, Advanced or your own) with limits on sites, Git sources and apps, the most memory and CPUs per app, and own domains; custom limits per person (0 = unlimited; super admins unlimited)
 - Own domains per account, proved with a DNS TXT record and usable only by their owner and super admins
+- Connect GitHub: people link their GitHub account and deploy any repository they can read, private ones included, with no deploy keys
 - Sources page: paste any repository or web page address, **Test connection** with plain-language errors, the server's deploy key with steps for GitHub, GitLab and Gitea/Forgejo, and which sites use each source
 - Source updates are always checked; install automatically every N minutes, hours, or days, or approve each one
 - Analytics page with traffic charts for every site you can see (admins see all sites); only hostnames of real sites are indexed, so floods of made-up subdomains can't use up memory
@@ -1011,7 +1012,27 @@ troubleshooting.
 
 ## Private Git repositories
 
-SSH deploy keys are the recommended way to access private repositories.
+**On GitHub, the easiest way is to connect GitHub accounts.** A super admin
+creates a GitHub OAuth App once (GitHub → Settings → Developer settings →
+OAuth Apps → New OAuth App; the callback URL to use,
+`https://<dashboard host>/github/callback`, is shown with a Copy button) and
+pastes its client ID and secret under **System > Settings > GitHub**. They're
+stored in the database (the secret encrypted), so replicas get them too and
+nothing restarts. Then anyone presses **Connect GitHub** on **Your account**,
+**Sources** or **New site**, allows WebManager to read their repositories, and
+picks one from **Your GitHub repositories** (or pastes its https address).
+
+- The access token (GitHub's `repo` scope, since GitHub has no read-only one)
+  is stored encrypted on the person's account and is only ever sent to
+  `https://github.com/`: to list their repositories, and to Git as an HTTP
+  header for their own sources on github.com, never on a command line or in a
+  saved remote URL. Scheduled updates of those sources use it too.
+- **Disconnect** deletes it and asks GitHub to revoke it; the person's private
+  GitHub sources then stop updating until they connect again.
+- Organisation repositories appear once the organisation allows the OAuth App
+  (organisation Settings → Third-party access).
+
+For other Git hosts, or without connecting an account, use SSH deploy keys.
 The easy way: a super admin presses **Make the server's deploy key** on
 **Sources > Private repositories**; the page then shows the key with a Copy
 button and the steps for GitHub, GitLab and Gitea/Forgejo, and **Test
