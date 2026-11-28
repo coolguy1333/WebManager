@@ -73,6 +73,8 @@ LABELS = {
     "admin.default_plan": "Changed the default plan",
     "admin.delete_plan": "Deleted a plan",
     "deployments.deploy_choice": "Deployed a site or app",
+    "deployments.test_source": "Tested a Git source",
+    "deployments.make_deploy_key": "Made the server's deploy key",
     "deployments.account": "Changed their own name",
     "admin.save_settings": "Changed WebManager's settings",
     "admin.update_default_limits": "Changed the default limits",

@@ -19,6 +19,7 @@ from webmanager.services import RuntimeManager
 SELF_SERVICE = {
     "deployments.account", "auth.logout", "deployments.inspect_repository",
     "deployments.dashboard", "deployments.docs", "deployments.new_site", "deployments.analytics",
+    "deployments.test_source",
     "deployments.apps_stats_json", "static", "health",
 }
 PUBLIC_OR_TOKEN = {

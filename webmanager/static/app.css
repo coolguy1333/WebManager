@@ -1111,3 +1111,9 @@ fieldset.field legend { margin-bottom: 6px; }
 .account-page { display: grid; gap: 16px; max-width: 760px; }
 .usage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .usage-grid .stat strong small { font-size: 0.9rem; font-weight: 500; }
+
+/* Sources page */
+.provider-steps { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+.provider-steps ol { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 4px; }
+.used-by { display: grid; gap: 6px; margin: 12px 0; }
+.copy-row code.mono { word-break: break-all; }
