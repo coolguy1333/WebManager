@@ -46,7 +46,8 @@ class Watchdog:
         self.app = app
         self._stop = threading.Event()
         self._thread = None
-        self._sites: dict[int, dict] = {}  # site id -> {"fails": n, "down": bool, "name": str}
+        # site id -> {"fails": n, "down": bool, "name": str, "down_since": unix time or None}
+        self._sites: dict[int, dict] = {}
         self._app_retries: dict[int, dict] = {}  # app id -> {"delay": s, "next": epoch}
         self._state_path = Path(
             app.config.get("WATCHDOG_STATE_FILE") or Path(app.instance_path) / "watchdog-state.json"
@@ -114,6 +115,13 @@ class Watchdog:
     def _is_replica(self) -> bool:
         manager = self.app.extensions.get("replication_manager")
         return bool(manager is not None and manager.is_replica)
+
+    def site_states(self) -> dict[int, dict]:
+        """A copy of what the watchdog knows about each running site it
+        watches: {"down", "down_since", "fails", "name"}. Read-only."""
+        # list(items()) and dict.copy() are single steps under the GIL, so this
+        # is safe while a round is changing the states.
+        return {site_id: state.copy() for site_id, state in list(self._sites.items())}
 
     # -- one round -------------------------------------------------------------
     def run_once(self):
@@ -224,11 +232,12 @@ class Watchdog:
                 if state["down"]:
                     activity.record_system(self.app, "Site is answering again", row["name"])
                     self._notify(f"{row['name']} is back", f"{names[0]} is answering again.", "ok")
-                state.update(fails=0, down=False)
+                state.update(fails=0, down=False, down_since=None)
                 continue
             state["fails"] += 1
             if state["fails"] >= FAILURES_BEFORE_DOWN and not state["down"]:
                 state["down"] = True
+                state["down_since"] = time.time()
                 problem = "no answer" if code is None else f"error {code}"
                 activity.record_system(self.app, "Site stopped answering", f"{row['name']} ({problem})", ok=False)
                 self._notify(
