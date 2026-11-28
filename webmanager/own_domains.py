@@ -36,6 +36,7 @@ from .domains import (
 )
 
 RECORD_PREFIX = "_webmanager-verify"
+UNVERIFIED_DAYS = 7
 VALUE_PREFIX = "webmanager-verify="
 
 
@@ -82,10 +83,44 @@ def _overlaps(a: str, b: str) -> bool:
     return a == b or a.endswith(f".{b}") or b.endswith(f".{a}")
 
 
+def prune_unverified(database, days: int = UNVERIFIED_DAYS) -> list[str]:
+    """Delete own domains still unverified after ``days`` days, so a claim
+    nobody proves doesn't block the name for everyone else. Never one that a
+    site or alias uses. Returns the names removed; the caller commits."""
+    rows = database.execute(
+        """
+        SELECT id, name FROM domains
+        WHERE owner_user_id IS NOT NULL AND (verified_at IS NULL OR verified_at = '')
+          AND created_at <= datetime('now', ?)
+          AND NOT EXISTS (SELECT 1 FROM sites WHERE sites.domain_id = domains.id)
+          AND NOT EXISTS (SELECT 1 FROM site_domain_aliases AS a WHERE a.domain_id = domains.id)
+        """,
+        (f"-{int(days)} days",),
+    ).fetchall()
+    for row in rows:
+        database.execute("DELETE FROM domains WHERE id = ?", (row["id"],))
+    return [row["name"] for row in rows]
+
+
+def verify_deadline(domain) -> str | None:
+    """When an unverified own domain is removed (UTC, "YYYY-MM-DD HH:MM"), or
+    None once it's verified."""
+    from datetime import datetime, timedelta
+
+    if domain["verified_at"] or not domain["created_at"]:
+        return None
+    try:
+        created = datetime.strptime(str(domain["created_at"])[:19], "%Y-%m-%d %H:%M:%S")
+    except ValueError:
+        return None
+    return (created + timedelta(days=UNVERIFIED_DAYS)).strftime("%Y-%m-%d %H:%M")
+
+
 def check_new_domain(database, raw: str, user) -> str:
     """The normalised name if this person may add it, else ValueError with
     the reason in plain words."""
     name = normalize_domain(raw)
+    prune_unverified(database)
     if database.execute("SELECT 1 FROM domains WHERE name = ?", (name,)).fetchone():
         raise ValueError(f"{name} has already been added.")
     if domain_is_blocked(name, blocked_domain_names(database)):

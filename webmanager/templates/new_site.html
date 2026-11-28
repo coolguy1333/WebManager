@@ -27,13 +27,17 @@
         <summary>{{ ui.icon('shield', 14) }}Private repository?</summary>
         <div class="stack mt-16">
           {% if github_ready %}
-          <p class="hint">{% if github %}Your GitHub account <strong>@{{ github.login }}</strong> is connected: paste the repository's https address and it just works, or <a href="{{ url_for('github.repositories') }}">pick it from your GitHub repositories</a>.{% else %}On GitHub? <a href="{{ url_for('github.connect', next='repos') }}">Connect your GitHub account</a> and pick the repository; no keys needed.{% endif %} Otherwise:</p>
+          <p class="hint">{% if github %}Your GitHub account <strong>@{{ github.login }}</strong> is connected: paste the repository's https address and it just works, or <a href="{{ url_for('github.repositories') }}">pick it from your GitHub repositories</a>.{% else %}On GitHub? <a href="{{ url_for('github.connect', next='repos') }}">Connect your GitHub account</a> and pick the repository; no keys needed.{% endif %}{% if g.user.is_admin %} Otherwise:{% else %} Anywhere else, ask an administrator.{% endif %}</p>
+          {% elif not g.user.is_admin %}
+          <p class="hint">Only public repositories work for you here. For a private repository, ask an administrator.</p>
           {% endif %}
+          {% if g.user.is_admin %}
           {% if deploy_key %}
-          <p class="hint">Add this key to the repository as a <strong>read-only deploy key</strong> (GitHub: the repository's Settings → Deploy keys), then paste its SSH address above, like <code>git@github.com:you/project.git</code>.</p>
+          <p class="hint">Add this key to the repository as a <strong>read-only deploy key</strong> (GitHub: the repository's Settings → Deploy keys), then paste its SSH address above, like <code>git@github.com:you/project.git</code>. Only super admins can use SSH addresses.</p>
           <div class="copy-row"><code class="mono" data-copy-source>{{ deploy_key }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
           {% else %}
-          <p class="hint">This server has no deploy key yet, so only public repositories work. Ask an administrator.</p>
+          <p class="hint">This server has no deploy key yet, so only public repositories work with SSH. <a href="{{ url_for('deployments.dashboard', view='sources', private=1) }}#private">Make one on Sources</a>.</p>
+          {% endif %}
           {% endif %}
         </div>
       </details>

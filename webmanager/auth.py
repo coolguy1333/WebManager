@@ -189,6 +189,55 @@ def _find_or_create_user(claims):
     return cursor.lastrowid
 
 
+# ---------------------------------------------------------------------------
+# Replicas are for super admins
+#
+# A replica is a backup copy of the primary. Only super admins sign in to its
+# pages; everyone else uses the primary. Once promoted, a server is the
+# primary and every way of signing in works as usual.
+# ---------------------------------------------------------------------------
+REPLICA_MESSAGE = "This is a backup server, for administrators only."
+
+
+def on_replica() -> bool:
+    """The same check replication.server_role uses (a promoted server is the
+    primary)."""
+    from .replication import server_role
+
+    return server_role(current_app)["role"] == "replica"
+
+
+def primary_address() -> str | None:
+    """The main server's address, for people sent there from a replica."""
+    manager = current_app.extensions.get("replication_manager")
+    if manager is None or not manager.is_replica:
+        return None
+    from . import server_aliases
+    from .domains import dashboard_hostname
+
+    try:
+        if server_aliases.is_alias_host(get_db(), request.host) and dashboard_hostname():
+            return f"{server_aliases.request_scheme()}://{dashboard_hostname()}"
+    except RuntimeError:
+        pass
+    return manager.primary_url
+
+
+def replica_refusal() -> str:
+    address = primary_address()
+    return f"{REPLICA_MESSAGE} Everyone else signs in on the main server" + (f": {address}" if address else ".")
+
+
+def _refuse_on_replica():
+    """Sign out whoever isn't a super admin on a replica and send them to the
+    sign-in page with the reason."""
+    session.clear()
+    g.user = None
+    g.permissions = set()
+    flash(replica_refusal(), "error")
+    return redirect(url_for("auth.login"))
+
+
 @bp.before_app_request
 def load_logged_in_user():
     user_id = session.get("user_id")
@@ -209,6 +258,10 @@ def load_logged_in_user():
             g.user = None
             g.permissions = set()
             return
+        if not g.user["is_admin"] and on_replica():
+            # Signed in before this shipped, a session from the primary, or
+            # one a forwarded password sign-in just set.
+            return _refuse_on_replica()
         g.permissions = {
             row["permission_code"]
             for row in get_db().execute(
@@ -255,6 +308,9 @@ def login():
         rules=accounts.policy(get_db()),
         next_url=_safe_next(request.args.get("next")),
         primary_url=manager.primary_url if manager is not None and manager.is_replica else None,
+        replica_admins_only=on_replica(),
+        replica_message=REPLICA_MESSAGE,
+        main_server=primary_address(),
     )
 
 
@@ -285,6 +341,20 @@ def google_login():
     return oauth.google.authorize_redirect(redirect_uri, nonce=nonce, prompt="select_account")
 
 
+def _replica_admin_for(claims) -> bool:
+    """Is there an active super admin with this Google identity in this
+    server's copy of the database?"""
+    row = get_db().execute(
+        """
+        SELECT is_admin FROM users
+        WHERE is_active = 1 AND (google_sub = ? OR (google_sub IS NULL AND email = ? COLLATE NOCASE))
+        ORDER BY google_sub IS NULL LIMIT 1
+        """,
+        (str(claims.get("sub")), str(claims.get("email"))),
+    ).fetchone()
+    return bool(row and row["is_admin"])
+
+
 @bp.get("/google/callback")
 def google_callback():
     if not google_is_configured():
@@ -312,6 +382,10 @@ def google_callback():
 
         replication_manager = current_app.extensions["replication_manager"]
         if replication_manager.is_replica:
+            # Only super admins sign in here, and no account is ever created
+            # for anyone else: check this server's copy first.
+            if not _replica_admin_for(claims):
+                raise ValueError(replica_refusal())
             # This server must never write its own database (the next sync
             # would overwrite a locally-created user); ask the primary to
             # do it instead.
@@ -325,6 +399,9 @@ def google_callback():
                 session.pop("post_login_next", None)
                 flash("Sign-in isn't available right now (the primary server could not be reached). Try again shortly.", "error")
                 return redirect(url_for("auth.login"))
+            admin = get_db().execute("SELECT is_admin FROM users WHERE id = ?", (user_id,)).fetchone()
+            if admin is None or not admin["is_admin"]:
+                raise ValueError(replica_refusal())
         else:
             user_id = _find_or_create_user(claims)
     except OAuthError as exc:
@@ -443,18 +520,20 @@ def handoff_complete():
     user = None
     if valid:
         user = get_db().execute(
-            "SELECT id, is_active FROM users WHERE id = ?", (note.get("user"),)
+            "SELECT id, is_active, is_admin FROM users WHERE id = ?", (note.get("user"),)
         ).fetchone()
         if user is None:
             # Signed in on the primary moments ago for the first time: the
             # copy of its database here may not have the account yet.
             current_app.extensions["replication_manager"].sync_once()
             user = get_db().execute(
-                "SELECT id, is_active FROM users WHERE id = ?", (note.get("user"),)
+                "SELECT id, is_active, is_admin FROM users WHERE id = ?", (note.get("user"),)
             ).fetchone()
     if user is None or not user["is_active"]:
         flash("Signing in through the primary didn't work. Please try again.", "error")
         return redirect(url_for("auth.login"))
+    if not user["is_admin"] and on_replica():
+        return _refuse_on_replica()
     session.clear()
     session["user_id"] = user["id"]
     session.permanent = True

@@ -127,6 +127,9 @@ class GoogleSignInOnReplicaTests(Case):
         super().tearDown()
 
     def test_a_refusal_from_the_primary_shows_its_message(self):
+        # Only super admins get as far as asking the primary on a replica.
+        claims = self.google_claims()
+        self.add_user("alice", claims["email"], claims["sub"], is_admin=True)
         refusal = urllib.error.HTTPError(
             "https://primary.example/replication/find-or-create-user", 400, "Bad Request", {},
             io.BytesIO(('{"error": "%s"}' % REFUSED_MESSAGE).encode()),

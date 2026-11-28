@@ -184,6 +184,71 @@ class AddingTests(OwnDomainsBase):
                 "SELECT COUNT(*) FROM domains WHERE owner_user_id = ?", (self.alice,)).fetchone()[0], 0)
 
 
+class ExpiryTests(OwnDomainsBase):
+    def claim(self, owner, name, days_old, verified=False):
+        self.allow_domains(owner)
+        self.add_domain(owner, name)
+        with self.app.app_context():
+            database = get_db()
+            database.execute("UPDATE domains SET created_at = datetime('now', ?), verified_at = ? WHERE name = ?",
+                             (f"-{days_old} days", "2020-01-01 00:00:00" if verified else None, name))
+            database.commit()
+
+    def test_an_old_unverified_claim_no_longer_blocks_another_account(self):
+        self.claim(self.bob, "taken.test", 8)
+        self.allow_domains(self.alice)
+        self.add_domain(self.alice, "taken.test")
+        self.assertEqual(self.domain("taken.test")["owner_user_id"], self.alice)
+
+    def test_a_recent_unverified_claim_still_blocks(self):
+        self.claim(self.bob, "taken.test", 6)
+        self.allow_domains(self.alice)
+        page = self.add_domain(self.alice, "taken.test").get_data(as_text=True)
+        self.assertIn("already been added", page)
+        self.assertEqual(self.domain("taken.test")["owner_user_id"], self.bob)
+
+    def test_the_admin_form_prunes_too(self):
+        self.claim(self.bob, "old.test", 8)
+        self.claim(self.alice, "new.test", 6)
+        self.login_user(self.admin)
+        self.client.post("/admin/domains", data={"_csrf_token": self.csrf(), "name": "old.test"})
+        self.assertIsNone(self.domain("old.test")["owner_user_id"])
+        page = self.client.post("/admin/domains", data={"_csrf_token": self.csrf(), "name": "new.test"},
+                                follow_redirects=True).get_data(as_text=True)
+        self.assertEqual(self.domain("new.test")["owner_user_id"], self.alice)
+
+    def test_verified_and_in_use_domains_are_never_pruned(self):
+        self.claim(self.bob, "proved.test", 400, verified=True)
+        self.claim(self.alice, "used.test", 30)
+        repository = self.add_repository(self.alice, Path(self.temp_directory.name))
+        site = self.add_site(self.alice, repository, Path(self.temp_directory.name))
+        with self.app.app_context():
+            database = get_db()
+            database.execute("UPDATE sites SET domain_id = ? WHERE id = ?", (self.domain("used.test")["id"], site))
+            database.commit()
+            self.assertEqual(own_domains.prune_unverified(database), [])
+        self.assertIsNotNone(self.domain("proved.test"))
+        self.assertIsNotNone(self.domain("used.test"))
+
+    def test_the_watchdog_prunes_on_the_primary_only(self):
+        self.claim(self.bob, "old.test", 8)
+        watchdog = self.app.extensions["watchdog"]
+        manager = self.app.extensions["replication_manager"]
+        with patch.object(type(manager), "is_replica", new=property(lambda _self: True)):
+            with self.app.app_context():
+                watchdog._prune_unverified_domains(get_db())
+        self.assertIsNotNone(self.domain("old.test"))
+        with self.app.app_context():
+            watchdog._prune_unverified_domains(get_db())
+        self.assertIsNone(self.domain("old.test"))
+
+    def test_account_page_shows_the_deadline(self):
+        self.claim(self.alice, "mine.test", 2)
+        page = self.client.get("/account").get_data(as_text=True)
+        self.assertIn("UTC or it's removed", page)
+        self.assertIn("Verify by", page)
+
+
 class VerifyAndVisibilityTests(OwnDomainsBase):
     def names_for(self, user_id):
         with self.app.test_request_context():

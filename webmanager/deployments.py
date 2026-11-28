@@ -46,6 +46,8 @@ from .git_service import (
     normalize_repo_url,
     test_repository_access,
     find_index_folders,
+    is_ssh_url,
+    SSH_ADMIN_ONLY,
     repo_name_from_url,
     repository_commit,
     resolve_folder,
@@ -625,7 +627,8 @@ def dashboard():
     return render_template(
         "dashboard.html",
         repository_sites=repository_sites,
-        deploy_key=deploy_public_key() if active_view == "sources" else None,
+        deploy_key=deploy_public_key() if active_view == "sources" and g.user["is_admin"] else None,
+        ssh_sources_to_check=_ssh_sources_to_check(database) if active_view == "sources" and g.user["is_admin"] else [],
         github=github.connection(database, g.user["id"]) if active_view == "sources" else None,
         github_ready=active_view == "sources" and github.client(database) is not None,
         title={"sites": "Sites", "apps": "Apps"}.get(active_view, "Sources"),
@@ -745,6 +748,7 @@ def inspect_repository():
         if branch and len(branch) > 200:
             raise GitError("Branch name must be 200 characters or fewer.")
         url = validate_repo_url(raw_url)
+        _refuse_ssh(database, url)
         if not g.user["is_admin"]:
             check_repository_host(url)
     except GitError as exc:
@@ -807,7 +811,7 @@ def inspect_repository():
         database.commit()
         if repository_path_is_managed(target):
             shutil.rmtree(target, ignore_errors=True)
-        flash(f"Could not clone {display_repo_url(url)}: {exc}{github.failure_hint(database, g.user['id'], url)}",
+        flash(f"Could not clone {display_repo_url(url)}: {exc}{_private_hint(database, url)}",
               "error")
         return redirect(url_for("deployments.new_site"), code=303)
 
@@ -928,7 +932,7 @@ def account():
     user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
     owner = app_limits.owner_caps(database, user["id"], current_app.config)
     own = [
-        {**dict(row), "record": own_domains.record(row),
+        {**dict(row), "record": own_domains.record(row), "verify_by": own_domains.verify_deadline(row),
          "removal_warning": own_domains.removal_warning(database, row["id"]),
          "sites": own_domains.affected_sites(database, row["id"])}
         for row in database.execute(
@@ -1010,6 +1014,48 @@ def remove_own_domain(domain_id):
     return redirect(url_for("deployments.account") + "#domains")
 
 
+def _ssh_sources_to_check(database) -> list[dict]:
+    """SSH sources owned by people who aren't super admins (added before only
+    super admins could use the deploy key), for super admins to check."""
+    rows = database.execute(
+        """
+        SELECT repositories.id, repositories.name, repositories.url,
+               users.display_name AS owner_name, users.email AS owner_email
+        FROM repositories JOIN users ON users.id = repositories.user_id
+        WHERE users.is_admin = 0
+        ORDER BY repositories.name COLLATE NOCASE
+        """
+    ).fetchall()
+    return [dict(row) for row in rows if is_ssh_url(row["url"])]
+
+
+def _ssh_refusal(database) -> str:
+    """Why a non-super-admin can't use an SSH address, and what to do instead."""
+    if github.client(database) is not None:
+        return SSH_ADMIN_ONLY + " For a private GitHub repository, connect your GitHub account (Your account → GitHub) first."
+    return SSH_ADMIN_ONLY + " For a private repository, ask an administrator."
+
+
+def _refuse_ssh(database, url: str):
+    """Only super admins may use the server's deploy key, so only they may add
+    SSH addresses. Checked before any Git command runs."""
+    if is_ssh_url(url) and not g.user["is_admin"]:
+        raise GitError(_ssh_refusal(database))
+
+
+def _private_hint(database, url: str) -> str:
+    """What to add when Git couldn't read a repository: Connect GitHub for
+    github.com addresses when it's set up; else the deploy key for super
+    admins, or an administrator for everyone else."""
+    hint = github.failure_hint(database, g.user["id"], url)
+    if hint or is_ssh_url(url):
+        return hint
+    if g.user["is_admin"]:
+        return (" If it's private, use its SSH address (like git@github.com:you/project.git) and add the "
+                "server's deploy key to it (Sources → Private repositories).")
+    return " If it's private, ask an administrator."
+
+
 def deploy_public_key() -> str | None:
     """The server's SSH public key that Git uses (in its HOME, the data
     folder), for people to add as a read-only deploy key. None if there's none."""
@@ -1038,11 +1084,12 @@ def test_source():
         if branch and len(branch) > 200:
             raise GitError("Branch names are at most 200 characters.")
         url = validate_repo_url(url)
+        _refuse_ssh(get_db(), url)
         if not g.user["is_admin"]:
             check_repository_host(url)
         result = test_repository_access(url, branch, git_env=github.git_env_for(get_db(), g.user["id"], url))
         if not result["ok"]:
-            result["message"] += github.failure_hint(get_db(), g.user["id"], url)
+            result["message"] += _private_hint(get_db(), url)
         elif github.git_env_for(get_db(), g.user["id"], url):
             result["message"] = "Connected through your GitHub account. This server can read the repository."
     except GitError as exc:
@@ -1093,7 +1140,7 @@ def new_site():
         repositories=repositories,
         quota=quotas.summary(database, g.user["id"]),
         source_limit_error=None if g.user["is_admin"] else quotas.check(database, g.user["id"], "sources"),
-        deploy_key=deploy_public_key(),
+        deploy_key=deploy_public_key() if g.user["is_admin"] else None,
         github=github.connection(database, g.user["id"]),
         github_ready=github.client(database) is not None,
     )
@@ -1810,7 +1857,7 @@ def docs():
         max_repository_mb=int(current_app.config.get("MAX_REPOSITORY_BYTES") or 0) // (1024 * 1024),
         apps_enabled=bool(current_app.config.get("APPS_ENABLED")),
         can_host_apps=can_host_apps(),
-        deploy_key=deploy_public_key(),
+        deploy_key=deploy_public_key() if g.user["is_admin"] else None,
         mesh_configured=bool(current_app.extensions["mesh_hub"].urls),
         replica_configured=current_app.extensions["replication_manager"].is_replica,
     )

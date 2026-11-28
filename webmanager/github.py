@@ -342,7 +342,7 @@ def disconnect():
         except requests.RequestException:
             pass
     flash("Disconnected GitHub. Sources from private GitHub repositories stop updating until you connect "
-          "again (or add the server's deploy key to them).", "success")
+          "again.", "success")
     return redirect(url_for("deployments.account") + "#github")
 
 
