@@ -450,7 +450,7 @@ def register_write_forwarding(app):
             return None
         if request.method in ("GET", "HEAD", "OPTIONS"):
             return None
-        if request.blueprint in ("mesh", "replication", "data_replication"):
+        if request.blueprint in ("mesh", "replication", "data_replication", "status_api"):
             return None
         if request.endpoint == "static" or request.endpoint in _LOCAL_ONLY_ENDPOINTS:
             return None

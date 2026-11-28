@@ -9,7 +9,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import (
     accounts, activity, admin, auth, backups, config_sync, data_replication, db, deployments, domains, github, hooks, mesh, sharing,
-    notifications, replication, watchdog,
+    notifications, replication, status_api, watchdog,
 )
 from .data_replication import DataReplicationManager
 from .repository_refresh import RepositoryRefreshManager
@@ -129,6 +129,9 @@ def create_app(test_config=None):
         MESH_PEERS=os.environ.get("WEBMANAGER_PEERS", "").strip(),
         MESH_TOKEN=os.environ.get("WEBMANAGER_PEER_TOKEN", "").strip(),
         REPLICA_OF=os.environ.get("WEBMANAGER_REPLICA_OF", "").strip().rstrip("/"),
+        # The read-only status feed for monitors (/status/v1): off when empty.
+        STATUS_TOKEN=os.environ.get("WEBMANAGER_STATUS_TOKEN", "").strip(),
+        STATUS_ALLOW=os.environ.get("WEBMANAGER_STATUS_ALLOW", "").strip(),
     )
 
     if test_config:
@@ -236,6 +239,7 @@ def create_app(test_config=None):
     app.register_blueprint(sharing.bp)
     app.register_blueprint(accounts.bp)
     app.register_blueprint(accounts.callback_bp)
+    app.register_blueprint(status_api.bp)
     replication_manager = ReplicationManager(app, app.config["REPLICA_OF"], app.config["MESH_TOKEN"])
     app.extensions["replication_manager"] = replication_manager
     data_replication_manager = DataReplicationManager(app, app.config["REPLICA_OF"], app.config["MESH_TOKEN"])
@@ -385,6 +389,7 @@ def create_app(test_config=None):
     app.extensions["notifier"] = notifications.Notifier(app)
     app.extensions["backup_scheduler"] = backups.BackupScheduler(app)
     app.extensions["watchdog"] = watchdog.Watchdog(app)
+    app.extensions["status_feed"] = status_api.StatusFeed(app)
     mesh_hub = mesh.MeshHub(app, peer_urls, app.config["MESH_TOKEN"])
     for saved_url in mesh.load_saved_peers(app):
         # Servers added on the System page or that registered themselves.
