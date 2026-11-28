@@ -883,8 +883,12 @@ def account():
     if request.method == "POST":
         validate_csrf()
         name = " ".join((request.form.get("display_name") or "").split())
+        from .activity import is_reserved_name
+
         if len(name) > 100:
             flash("Names can be at most 100 characters.", "error")
+        elif is_reserved_name(name):
+            flash("That name is reserved for WebManager itself. Choose another.", "error")
         else:
             database.execute("UPDATE users SET display_name = ? WHERE id = ?", (name or None, g.user["id"]))
             database.commit()
