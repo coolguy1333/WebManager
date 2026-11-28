@@ -274,6 +274,9 @@ def migrate_structure(database, local_defaults=False):
     plans.seed(database)
     _migrate_repositories(database)
     _migrate_domain_owners(database)
+    from . import github
+
+    github.ensure_columns(database)
     if local_defaults:
         _migrate_domains(database)
         _migrate_dashboard_domains(database)

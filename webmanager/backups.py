@@ -215,6 +215,7 @@ def reclone_missing_sources(app) -> int:
     Returns how many came back."""
     from .db import get_db
     from .git_service import GitError, clone_repository, repository_commit
+    from . import github
 
     restored = 0
     with app.app_context():
@@ -229,6 +230,7 @@ def reclone_missing_sources(app) -> int:
                 clone_repository(
                     repository["url"], target, repository["branch"],
                     max_bytes=app.config.get("MAX_REPOSITORY_BYTES") or None,
+                    git_env=github.git_env_for(database, repository["user_id"], repository["url"]),
                 )
                 database.execute(
                     """

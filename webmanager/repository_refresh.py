@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import github
 from .db import get_db
 from .git_service import (
     GitError,
@@ -146,6 +147,7 @@ class RepositoryRefreshManager:
                             else lambda staging: self._validate_sites(sites, staging)
                         ),
                         max_bytes=self.app.config.get("MAX_REPOSITORY_BYTES") or None,
+                        git_env=github.git_env_for(database, repository["user_id"], repository["url"]),
                     )
                     staged = True
                     pending_commit = repository_commit(pending)

@@ -136,13 +136,16 @@ def explain_git_error(detail: str, url: str = "", branch: str | None = None) -> 
     return ""
 
 
-def test_repository_access(url: str, branch: str | None = None, timeout: int = 25) -> dict:
+def test_repository_access(url: str, branch: str | None = None, timeout: int = 25,
+                           git_env: dict | None = None) -> dict:
     """Can this server read the repository? {"ok", "message", "default_branch",
     "branches"} (at most 20 branch names). Never raises."""
     try:
         result = subprocess.run(
-            ["git", "-c", "protocol.file.allow=never", "ls-remote", "--symref", "--heads", "--", url, "HEAD"],
-            capture_output=True, text=True, timeout=timeout, check=False, env=_git_environment(),
+            # HEAD (which branch is the default) and every branch. Not --heads: it
+            # would filter out HEAD and match no branch called "HEAD".
+            ["git", "-c", "protocol.file.allow=never", "ls-remote", "--symref", "--", url, "HEAD", "refs/heads/*"],
+            capture_output=True, text=True, timeout=timeout, check=False, env=_git_environment(git_env),
         )
     except FileNotFoundError:
         return {"ok": False, "message": "Git isn't installed on this server. Ask an administrator.",
@@ -221,6 +224,7 @@ def clone_repository(
     branch: str | None = None,
     validate_staging=None,
     max_bytes: int | None = None,
+    git_env: dict | None = None,
 ):
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = target.parent / f".{target.name}.clone-{uuid.uuid4().hex}"
@@ -246,7 +250,7 @@ def clone_repository(
             text=True,
             timeout=180,
             check=False,
-            env=_git_environment(),
+            env=_git_environment(git_env),
         )
     except FileNotFoundError as exc:
         raise GitError("Git is not installed or is not available on PATH.") from exc
@@ -303,9 +307,13 @@ def _tree_size(path: Path, stop_after: int) -> int:
     return total
 
 
-def _git_environment():
-    """Never let Git block on an interactive credential or host-key prompt."""
+def _git_environment(extra: dict | None = None):
+    """Never let Git block on an interactive credential or host-key prompt.
+    ``extra`` adds variables, such as a GitHub token scoped to github.com
+    (github.git_auth_env), so it never appears on a command line."""
     environment = os.environ.copy()
+    if extra:
+        environment.update(extra)
     environment["GIT_TERMINAL_PROMPT"] = "0"
     environment.setdefault("GIT_ASKPASS", "echo")
     # accept-new: the first connection to a Git host (github.com…) learns its
