@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.2](https://github.com/coolguy1333/WebManager/compare/v2.4.1...v2.4.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* security fixes for deploy keys, own domains, setup, analytics and replicas ([#38](https://github.com/coolguy1333/WebManager/issues/38)) ([311e9ce](https://github.com/coolguy1333/WebManager/commit/311e9cef9c13f1d5176c36332cfc3ebc7c537d1a))
+
 ## 2.4.1
 
 ### Fixes
