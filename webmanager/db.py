@@ -280,6 +280,9 @@ def migrate_structure(database, local_defaults=False):
     from . import sharing
 
     sharing.ensure_tables(database)
+    from . import accounts
+
+    accounts.ensure_columns(database)
     if local_defaults:
         _migrate_domains(database)
         _migrate_dashboard_domains(database)

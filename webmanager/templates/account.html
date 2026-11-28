@@ -131,6 +131,21 @@
     </div>
   </section>
 
+  {% if has_password %}
+  <form class="card" id="password" method="post" action="{{ url_for('accounts.change_password') }}" data-loading>
+    {{ ui.csrf() }}
+    <div class="card-header"><div><h2>Password</h2><p>For signing in with your email.</p></div></div>
+    <div class="card-body stack">
+      <label class="field"><span>Current password</span><input type="password" name="current" required autocomplete="current-password" maxlength="200"></label>
+      <div class="form-row">
+        <label class="field grow"><span>New password</span><input type="password" name="password" required minlength="10" maxlength="200" autocomplete="new-password"></label>
+        <label class="field grow"><span>New password again</span><input type="password" name="password_again" required minlength="10" maxlength="200" autocomplete="new-password"></label>
+      </div>
+    </div>
+    <div class="card-footer end"><button class="btn btn-primary" type="submit">Change password</button></div>
+  </form>
+  {% endif %}
+
   <form class="card" method="post" data-loading>
     {{ ui.csrf() }}
     <div class="card-header"><div><h2>Your name</h2><p>Shown to administrators and on things you own.</p></div></div>

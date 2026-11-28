@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+<section class="card auth-card">
+  <h1>Confirm your email</h1>
+  <p>Confirm <strong>{{ email }}</strong> to finish creating your account.</p>
+  <form method="post" action="{{ url_for('accounts.verify') }}" data-loading>
+    {{ ui.csrf() }}<input type="hidden" name="token" value="{{ token }}">
+    <button class="btn btn-primary btn-block" type="submit" data-loading-text="Confirming…">Confirm and sign in</button>
+  </form>
+</section>
+{% endblock %}

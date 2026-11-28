@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+<section class="card auth-card">
+  <h1>Choose a new password</h1>
+  <form class="stack" method="post" action="{{ url_for('accounts.reset') }}" data-loading>
+    {{ ui.csrf() }}<input type="hidden" name="token" value="{{ token }}">
+    <label class="field"><span>New password</span><input type="password" name="password" required minlength="10" maxlength="200" autocomplete="new-password"><small class="hint">At least 10 characters.</small></label>
+    <label class="field"><span>New password again</span><input type="password" name="password_again" required minlength="10" maxlength="200" autocomplete="new-password"></label>
+    <button class="btn btn-primary btn-block" type="submit" data-loading-text="Saving…">Save and sign in</button>
+  </form>
+</section>
+{% endblock %}

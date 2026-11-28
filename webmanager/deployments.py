@@ -18,7 +18,7 @@ from .access_control import (
     site_access_levels,
     can_delete_site,
 )
-from . import app_limits, github, own_domains, sharing
+from . import accounts, app_limits, github, own_domains, sharing
 from .watchdog import uptime_summary
 from .analytics import aggregate_analytics
 from .db import get_db
@@ -939,6 +939,7 @@ def account():
         "account.html",
         github=github.connection(database, user["id"]),
         github_ready=github.client(database) is not None,
+        has_password=accounts.has_password(user),
         own_domains=own,
         domain_allowance=own_domains.allowance(database, user),
         point_to=dashboard_hostname(),

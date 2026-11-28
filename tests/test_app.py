@@ -333,10 +333,10 @@ class WebManagerTestCase(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn(b"Invalid CSRF token", response.data)
 
-    def test_registration_redirects_to_google_login(self):
+    def test_registration_redirects_to_the_sign_up_page(self):
         response = self.client.get("/auth/register")
         self.assertEqual(response.status_code, 302)
-        self.assertTrue(response.headers["Location"].endswith("/auth/login"))
+        self.assertTrue(response.headers["Location"].endswith("/auth/signup"))
 
     def test_google_callback_rejects_unverified_email(self):
         response = self.google_callback(self.google_claims(email_verified=False))
