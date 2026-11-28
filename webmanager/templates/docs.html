@@ -52,7 +52,7 @@
         <div><span class="faint">Websites</span><ul><li><a href="#static-folders">How the folder is found</a></li><li><a href="#static-serving">How files are served</a></li><li><a href="#example-static">Example website</a></li></ul></div>
         {% if apps_enabled %}<div><span class="faint">Apps</span><ul><li><a href="#apps">What an app needs</a></li><li><a href="#manifest">webmanager.json</a></li><li><a href="#app-env">Variables and secrets</a></li><li><a href="#app-data">The /data folder</a></li><li><a href="#app-running">How apps run and update</a></li><li><a href="#app-logs">Logs</a></li><li><a href="#app-limits">Memory, CPU and limits</a></li><li><a href="#example-node">Example Node app</a></li><li><a href="#example-python">Example Python app</a></li></ul></div>{% endif %}
         <div><span class="faint">Updates and addresses</span><ul><li><a href="#updates">New commits and auto-deploy</a></li><li><a href="#deploy-hooks">Deploy on push</a></li><li><a href="#sites">Addresses</a></li><li><a href="#own-domains">Your own domains</a></li></ul></div>
-        <div><span class="faint">More</span><ul><li><a href="#analytics">Visitors</a></li><li><a href="#sharing">Sharing</a></li><li><a href="#troubleshooting">Troubleshooting</a></li>{% if super_admin %}<li><a href="#people">Running the server</a></li>{% endif %}</ul></div>
+        <div><span class="faint">More</span><ul><li><a href="#analytics">Visitors</a></li><li><a href="#sharing">Sharing and teams</a></li><li><a href="#troubleshooting">Troubleshooting</a></li>{% if super_admin %}<li><a href="#people">Running the server</a></li>{% endif %}</ul></div>
       </div>
     </div>
   </nav>
@@ -351,8 +351,18 @@
     <p><a href="{{ url_for('deployments.analytics') }}">Analytics</a> shows visits, visitors, popular pages and errors for the sites you can see, over 7, 30 or 90 days. Each site's own page shows its last 30 days and its uptime.</p>
   {% endcall %}
 
-  {% call topic("sharing", "Share a site with someone", "users") %}
-    <p>An administrator can let other people view or manage your site. Ask one, and say who and whether they should be able to change it or only look.</p>
+  {% call topic("sharing", "Share a site, and teams", "users") %}
+    <ol>
+      <li>Open your site or app and find <strong>Sharing</strong>.</li>
+      <li>Type the person's email (they must have signed in here once), or pick one of your teams.</li>
+      <li>Choose what they can do, and press <strong>Share</strong>.</li>
+    </ol>
+    <ul>
+      <li><strong>Can view</strong>: they see it, its status, logs and visitors.</li>
+      <li><strong>Can manage</strong>: they can also start, stop, restart and change its settings (and an app's variables). Only you can delete it, change its source, or share it.</li>
+      <li><strong>Teams</strong> (<a href="{{ url_for('sharing.teams') }}">Teams</a> in the menu): make a team, add people by email, then share sites with the whole team. Anyone in a team can share their own sites with it. People can leave a team any time.</li>
+      <li>Sites shared with you are listed under <a href="{{ url_for('sharing.teams') }}">Teams</a> → <strong>Shared with you</strong>, and in your Sites list.</li>
+    </ul>
   {% endcall %}
 
   {% call topic("troubleshooting", "Troubleshooting", "alert") %}

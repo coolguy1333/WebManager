@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.3.0
+
+### New
+
+- **Teams and sharing for everyone.** People who aren't administrators can
+  make personal teams (**Teams** in the sidebar), add people by email, and
+  share their own sites and apps with a person or a team from the site's
+  **Sharing** card, as **Can view** or **Can manage**. Sites shared with you
+  show in your Sites list and under Teams → Shared with you.
+- Personal teams never carry permissions. "Can manage" from a share runs and
+  changes a site but can't delete it, change its source or share it on; the
+  administrators' site and pool access work as before.
+
 ## 2.2.1
 
 ### Fixes

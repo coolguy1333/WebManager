@@ -55,6 +55,9 @@
         <a class="{{ 'active' if ep == 'deployments.analytics' }}" href="{{ url_for('deployments.analytics') }}" {% if ep == 'deployments.analytics' %}aria-current="page"{% endif %}>
           {{ ui.icon('activity') }}<span>Analytics</span>
         </a>
+        <a class="{{ 'active' if ep == 'sharing.teams' }}" href="{{ url_for('sharing.teams') }}" {% if ep == 'sharing.teams' %}aria-current="page"{% endif %}>
+          {{ ui.icon('users') }}<span>Teams</span>
+        </a>
         <a class="{{ 'active' if ep == 'deployments.docs' }}" href="{{ url_for('deployments.docs') }}" {% if ep == 'deployments.docs' %}aria-current="page"{% endif %}>
           {{ ui.icon('code') }}<span>Docs</span>
         </a>

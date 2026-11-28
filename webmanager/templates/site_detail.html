@@ -268,7 +268,46 @@
 </details>
 {% endif %}
 
-{% if can_manage %}
+{% if can_share %}
+<section class="card mb-24" id="sharing">
+  <div class="card-header"><div><h2>Sharing</h2><p>Let other people, or one of your <a href="{{ url_for('sharing.teams') }}">teams</a>, see or run this {{ "app" if site.kind == "app" else "site" }}.</p></div></div>
+  <div class="card-body stack">
+    {% if shares %}
+    <ul class="plain-list share-list">
+      {% for share in shares %}
+      <li>
+        <span>{{ ui.icon('users' if share.team_id else 'user', 14) }} {% if share.team_id %}Team <strong>{{ share.team_name }}</strong>{% else %}<strong>{{ share.display_name or share.email or share.username }}</strong>{% if share.display_name and share.email %} <span class="faint">{{ share.email }}</span>{% endif %}{% endif %} · {{ share_roles[share.role] }}</span>
+        <form method="post" action="{{ url_for('sharing.remove_share', site_id=site.id, share_id=share.id) }}">{{ ui.csrf() }}<button class="btn btn-sm btn-ghost" type="submit">Stop sharing</button></form>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">Only you{% if site.user_id != g.user.id %} and the owner{% endif %} can see this right now.</p>
+    {% endif %}
+    <form class="form-row" method="post" action="{{ url_for('sharing.add_share', site_id=site.id) }}" data-loading>
+      {{ ui.csrf() }}
+      <label class="field grow"><span>Share with</span>
+        {% if share_teams %}
+        <select name="team_id" data-share-target>
+          <option value="">A person (type their email)</option>
+          {% for team in share_teams %}<option value="{{ team.id }}">Team: {{ team.name }}</option>{% endfor %}
+        </select>
+        {% else %}<input type="hidden" name="team_id" value="">{% endif %}
+      </label>
+      <label class="field grow" data-share-email><span>Their email</span><input type="email" name="email" maxlength="254" placeholder="name@example.com" autocomplete="off"></label>
+      <label class="field"><span>They can</span>
+        <select name="role">{% for value, label in share_roles.items() %}<option value="{{ value }}">{{ label|lower }}</option>{% endfor %}</select>
+      </label>
+      <button class="btn" type="submit">Share</button>
+    </form>
+    <p class="hint"><strong>Can view</strong>: see it, its status, logs and visitors. <strong>Can manage</strong>: also start, stop, restart and change its settings{% if site.kind == "app" %} and variables{% endif %}. Only you can delete it, change its source, or share it. The person must have signed in to WebManager once.</p>
+  </div>
+</section>
+{% elif my_share_level %}
+<p class="hint mb-24">{{ ui.icon('users', 12) }} Shared with you ({{ "can manage" if my_share_level >= 2 else "can view" }}).</p>
+{% endif %}
+
+{% if can_manage and can_delete %}
 <section class="card danger-zone">
   <div class="card-body">
     <div><h3>Delete this {{ "app" if app is not none else "site" }}</h3><p>Stops and removes the deployment. The Git source stays connected.{% if app is not none %} The app's data is kept unless you tick the box.{% endif %}</p></div>
