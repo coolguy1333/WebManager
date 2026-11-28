@@ -375,6 +375,7 @@ def dashboard():
         join_address=request.host_url.rstrip("/"),
         replication=(_replication_status() if active_section == "updates" else None),
         github_app=(_github_app_view(get_db()) if active_section == "updates" and super_admin else None),
+        signin=(_signin_view(get_db()) if active_section == "updates" and super_admin else None),
         sync_status=(
             {"rows": config_sync.status_rows(current_app), "per_server": config_sync.PER_SERVER}
             if active_section == "updates" and super_admin else None
@@ -1381,6 +1382,73 @@ def _replication_status():
         "data_last_sync_at": _format_epoch(data_manager.last_sync_at),
         "data_last_error": data_manager.last_error,
     }
+
+
+def _signin_view(database):
+    from . import accounts, mailer
+
+    rules = accounts.policy(database)
+    smtp = mailer.settings(database)
+    smtp["smtp_password"] = "saved" if smtp["smtp_password"] else ""  # never shown
+    return {**rules, "github_on": get_setting(database, "signin_github") == "1", "smtp": smtp}
+
+
+def _settings_back(anchor):
+    return redirect(url_for("admin.dashboard", section="updates") + f"#{anchor}")
+
+
+@bp.post("/signin")
+@login_required
+def signin_settings():
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    from . import accounts
+
+    database = get_db()
+    accounts.save_policy(database, request.form)
+    database.commit()
+    flash("Sign-in settings saved.", "success")
+    return _settings_back("signin")
+
+
+@bp.post("/email")
+@login_required
+def mail_settings():
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    from . import mailer
+
+    database = get_db()
+    try:
+        mailer.save(database, request.form)
+    except ValueError as exc:
+        database.rollback()
+        flash(str(exc), "error")
+    else:
+        database.commit()
+        flash("Email settings saved." if mailer.configured(database) else "Email is turned off.", "success")
+    return _settings_back("email")
+
+
+@bp.post("/email/test")
+@login_required
+def test_mail():
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    from . import mailer
+
+    database = get_db()
+    try:
+        mailer.send(database, g.user["email"] or "", "WebManager test email",
+                    "This is a test email from WebManager. Email works.\n")
+    except mailer.MailError as exc:
+        flash(f"The test email wasn't sent: {exc}", "error")
+    else:
+        flash(f"Sent a test email to {g.user['email']}.", "success")
+    return _settings_back("email")
 
 
 def _github_app_view(database):

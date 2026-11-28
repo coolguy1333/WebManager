@@ -357,3 +357,31 @@ class ServerAlertsForAdminsOnlyTests(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GoogleFollowsAnyoneMaySignUpTests(Case):
+    def open_signup(self):
+        from webmanager import accounts
+
+        with self.app.test_request_context():
+            accounts.save_policy(get_db(), {"signup_open": "1"})
+            get_db().commit()
+
+    def test_a_stranger_gets_an_account_when_anyone_may_sign_up(self):
+        owner = self.add_user("owner", "owner@example.com", "owner-sub", is_admin=True)
+        self.app.config["GOOGLE_ALLOWED_EMAILS"] = "someone@example.com"
+        self.open_signup()
+        self.google_callback(self.google_claims(sub="stranger", email="stranger@example.net"))
+        users = self.users()
+        self.assertEqual(len(users), 2)
+        new = [user for user in users if user["id"] != owner][0]
+        self.assertEqual((new["email"], new["is_admin"]), ("stranger@example.net", 0))
+        self.assertEqual(self.signed_in_as(), new["id"])
+
+    def test_sign_up_page_offers_google(self):
+        page = self.client.get("/auth/signup").get_data(as_text=True)
+        self.assertIn("Sign up with Google", page)
+        self.assertIn('href="/auth/google"', page)
+        self.assertNotIn("Create an account", self.client.get("/auth/login").get_data(as_text=True))
+        self.open_signup()
+        self.assertIn("Create an account", self.client.get("/auth/login").get_data(as_text=True))
