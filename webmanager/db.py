@@ -277,6 +277,9 @@ def migrate_structure(database, local_defaults=False):
     from . import github
 
     github.ensure_columns(database)
+    from . import sharing
+
+    sharing.ensure_tables(database)
     if local_defaults:
         _migrate_domains(database)
         _migrate_dashboard_domains(database)

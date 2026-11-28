@@ -141,6 +141,7 @@ Everything below is optional reference material for custom networking, private r
 - Site pools with team access and optional individual exceptions
 - Plans (Starter, Basic, Advanced or your own) with limits on sites, Git sources and apps, the most memory and CPUs per app, and own domains; custom limits per person (0 = unlimited; super admins unlimited)
 - Own domains per account, proved with a DNS TXT record and usable only by their owner and super admins
+- Teams and sharing for everyone: anyone can make personal teams and share their own sites and apps with a person or a team ("Can view" or "Can manage", which can't delete)
 - Connect GitHub: people link their GitHub account and deploy any repository they can read, private ones included, with no deploy keys
 - Sources page: paste any repository or web page address, **Test connection** with plain-language errors, the server's deploy key with steps for GitHub, GitLab and Gitea/Forgejo, and which sites use each source
 - Source updates are always checked; install automatically every N minutes, hours, or days, or approve each one
@@ -459,6 +460,21 @@ then moves them to the default shared domain under their own name, or stops
 them when that address is taken. Super admins see every own domain, with its
 owner, under **System > Domains**; one can't be made the default.
 App hosting given by a plan can't be handed on to others through a team.
+
+#### Teams and sharing for everyone
+
+Besides the administrators' tools below, anyone signed in can share their own
+sites and apps. On a site's page, **Sharing** shares it with a person (by the
+email of an account here) or with one of their **teams**, as **Can view** or
+**Can manage**. Under **Teams** in the sidebar people make personal teams
+(up to 20, 100 people each), add people by email, leave teams, and see what's
+shared with them. Anyone in a team can share their own sites with it.
+
+Personal teams are separate from the administrators' teams: they never carry
+permissions, only access to what was shared with them. "Can manage" from a
+share lets people start, stop, restart and change a site's settings, but only
+the owner (or an administrator's grant) can delete it, change its source or
+share it on. Deleting a person or a team removes the shares that came with it.
 
 Each site can belong to one pool. Pool access and direct site access use two
 roles:
