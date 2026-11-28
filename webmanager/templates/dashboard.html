@@ -208,8 +208,14 @@
       <button class="btn" type="submit" formaction="{{ url_for('deployments.test_source') }}" formnovalidate data-source-test>{{ ui.icon('check', 14) }}Test connection</button>
       <button class="btn btn-primary" type="submit" data-loading-text="Adding…">Add source</button>
     </div>
-    <p class="hint">Public repositories work right away. Private ones need the server's deploy key: see <a href="#private">Private repositories</a>. After adding, you choose what to put online from it.</p>
+    <p class="hint">Public repositories work right away. Private ones need {% if github_ready %}your GitHub account connected, or {% endif %}the server's deploy key: see <a href="#private">Private repositories</a>. After adding, you choose what to put online from it.</p>
   </form>
+  {% if github_ready %}
+  <div class="card-footer github-pick">
+    <span>{{ ui.icon('git', 14) }} {% if github %}Connected to GitHub as <strong>@{{ github.login }}</strong>{% else %}Deploy from GitHub, private repositories included{% endif %}</span>
+    <a class="btn btn-sm" href="{{ url_for('github.repositories') }}">{% if github %}Pick from your GitHub repositories{% else %}Connect GitHub{% endif %}</a>
+  </div>
+  {% endif %}
 </section>
 {% endif %}
 

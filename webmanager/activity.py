@@ -77,6 +77,8 @@ LABELS = {
     "deployments.make_deploy_key": "Made the server's deploy key",
     "deployments.account": "Changed their own name",
     "deployments.add_own_domain": "Added an own domain",
+    "github.disconnect": "Disconnected GitHub",
+    "admin.github_settings": "Changed the GitHub settings",
     "deployments.verify_own_domain": "Verified an own domain",
     "deployments.remove_own_domain": "Removed an own domain",
     "admin.save_settings": "Changed WebManager's settings",

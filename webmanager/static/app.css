@@ -1147,3 +1147,8 @@ fieldset.field legend { margin-bottom: 6px; }
 .prose .table { display: block; overflow-x: auto; }
 .prose code { overflow-wrap: anywhere; }
 .prose pre code { overflow-wrap: normal; }
+
+/* GitHub repositories */
+.record-summary { display: flex; align-items: center; gap: 14px; padding: 14px 18px; }
+@media (max-width: 600px) { .github-repo .record-summary { flex-wrap: wrap; } .github-repo .record-title { flex-basis: calc(100% - 50px); } }
+.github-pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }

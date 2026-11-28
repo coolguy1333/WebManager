@@ -374,6 +374,7 @@ def dashboard():
         # servers will reach this one (the page lets them change it).
         join_address=request.host_url.rstrip("/"),
         replication=(_replication_status() if active_section == "updates" else None),
+        github_app=(_github_app_view(get_db()) if active_section == "updates" and super_admin else None),
         sync_status=(
             {"rows": config_sync.status_rows(current_app), "per_server": config_sync.PER_SERVER}
             if active_section == "updates" and super_admin else None
@@ -1380,6 +1381,49 @@ def _replication_status():
         "data_last_sync_at": _format_epoch(data_manager.last_sync_at),
         "data_last_error": data_manager.last_error,
     }
+
+
+def _github_app_view(database):
+    from . import github
+
+    configured = github.client(database)
+    try:
+        callback = github.callback_url()
+    except RuntimeError:
+        callback = ""
+    return {
+        "configured": configured is not None,
+        "client_id": (get_setting(database, github.CLIENT_ID_SETTING) or ""),
+        "callback": callback,
+        "homepage": callback.rsplit("/github/", 1)[0] if callback else "",
+        "connected": database.execute("SELECT COUNT(*) FROM users WHERE github_token IS NOT NULL").fetchone()[0],
+    }
+
+
+@bp.post("/github")
+@login_required
+def github_settings():
+    """Super admins: the GitHub OAuth App people connect their accounts through."""
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    from . import github
+
+    database = get_db()
+    try:
+        github.save_settings(database, request.form.get("github_client_id", ""),
+                             request.form.get("github_client_secret", ""))
+    except ValueError as exc:
+        flash(str(exc), "error")
+    else:
+        if request.form.get("github_client_id", "").strip() and github.client(database) is None:
+            database.rollback()
+            flash("Paste the client secret too.", "error")
+        else:
+            database.commit()
+            flash("GitHub settings saved." if github.client(database) else "GitHub connections are turned off.",
+                  "success")
+    return redirect(url_for("admin.dashboard", section="updates") + "#github-app")
 
 
 @bp.post("/replication/sync")
