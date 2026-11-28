@@ -1805,6 +1805,15 @@ def update_user(user_id):
         else:
             abort(400, "Unknown plan.")
 
+    app_max_memory_mb, app_max_cpus = user["app_max_memory_mb"], user["app_max_cpus"]
+    if is_admin() and "max_app_memory_mb" in request.form:
+        try:
+            caps = plans.parse_app_caps(request.form, allow_blank=True)
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("admin.dashboard", section="people"))
+        app_max_memory_mb, app_max_cpus = caps["max_app_memory_mb"], caps["max_app_cpus"]
+
     max_sites, max_sources, max_apps = user["max_sites"], user["max_sources"], user["max_apps"]
     if is_admin() and "max_sites" in request.form:
         try:
@@ -1818,10 +1827,12 @@ def update_user(user_id):
     database.execute(
         """
         UPDATE users SET is_active = ?, is_admin = ?, max_sites = ?, max_sources = ?, max_apps = ?,
-                         username = ?, display_name = ?, email = ?, plan_id = ?
+                         username = ?, display_name = ?, email = ?, plan_id = ?,
+                         app_max_memory_mb = ?, app_max_cpus = ?
         WHERE id = ?
         """,
-        (int(active), int(admin), max_sites, max_sources, max_apps, username, display_name, email, plan_id, user_id),
+        (int(active), int(admin), max_sites, max_sources, max_apps, username, display_name, email, plan_id,
+         app_max_memory_mb, app_max_cpus, user_id),
     )
     database.execute("DELETE FROM user_groups WHERE user_id = ?", (user_id,))
     database.executemany(
@@ -1958,11 +1969,12 @@ def create_plan():
     position = database.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM plans").fetchone()[0]
     database.execute(
         """
-        INSERT INTO plans (name, max_sites, max_apps, max_sources, can_host_apps, position)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO plans (name, max_sites, max_apps, max_sources, can_host_apps, position,
+                           max_app_memory_mb, max_app_cpus)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (values["name"], values["max_sites"], values["max_apps"], values["max_sources"],
-         values["can_host_apps"], position),
+         values["can_host_apps"], position, values["max_app_memory_mb"], values["max_app_cpus"]),
     )
     database.commit()
     flash(f"Added the {values['name']} plan.", "success")
@@ -1988,11 +2000,12 @@ def update_plan(plan_id):
         return _plans_back()
     database.execute(
         """
-        UPDATE plans SET name = ?, max_sites = ?, max_apps = ?, max_sources = ?, can_host_apps = ?
+        UPDATE plans SET name = ?, max_sites = ?, max_apps = ?, max_sources = ?, can_host_apps = ?,
+                         max_app_memory_mb = ?, max_app_cpus = ?
         WHERE id = ?
         """,
         (values["name"], values["max_sites"], values["max_apps"], values["max_sources"],
-         values["can_host_apps"], plan_id),
+         values["can_host_apps"], values["max_app_memory_mb"], values["max_app_cpus"], plan_id),
     )
     database.commit()
     flash(f"Saved the {values['name']} plan. Existing sites are never removed; people over a new limit just can't add more.", "success")

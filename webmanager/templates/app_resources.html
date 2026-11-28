@@ -9,13 +9,22 @@
   </div>
 </header>
 
+{% if over_cap %}
+<div class="alert warning mb-16" id="over-cap">{{ ui.icon('alert') }}<div class="alert-body">
+  <strong>This app is set higher than its owner's plan now allows</strong>
+  {% if over_cap.memory_mb %}Memory is {{ over_cap.memory_mb }} MB; the plan allows {{ caps.memory_mb }} MB. {% endif %}
+  {% if over_cap.cpus %}CPU is {{ '%g'|format(over_cap.cpus) }}; the plan allows {{ '%g'|format(caps.cpus) }}. {% endif %}
+  It keeps running as it is. You can lower it, but not raise it.
+</div></div>
+{% endif %}
+
 <form class="stack" method="post" autocomplete="off" data-loading>
   {{ ui.csrf() }}
   <section class="card">
     <div class="card-body stack">
       <label class="field">
         <span>Memory (MB)</span>
-        <input type="number" name="memory_mb" inputmode="numeric" min="{{ min_memory }}" max="{{ caps.memory_mb }}" step="1" value="{{ shown.memory_mb if shown.memory_mb is not none else '' }}" placeholder="{{ defaults.memory_mb }}">
+        <input type="number" name="memory_mb" inputmode="numeric" min="{{ min_memory }}" max="{{ [caps.memory_mb, over_cap.memory_mb or 0]|max }}" step="1" value="{{ shown.memory_mb if shown.memory_mb is not none else '' }}" placeholder="{{ defaults.memory_mb }}">
         <small class="hint">
           {{ min_memory }}–{{ caps.memory_mb }} MB. Default {{ defaults.memory_mb }} MB{% if site.app_memory_mb is none %} (from the app's <code>webmanager.json</code>){% endif %}.
           {% if live %}Using {{ live.memory_used }} right now.{% endif %}
@@ -24,7 +33,7 @@
       </label>
       <label class="field">
         <span>CPU (cores)</span>
-        <input type="number" name="cpus" inputmode="decimal" min="{{ min_cpus }}" max="{{ '%g'|format(caps.cpus) }}" step="0.05" value="{{ shown.cpus if shown.cpus is not none else '' }}" placeholder="{{ '%g'|format(defaults.cpus) }}">
+        <input type="number" name="cpus" inputmode="decimal" min="{{ min_cpus }}" max="{{ '%g'|format([caps.cpus, over_cap.cpus or 0]|max) }}" step="0.05" value="{{ shown.cpus if shown.cpus is not none else '' }}" placeholder="{{ '%g'|format(defaults.cpus) }}">
         <small class="hint">{{ '%g'|format(min_cpus) }}–{{ '%g'|format(caps.cpus) }} cores (1 is one full core; 0.5 is half of one). Default {{ '%g'|format(defaults.cpus) }}. A busy app is slowed down, not stopped.</small>
       </label>
       <label class="field">

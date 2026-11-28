@@ -31,44 +31,65 @@ def host_capacity() -> dict:
     }
 
 
-def caps(config, is_admin: bool) -> dict:
-    """The most a person may give one app: {"memory_mb", "cpus", "pids"}."""
+def owner_caps(database, user_id, config) -> dict | None:
+    """The most an app's owner may give one app, before the machine's own
+    limits: {"memory_mb", "cpus"} from their custom caps, else their plan's,
+    else the server's settings. None for a super admin (only the machine)."""
+    from .plans import plan_for
+
+    user = database.execute(
+        "SELECT id, is_admin, plan_id, app_max_memory_mb, app_max_cpus FROM users WHERE id = ?", (user_id,)
+    ).fetchone()
+    if user is None:
+        return None
+    if user["is_admin"]:
+        return None
+    plan = plan_for(database, user)
+    memory = user["app_max_memory_mb"] or (plan["max_app_memory_mb"] if plan is not None else 0)
+    cpus = user["app_max_cpus"] or (plan["max_app_cpus"] if plan is not None else 0)
+    return {
+        "memory_mb": int(memory or config.get("APP_MAX_MEMORY_MB") or DEFAULT_OWNER_MAX_MEMORY_MB),
+        "cpus": float(cpus or config.get("APP_MAX_CPUS") or DEFAULT_OWNER_MAX_CPUS),
+    }
+
+
+def caps(config, is_admin: bool, owner: dict | None = None) -> dict:
+    """The most a person may give one app: {"memory_mb", "cpus", "pids"}.
+    ``owner`` is owner_caps() of the app's owner (else the server's settings)."""
     host = host_capacity()
     host_memory = host["memory_mb"] or app_support.MAX_MEMORY_MB
     if is_admin:
         return {"memory_mb": host_memory, "cpus": float(host["cpus"]), "pids": app_support.MAX_PIDS}
+    memory_cap = (owner or {}).get("memory_mb") or int(config.get("APP_MAX_MEMORY_MB") or DEFAULT_OWNER_MAX_MEMORY_MB)
+    cpu_cap = (owner or {}).get("cpus") or float(config.get("APP_MAX_CPUS") or DEFAULT_OWNER_MAX_CPUS)
     return {
-        "memory_mb": max(
-            app_support.MIN_MEMORY_MB,
-            min(int(config.get("APP_MAX_MEMORY_MB") or DEFAULT_OWNER_MAX_MEMORY_MB), host_memory),
-        ),
-        "cpus": max(
-            app_support.MIN_CPUS,
-            min(float(config.get("APP_MAX_CPUS") or DEFAULT_OWNER_MAX_CPUS), float(host["cpus"])),
-        ),
+        "memory_mb": max(app_support.MIN_MEMORY_MB, min(int(memory_cap), host_memory)),
+        "cpus": max(app_support.MIN_CPUS, min(float(cpu_cap), float(host["cpus"]))),
         "pids": OWNER_MAX_PIDS,
     }
 
 
-def defaults(config, manifest_memory_mb) -> dict:
+def defaults(config, manifest_memory_mb, owner: dict | None = None) -> dict:
     """What an app gets when nothing was customised. An app's own manifest can
-    ask for no more than the owner cap, or the cap would mean nothing."""
-    owner_cap = int(config.get("APP_MAX_MEMORY_MB") or DEFAULT_OWNER_MAX_MEMORY_MB)
+    ask for no more than the owner cap, or the cap would mean nothing; nor
+    does the default CPU share go past the owner's CPU cap."""
+    owner_cap = (owner or {}).get("memory_mb") or int(config.get("APP_MAX_MEMORY_MB") or DEFAULT_OWNER_MAX_MEMORY_MB)
+    cpu_cap = (owner or {}).get("cpus")
     return {
         "memory_mb": max(
             app_support.MIN_MEMORY_MB,
             min(int(manifest_memory_mb or config["APP_DEFAULT_MEMORY_MB"]), owner_cap),
         ),
-        "cpus": float(config["APP_CPUS"]),
+        "cpus": min(float(config["APP_CPUS"]), float(cpu_cap)) if cpu_cap else float(config["APP_CPUS"]),
         "pids": app_support.DEFAULT_PIDS_LIMIT,
     }
 
 
-def effective(site, config, manifest_memory_mb=None) -> dict:
+def effective(site, config, manifest_memory_mb=None, owner: dict | None = None) -> dict:
     """The limits an app's container runs with. CPUs never exceed the
     machine's (a replica or restored copy may be smaller than where the app
     was set up, and the container runtime refuses more CPUs than exist)."""
-    base = defaults(config, manifest_memory_mb)
+    base = defaults(config, manifest_memory_mb, owner)
     return {
         "memory_mb": int(site["app_memory_mb"] or base["memory_mb"]),
         "cpus": min(float(site["app_cpus"] or base["cpus"]), float(host_capacity()["cpus"])),

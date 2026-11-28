@@ -32,6 +32,12 @@
       </div>
       {% if config.APPS_ENABLED and not user.is_admin and not ((plan and plan.can_host_apps) or has_permission('apps.host')) %}
       <p class="hint mt-16">Your plan doesn't include apps (sites that run their own server code).</p>
+      {% elif config.APPS_ENABLED %}
+      <dl class="facts mt-16" id="app-caps">
+        <div><dt>Memory per app</dt><dd>up to {{ app_caps.memory_mb }} MB</dd></div>
+        <div><dt>CPUs per app</dt><dd>up to {{ '%g'|format(app_caps.cpus) }}</dd></div>
+        {% if custom_app_caps %}<div><dt>&nbsp;</dt><dd class="muted">set for you by an administrator</dd></div>{% endif %}
+      </dl>
       {% endif %}
     </div>
   </section>
