@@ -164,24 +164,26 @@ class TrafficIndex:
             if state is not None and state["complete"]:
                 continue
             self.files_read.append(file)
-            consumed, end = self._read(file, state["offset"] if state else None, budget, cutoff_day)
+            consumed, end, at_end = self._read(file, state["offset"] if state else None, budget, cutoff_day)
             budget -= consumed
             self.bytes_read += consumed
-            self.files[identity] = {"offset": end, "complete": position > 0}
+            # A rotated log no longer grows, so it's done once read to its
+            # end; a read the byte budget cut short carries on next time.
+            self.files[identity] = {"offset": end, "complete": position > 0 and at_end}
         for identity in [identity for identity in self.files if identity not in seen]:
             del self.files[identity]  # rotated away for good
         for key in [key for key in self.buckets if key[1] < cutoff_day]:
             del self.buckets[key]
 
-    def _read(self, file: Path, offset, budget: int, cutoff_day: str) -> tuple[int, int]:
+    def _read(self, file: Path, offset, budget: int, cutoff_day: str) -> tuple[int, int, bool]:
         """Read whole new lines from ``offset`` (None: never read before, so
         the newest ``budget`` bytes), READ_CHUNK_BYTES at a time. Returns
-        (bytes read, new offset)."""
+        (bytes read, new offset, whether it reached the end of the file)."""
         try:
             gz = file.suffix == ".gz"
             handle = gzip.open(file, "rb") if gz else file.open("rb")
         except OSError:
-            return 0, offset or 0
+            return 0, offset or 0, False
         with handle:
             try:
                 if gz:
@@ -202,9 +204,11 @@ class TrafficIndex:
                         start += len(handle.readline())  # begin at a whole line
                 consumed = 0
                 pending = b""
+                at_end = False
                 while consumed + len(pending) < budget:
                     chunk = handle.read(min(READ_CHUNK_BYTES, budget - consumed - len(pending)))
                     if not chunk:
+                        at_end = True
                         break
                     data = pending + chunk
                     last = data.rfind(b"\n")
@@ -218,8 +222,8 @@ class TrafficIndex:
                     if len(pending) > READ_CHUNK_BYTES:
                         break  # a "line" this long isn't a log line
             except (OSError, EOFError, gzip.BadGzipFile):
-                return 0, offset or 0
-        return consumed, start + consumed
+                return 0, offset or 0, False
+        return consumed, start + consumed, at_end
 
     def _ingest(self, line: bytes, cutoff_day: str):
         try:

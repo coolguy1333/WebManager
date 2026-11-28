@@ -567,6 +567,10 @@ def create_domain():
         flash(str(exc), "error")
         return redirect(url_for("admin.domains_dashboard"))
     database = get_db()
+    from . import own_domains
+
+    if own_domains.prune_unverified(database):
+        database.commit()
     blocked = blocked_domain_names(database)
     if domain_is_blocked(name, blocked):
         flash(

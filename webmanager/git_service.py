@@ -42,6 +42,17 @@ def validate_repo_url(url: str) -> str:
     return url
 
 
+def is_ssh_url(url: str) -> bool:
+    """An SSH address (git@host:path or ssh://…), which Git reads with the
+    server's own deploy key."""
+    url = (url or "").strip()
+    return bool(SCP_STYLE_RE.fullmatch(url)) or url.lower().startswith("ssh://")
+
+
+SSH_ADMIN_ONLY = ("SSH addresses use this server's own deploy key, which only super admins can use. "
+                  "Use the repository's https address instead.")
+
+
 def repository_host(url: str) -> str:
     if SCP_STYLE_RE.fullmatch(url):
         return url.split("@", 1)[1].split(":", 1)[0].lower()
@@ -113,22 +124,21 @@ def normalize_repo_url(text: str) -> tuple[str, str | None]:
 def explain_git_error(detail: str, url: str = "", branch: str | None = None) -> str:
     """What a Git failure means, in plain words, with what to do."""
     text = (detail or "").lower()
-    ssh = bool(SCP_STYLE_RE.fullmatch(url or "")) or (url or "").startswith("ssh://")
-    if "permission denied (publickey" in text or "could not read from remote repository" in text and ssh:
-        return ("The server's deploy key can't read this repository. Add the key below to the repository "
-                "as a read-only deploy key, then try again.")
+    # Who reads this isn't known here, so it gives no deploy-key or SSH advice
+    # (only super admins may use those); the pages add what fits the reader.
+    if "permission denied (publickey" in text or "could not read from remote repository" in text and is_ssh_url(url):
+        return ("The server's deploy key can't read this repository: a super admin has to add it to the "
+                "repository as a read-only deploy key.")
     if "host key verification failed" in text:
         return ("The Git server's identity changed since this server last connected, so the connection "
                 "was refused for safety. Ask an administrator to check it.")
     if any(phrase in text for phrase in ("authentication failed", "could not read username",
                                          "terminal prompts disabled", "invalid username or password")):
-        return ("This repository is private, so it needs the server's deploy key. Use its SSH address "
-                "(like git@github.com:you/project.git) and add the key below to the repository.")
+        return "This repository is private, so the server can't read it from this address."
     if branch and ("remote branch" in text and "not found" in text or "couldn't find remote ref" in text):
         return f"The repository has no branch called {branch}. Leave the branch empty to use its default."
     if "repository not found" in text or "not found" in text and "remote" in text or "does not appear to be a git repository" in text:
-        return ("No repository at that address, or it's private. Check the address; for a private "
-                "repository use its SSH address and add the server's deploy key.")
+        return "No repository at that address, or it's private. Check the address."
     if "could not resolve host" in text or "name or service not known" in text or "temporary failure in name resolution" in text:
         return "That address doesn't exist (the server can't find its host). Check for a typo."
     if "connection timed out" in text or "timed out" in text or "connection refused" in text or "no route to host" in text:
