@@ -21,6 +21,7 @@ SELF_SERVICE = {
     "deployments.dashboard", "deployments.docs", "deployments.new_site", "deployments.analytics",
     "deployments.test_source", "deployments.add_own_domain",
     "github.connect", "github.callback", "github.disconnect", "github.repositories",
+    "sharing.teams", "sharing.create_team",
     "deployments.apps_stats_json", "static", "health",
 }
 PUBLIC_OR_TOKEN = {
@@ -32,7 +33,8 @@ PUBLIC_OR_TOKEN = {
     "config_sync.config_sync_endpoint",
 }
 TABLES = ("users", "plans", "groups", "user_groups", "group_permissions", "sites", "repositories", "domains",
-          "dashboard_domains", "pools", "pool_sites", "pool_acl", "site_acl", "app_settings", "blocked_domains")
+          "dashboard_domains", "pools", "pool_sites", "pool_acl", "site_acl", "app_settings", "blocked_domains",
+          "teams", "team_members", "site_shares")
 
 
 class AccessAuditTests(unittest.TestCase):
@@ -68,10 +70,18 @@ class AccessAuditTests(unittest.TestCase):
             # victor may look at alice's site, nothing more.
             database.execute("INSERT INTO site_acl (site_id, user_id, role) VALUES (?, ?, 'viewer')",
                              (self.site, self.viewer))
+            # alice's own team (with the admin in it) and a share of her site.
+            self.team = database.execute("INSERT INTO teams (owner_user_id, name) VALUES (?, 'Alice team')",
+                                         (self.alice,)).lastrowid
+            database.execute("INSERT INTO team_members (team_id, user_id) VALUES (?, ?)", (self.team, self.admin))
+            self.share = database.execute(
+                "INSERT INTO site_shares (site_id, team_id, role) VALUES (?, ?, 'viewer')", (self.site, self.team)
+            ).lastrowid
             database.commit()
         self.ids = {
             "site_id": self.site, "repository_id": self.repository, "user_id": self.alice,
             "domain_id": self.domain, "group_id": self.group, "pool_id": self.pool, "plan_id": self.plan,
+            "team_id": self.team, "share_id": self.share,
             "name": "webmanager-backup.tar.gz", "token": "not-a-real-token", "filename": "app.css",
         }
         patchers = [

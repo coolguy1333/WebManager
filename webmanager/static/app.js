@@ -1126,3 +1126,12 @@ document.querySelectorAll("[data-source-form]").forEach((form) => {
     }
   });
 });
+
+// ---------- Sharing: the email field only matters when sharing with a person ----------
+document.querySelectorAll("[data-share-target]").forEach((select) => {
+  const email = select.closest("form")?.querySelector("[data-share-email]");
+  if (!email) return;
+  const sync = () => { email.hidden = select.value !== ""; };
+  select.addEventListener("change", sync);
+  sync();
+});
