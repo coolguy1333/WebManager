@@ -271,6 +271,9 @@ class BackupScheduler:
         self.app = app
         self._stop = threading.Event()
         self._thread = None
+        # {"message", "at" (unix time)} of the last scheduled backup that
+        # failed, until one succeeds (shown by the status feed).
+        self.last_failure = None
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -292,11 +295,13 @@ class BackupScheduler:
             path = create_backup(self.app, "daily")
         except BackupError as exc:
             self.app.logger.error("Scheduled backup failed: %s", exc)
+            self.last_failure = {"message": str(exc), "at": time.time()}
             activity.record_system(self.app, "Scheduled backup failed", str(exc), ok=False)
             notifier = self.app.extensions.get("notifier")
             if notifier is not None:
                 notifier.send("Backup failed", str(exc), level="error")
             return False
+        self.last_failure = None
         activity.record_system(self.app, "Made the daily backup", path.name)
         return True
 

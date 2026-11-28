@@ -1201,6 +1201,36 @@ Replace the sample URL with the private repository URL.
 
 If refs are returned, WebManager should be able to clone the repository.
 
+## Status feed for monitors
+
+A read-only JSON feed an external monitor (for example a homelab status page)
+can poll: server role, version and update state, CPU/memory/disk, replication
+and failover state, the server group, health checks, and every site's status,
+uptime, source commit and (for apps) container state, plus backups. It can't
+change anything, and it never includes owner names or emails, app variables,
+repository addresses, local paths or tokens (error texts are scrubbed).
+
+Off by default. To turn it on, set a long token in
+`/etc/webmanager/webmanager.env` and restart:
+
+```bash
+WEBMANAGER_STATUS_TOKEN=<32+ characters, e.g. from: openssl rand -hex 32>
+# Optional: only these exact IP addresses may read it (others get 403).
+WEBMANAGER_STATUS_ALLOW=192.168.1.20
+```
+
+```bash
+curl -H "Authorization: Bearer $WEBMANAGER_STATUS_TOKEN" https://<dashboard host>/status/v1
+```
+
+- With no token (or one shorter than 32 characters, which is logged at
+  startup) `/status/v1` answers 404 like any unknown address.
+- Only that token works: not the peer token, not a signed-in session. A wrong
+  or missing token gets 401; 10 failures in a minute from one address get 429.
+- Answers are built at most every 15 seconds (`Cache-Control: no-store`);
+  health checks refresh every 5 minutes and container details every minute
+  in the background, never per request. `"schema": 1` marks the format.
+
 ## Firewall setup
 
 The required public ports are:
