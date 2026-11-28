@@ -24,7 +24,8 @@ class DocsPageTests(unittest.TestCase):
     def test_it_starts_with_how_to_put_something_online(self):
         first = re.search(r'data-doc-topic[^>]*>', self.page).group(0)
         self.assertIn("open", first)
-        self.assertLess(self.page.index("Put a website or app online"), self.page.index("Make your project an app"))
+        self.assertLess(self.page.index('id="deploy"'), self.page.index('id="apps"'))
+        self.assertIn("Quick start: put a website or app online", self.page)
         self.assertIn('href="/new"', self.page)
         self.assertIn("data-doc-search", self.page)
 
@@ -41,18 +42,131 @@ class DocsPageTests(unittest.TestCase):
 
     def test_every_link_into_the_docs_lands_on_a_topic(self):
         ids = set(re.findall(r'id="([a-z-]+)"', self.page))
+        self.login_user(self.add_user("root", "root@example.com", is_admin=True))
+        admin_ids = set(re.findall(r'id="([a-z-]+)"', self.client.get("/docs").get_data(as_text=True)))
         sources = [*ROOT.joinpath("webmanager", "templates").rglob("*.html"), *ROOT.joinpath("webmanager").glob("*.py")]
         anchors = set()
         for path in sources:
             text = path.read_text(encoding="utf-8")
             anchors.update(re.findall(r"deployments\.docs'\) \}\}#([a-z-]+)", text))
             anchors.update(re.findall(r'deployments\.docs"\) \+ "#([a-z-]+)', text))
-            if path.name == "docs.html":
-                anchors.update(re.findall(r'href="#([a-z-]+)"', text))
+        own = set(re.findall(r'href="#([a-z-]+)"', ROOT.joinpath("webmanager", "templates", "docs.html").read_text()))
         self.assertTrue({"deploy", "apps"} <= anchors)
+        # Other pages link to topics everyone sees; the contents may also
+        # link to the super admins' topics, which only they get.
         for anchor in anchors:
             with self.subTest(anchor=anchor):
                 self.assertIn(anchor, ids)
+        for anchor in own:
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, admin_ids)
+        self.assertNotIn('href="#people"', self.page)
+
+
+class GuideTests(unittest.TestCase):
+    """The guide covers what was asked, from the code, with working examples."""
+
+    setUp_base = base.WebManagerTestCase.setUp
+    tearDown = base.WebManagerTestCase.tearDown
+    add_user = base.WebManagerTestCase.add_user
+    login_user = base.WebManagerTestCase.login_user
+
+    def setUp(self):
+        self.setUp_base()
+        self.app.config["APPS_ENABLED"] = True
+        self.login_user(self.add_user("alice", "alice@example.com"))
+        self.page = self.client.get("/docs").get_data(as_text=True)
+
+    def test_contents_and_topics(self):
+        self.assertIn('aria-label="Contents"', self.page)
+        for anchor in ("deploy", "static-folders", "static-serving", "apps", "manifest", "app-env", "app-data",
+                       "app-running", "app-logs", "app-limits", "updates", "deploy-hooks", "sites", "own-domains",
+                       "limits", "troubleshooting", "example-static", "example-node", "example-python"):
+            with self.subTest(anchor=anchor):
+                self.assertIn(f'id="{anchor}"', self.page)
+                self.assertIn(f'href="#{anchor}"', self.page)
+
+    def test_facts_match_the_code(self):
+        from webmanager import apps, deployments, git_service
+
+        for name in sorted(apps.RESERVED_VARIABLES):
+            self.assertIn(f"<code>{name}</code>", self.page)
+        for folder in sorted(deployments.BUILD_FOLDERS):
+            self.assertIn(f"<code>{folder}</code>", self.page)
+        for folder in sorted(git_service.IGNORED_FOLDERS):
+            self.assertIn(f"<code>{folder}</code>", self.page)
+        self.assertIn(f"from {apps.MIN_MEMORY_MB} to {apps.MAX_MEMORY_MB}", self.page)
+        self.assertIn(f"<code>{apps.CONTAINER_PORT}</code>", self.page)
+        self.assertIn(f"<td>{apps.DEFAULT_PIDS_LIMIT}</td>", self.page)
+        self.assertIn(f"for up to {self.app.config['APP_START_TIMEOUT']} seconds", self.page)
+
+    def test_examples_are_shown_exactly_and_pass_the_checks(self):
+        from markupsafe import escape
+
+        from webmanager import apps, git_service
+        from webmanager.deployments import EXAMPLES_ROOT, EXAMPLE_ORDER
+
+        for project, files in EXAMPLE_ORDER.items():
+            for relative in files:
+                with self.subTest(file=f"{project}/{relative}"):
+                    text = (EXAMPLES_ROOT / project / relative).read_text(encoding="utf-8")
+                    self.assertIn(str(escape(text)), self.page)
+        for project in ("node", "python"):
+            manifest = apps.load_manifest(EXAMPLES_ROOT / project)
+            self.assertEqual(manifest["health"], "/health")
+            dockerfile = (EXAMPLES_ROOT / project / "Dockerfile").read_text(encoding="utf-8")
+            self.assertIn("chown", dockerfile)
+            self.assertIn("USER ", dockerfile)
+        self.assertEqual([found["folder"] for found in apps.find_app_folders(EXAMPLES_ROOT)], ["node", "python"])
+        self.assertEqual([found["folder"] for found in git_service.find_index_folders(EXAMPLES_ROOT / "static")],
+                         [".", "about"])
+
+    def test_example_apps_answer_their_health_check(self):
+        import os
+        import shutil
+        import socket
+        import subprocess
+        import tempfile
+        import time
+        import urllib.request
+
+        from webmanager.deployments import EXAMPLES_ROOT
+
+        commands = {"python": ["python3", "app.py"]}
+        if shutil.which("node"):
+            commands["node"] = ["node", "server.js"]
+        for project, command in commands.items():
+            with self.subTest(project=project), tempfile.TemporaryDirectory() as data:
+                with socket.socket() as probe:
+                    probe.bind(("127.0.0.1", 0))
+                    port = probe.getsockname()[1]
+                process = subprocess.Popen(command, cwd=EXAMPLES_ROOT / project, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL,
+                                           env={**os.environ, "PORT": str(port), "DATA_DIR": data})
+                try:
+                    for _ in range(50):
+                        try:
+                            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1) as answer:
+                                self.assertEqual(answer.status, 200)
+                                break
+                        except OSError:
+                            time.sleep(0.1)
+                    else:
+                        self.fail(f"{project} never answered /health")
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=2) as answer:
+                        self.assertEqual(answer.status, 200)
+                    self.assertTrue(os.listdir(data) or project == "python")
+                finally:
+                    process.terminate()
+                    process.wait(timeout=5)
+
+    def test_admin_sections_only_for_super_admins(self):
+        for text in ("Running the server", "Shared and own domains", "The System page and replicas"):
+            self.assertNotIn(text, self.page)
+        self.login_user(self.add_user("root", "root@example.com", is_admin=True))
+        page = self.client.get("/docs").get_data(as_text=True)
+        for text in ("Running the server", "Shared and own domains", "The System page and replicas"):
+            self.assertIn(text, page)
 
 
 if __name__ == "__main__":

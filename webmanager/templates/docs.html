@@ -1,10 +1,16 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
-{#- Help for people using this site: no server setup, no shell. Super admins
-    also see a short "Running the server" group. Every topic is a <details>
-    that a link to its #id opens (app.js); the search box shows only matching
-    topics. Keep the ids: other pages link to them (#deploy, #apps,
-    #app-hosting, #private-repositories, #troubleshooting). -#}
+{#- A guide for people building sites and apps to host here. Every detail
+    comes from the code: folder detection (git_service.find_index_folders,
+    deployments.BUILD_FOLDERS), Nginx (nginx.build_site_config /
+    build_app_config), apps (apps.load_manifest, effective_env,
+    ContainerRuntime.run), limits (app_limits, plans, quotas), updates
+    (repository_refresh, hooks) and domains (domains, own_domains).
+    The examples are webmanager/doc_examples, built and run as tested.
+    Every topic is a <details> that a link to its #id opens (app.js); the
+    search box shows only matching topics. Keep the ids: other pages link to
+    them (#deploy, #apps, #app-hosting, #private-repositories,
+    #troubleshooting, #manifest). Super admins also see "Running the server". -#}
 {% set super_admin = g.user.is_admin %}
 {% macro topic(id, title, icon, open=false) -%}
 <details class="card doc-topic" id="{{ id }}" data-doc-topic {% if open %}open{% endif %}>
@@ -16,66 +22,320 @@
   <div class="card-body prose">{{ caller() }}</div>
 </details>
 {%- endmacro %}
+{% macro files(project) -%}
+{% for path, text in examples.get(project, []) %}
+<div class="doc-file">
+  <div class="doc-file-head"><code>{{ path }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
+  <pre class="copy-row-block"><code data-copy-source>{{ text }}</code></pre>
+</div>
+{% endfor %}
+{%- endmacro %}
+{% set shared_domain = (site_domains|selectattr("owner_user_id", "none")|list or [none])[0] %}
+{% set example_domain = shared_domain.name if shared_domain else "example.com" %}
 {% block content %}
 <header class="page-header">
   <div>
     <h1>Docs</h1>
-    <p>Short answers to "how do I…". Open a topic, or search.</p>
+    <p>How to build websites and apps for this server, and how WebManager puts them online.</p>
   </div>
 </header>
 
 <div class="docs">
-  <label class="search doc-search"><span class="visually-hidden">Search the docs</span>{{ ui.icon('search', 14) }}<input type="search" placeholder="Search, e.g. address, private, app" data-doc-search></label>
-  <p class="muted" data-doc-empty hidden>Nothing matches. Try another word, or see <a href="#troubleshooting">Something's wrong</a>.</p>
+  <label class="search doc-search"><span class="visually-hidden">Search the docs</span>{{ ui.icon('search', 14) }}<input type="search" placeholder="Search, e.g. port, private, 404, memory" data-doc-search></label>
+  <p class="muted" data-doc-empty hidden>Nothing matches. Try another word, or see <a href="#troubleshooting">Troubleshooting</a>.</p>
+
+  <nav class="card doc-contents" aria-label="Contents">
+    <div class="card-body">
+      <strong>Contents</strong>
+      <div class="doc-contents-grid">
+        <div><span class="faint">Start</span><ul><li><a href="#deploy">Quick start</a></li><li><a href="#sites-vs-apps">Website or app?</a></li><li><a href="#private-repositories">Private repositories</a></li><li><a href="#limits">Limits and plans</a></li></ul></div>
+        <div><span class="faint">Websites</span><ul><li><a href="#static-folders">How the folder is found</a></li><li><a href="#static-serving">How files are served</a></li><li><a href="#example-static">Example website</a></li></ul></div>
+        {% if apps_enabled %}<div><span class="faint">Apps</span><ul><li><a href="#apps">What an app needs</a></li><li><a href="#manifest">webmanager.json</a></li><li><a href="#app-env">Variables and secrets</a></li><li><a href="#app-data">The /data folder</a></li><li><a href="#app-running">How apps run and update</a></li><li><a href="#app-logs">Logs</a></li><li><a href="#app-limits">Memory, CPU and limits</a></li><li><a href="#example-node">Example Node app</a></li><li><a href="#example-python">Example Python app</a></li></ul></div>{% endif %}
+        <div><span class="faint">Updates and addresses</span><ul><li><a href="#updates">New commits and auto-deploy</a></li><li><a href="#deploy-hooks">Deploy on push</a></li><li><a href="#sites">Addresses</a></li><li><a href="#own-domains">Your own domains</a></li></ul></div>
+        <div><span class="faint">More</span><ul><li><a href="#analytics">Visitors</a></li><li><a href="#sharing">Sharing</a></li><li><a href="#troubleshooting">Troubleshooting</a></li>{% if super_admin %}<li><a href="#people">Running the server</a></li>{% endif %}</ul></div>
+      </div>
+    </div>
+  </nav>
 
   {# ===================== Getting started ===================== #}
   <h2 class="doc-group">Getting started</h2>
 
-  {% call topic("deploy", "Put a website or app online", "play", open=true) %}
+  {% call topic("deploy", "Quick start: put a website or app online", "play", open=true) %}
     <ol class="doc-steps">
-      <li>Press <a href="{{ url_for('deployments.new_site') }}"><strong>New site</strong></a> and paste your Git repository's address, for example <code>https://github.com/you/project</code>.</li>
-      <li>WebManager looks inside and picks what to put online: a <strong>website</strong> if it finds an <code>index.html</code>, an <strong>app</strong> if it finds a <code>Dockerfile</code> and a <code>webmanager.json</code>. Choose another if it guessed wrong.</li>
-      <li>Check the name and address and press <strong>Deploy</strong>. A website is live in seconds; an app's first build takes a few minutes.</li>
+      <li>Push your project to a Git repository (GitHub, GitLab, Gitea, Forgejo or any Git server).</li>
+      <li>Press <a href="{{ url_for('deployments.new_site') }}"><strong>New site</strong></a> and paste the repository's address. The address of its web page works too, for example <code>https://github.com/you/project</code> or <code>https://github.com/you/project/tree/dev</code> (that picks the <code>dev</code> branch).</li>
+      <li>WebManager copies the repository and looks inside: a folder with an <code>index.html</code> can be a <strong>website</strong>; a folder with a <code>Dockerfile</code> <em>and</em> a <code>webmanager.json</code> can be an <strong>app</strong>. It picks the best match; choose another if it guessed wrong.</li>
+      <li>Check the name and address (like <code>name.{{ example_domain }}</code>) and press <strong>Deploy</strong>. A website is live in seconds; an app's first build takes a few minutes.</li>
+      <li>From then on, new commits reach the site on their own or after your approval: see <a href="#updates">New commits</a>.</li>
     </ol>
-    <p>To put another folder of the same repository online, open <a href="{{ url_for('deployments.dashboard', view='sources') }}">Sources</a> and press <strong>Deploy from it</strong>.</p>
+    <p>To put another folder of the same repository online, open <a href="{{ url_for('deployments.dashboard', view='sources') }}">Sources</a> and press <strong>Deploy from it</strong>. Complete examples you can copy: <a href="#example-static">a website</a>{% if apps_enabled %}, <a href="#example-node">a Node app</a> and <a href="#example-python">a Python app</a>{% endif %}.</p>
   {% endcall %}
 
   {% call topic("sites-vs-apps", "Website or app: which is mine?", "info") %}
     <ul>
-      <li><strong>Website</strong>: files a browser opens directly, like HTML, CSS and images, or the <em>built</em> output of React, Vue, Vite or Hugo. If your project has a build step, commit the built folder (<code>dist/</code>, <code>build/</code>); WebManager picks it first.</li>
-      <li><strong>App</strong>: anything that runs its own server (Node, Python, PHP…), can have logins and keeps data. See <a href="#apps">Make your project an app</a>.{% if not apps_enabled %} Apps are turned off on this server.{% elif not can_host_apps %} Your plan doesn't include apps.{% endif %}</li>
+      <li><strong>Website</strong> (static): files a browser opens directly: HTML, CSS, JavaScript, images. Also the <em>built</em> output of React, Vue, Svelte, Vite, Astro, Hugo, Jekyll and similar. WebManager doesn't run build commands for websites, so commit the built folder (<code>dist/</code>, <code>build/</code>, <code>out/</code>, <code>_site/</code>…).</li>
+      <li><strong>App</strong>: anything that runs its own server code (Node, Python, Go, PHP, Ruby…), for logins, forms that save, APIs or a database file. It runs in its own container built from your <code>Dockerfile</code>.{% if not apps_enabled %} <strong>Apps are turned off on this server.</strong>{% elif not can_host_apps %} <strong>Your plan doesn't include apps.</strong>{% endif %}</li>
     </ul>
+    <p>Websites are faster, cheaper and can't break at run time. Use an app only when you need code on the server.</p>
   {% endcall %}
 
   {% call topic("private-repositories", "Use a private repository", "shield") %}
     {% if deploy_key %}
-    <p>Add this key to your repository as a <strong>read-only deploy key</strong> (on GitHub: the repository's <em>Settings → Deploy keys</em>). Then use the repository's SSH address on New site, for example <code>git@github.com:you/project.git</code>.</p>
+    <p>WebManager reads private repositories with the server's <strong>deploy key</strong>. Add it to your repository as a <strong>read-only</strong> deploy key, then add the repository with its <strong>SSH address</strong> (like <code>git@github.com:you/project.git</code>), not its https one.</p>
     <div class="copy-row"><code class="mono" data-copy-source>{{ deploy_key }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
+    <ul>
+      <li><strong>GitHub</strong>: repository → <em>Settings</em> → <em>Deploy keys</em> → <em>Add deploy key</em>. Leave <em>Allow write access</em> off.</li>
+      <li><strong>GitLab</strong>: project → <em>Settings</em> → <em>Repository</em> → <em>Deploy keys</em>. Leave <em>Grant write permissions</em> off.</li>
+      <li><strong>Gitea / Forgejo</strong>: repository → <em>Settings</em> → <em>Deploy keys</em> → <em>Add key</em>. Leave write access off.</li>
+    </ul>
+    <p>Use <strong>Test connection</strong> on <a href="{{ url_for('deployments.dashboard', view='sources') }}#connect">Sources</a> to check before adding it. The first time the server connects to a Git host it remembers that host's key; if the key later changes, connecting is refused for safety.</p>
     {% else %}
-    <p>This server isn't set up for private repositories yet, so only public ones work. Ask an administrator.</p>
+    <p>This server has no deploy key yet, so only public repositories work.{% if super_admin %} Make one on <a href="{{ url_for('deployments.dashboard', view='sources') }}#private">Sources</a>.{% else %} Ask an administrator.{% endif %}</p>
     {% endif %}
   {% endcall %}
 
-  {% call topic("limits", "How many sites can I have?", "grid") %}
-    <p>Your plan sets how many sites, apps and repositories you can have. See what you've used on <a href="{{ url_for('deployments.account') }}"><strong>Your account</strong></a> (your name at the bottom of the menu). Need more? Ask an administrator.</p>
+  {% call topic("limits", "Limits and plans", "grid") %}
+    <p>{% if super_admin %}You're a super admin: none of these limits apply to you.{% else %}Your plan sets these; an administrator can give you custom limits instead. 0 or "unlimited" means no limit.{% endif %} See what you've used on <a href="{{ url_for('deployments.account') }}"><strong>Your account</strong></a>.</p>
+    <table class="table">
+      <thead><tr><th>Limit</th><th>{% if super_admin %}Applies to others{% else %}Yours{% endif %}</th><th>When you reach it</th></tr></thead>
+      <tbody>
+        <tr><td>Sites (websites and apps together)</td><td>{{ quota.sites.limit or "unlimited" }}</td><td>You can't deploy more until you delete one.</td></tr>
+        {% if apps_enabled %}<tr><td>Apps</td><td>{% if can_host_apps %}{{ quota.apps.limit or "unlimited" }}{% else %}not included{% endif %}</td><td>You can't deploy more apps.</td></tr>{% endif %}
+        <tr><td>Git sources</td><td>{{ quota.sources.limit or "unlimited" }}</td><td>You can't add another repository.</td></tr>
+        {% if apps_enabled and can_host_apps %}
+        <tr><td>Memory per app</td><td>up to {{ app_caps.memory_mb }} MB</td><td>The Resources page won't save more.</td></tr>
+        <tr><td>CPUs per app</td><td>up to {{ '%g'|format(app_caps.cpus) }}</td><td>The Resources page won't save more.</td></tr>
+        {% endif %}
+        <tr><td>Your own domains</td><td>{% if domain_allowance.allowed %}{{ domain_allowance.limit or "unlimited" }}{% else %}not included{% endif %}</td><td>You can't add another.</td></tr>
+        <tr><td>Repository size</td><td>{{ max_repository_mb }} MB</td><td>Larger repositories are refused (for everyone).</td></tr>
+      </tbody>
+    </table>
+    <p>Lowering a limit never deletes anything: you just can't add more. An app set higher than a new limit keeps running as it is; its Resources page says so and only lets you lower it.</p>
   {% endcall %}
 
-  {# ===================== Your sites ===================== #}
-  <h2 class="doc-group">Your sites</h2>
+  {# ===================== Websites ===================== #}
+  <h2 class="doc-group">Websites</h2>
 
-  {% call topic("sites", "Change a site's address or name", "globe") %}
-    <p>Open the site and choose <strong>Settings</strong>. You can change its name and its address, use the bare domain (<code>example.com</code> instead of <code>name.example.com</code>), add more domains, and turn <strong>Single-page app</strong> on or off. React, Vue and similar routers need it on.</p>
-  {% endcall %}
-
-  {% call topic("updates", "Get new commits onto the site", "refresh") %}
-    <p>Each repository under <a href="{{ url_for('deployments.dashboard', view='sources') }}">Sources</a> is checked for new commits on a schedule. Choose per repository:</p>
+  {% call topic("static-folders", "How your website folder is found", "folder") %}
     <ul>
-      <li><strong>Install automatically</strong>: new commits go live by themselves once they pass the checks.</li>
+      <li>WebManager looks through the whole repository for folders with an <code>index.html</code> or <code>index.htm</code> (any letter case). It skips <code>node_modules</code>, <code>venv</code>, <code>__pycache__</code> and every folder starting with a dot (<code>.git</code>, <code>.hg</code>, <code>.svn</code>, <code>.venv</code>…).</li>
+      <li>A build output folder is picked first: <code>dist</code>, <code>build</code>, <code>out</code>, <code>_site</code>, <code>public</code>, <code>www</code>, <code>site</code> or <code>html</code>. Otherwise the folder closest to the top.</li>
+      <li>The folder you deploy becomes the root of the site. Its subfolders are paths: <code>about/index.html</code> answers at <code>/about/</code>. Files outside that folder are never served.</li>
+      <li>If an app (a folder with a <code>Dockerfile</code> and <code>webmanager.json</code>) is also in the repository, it's offered first; pick the website if that's what you meant.</li>
+      <li>Nothing found? Commit an <code>index.html</code> (or your built folder), push, then press <strong>Look again</strong>.</li>
+    </ul>
+  {% endcall %}
+
+  {% call topic("static-serving", "How files are served (404s, single-page apps, caching)", "globe") %}
+    <ul>
+      <li><strong>Lookup</strong>: a request for <code>/path</code> gets the file <code>path</code>, then the folder <code>path/</code> with its index page.</li>
+      <li><strong>Single-page apps</strong>: with <em>Single-page app</em> on (the default when deploying; change it in the site's Settings), any path that isn't a file shows your index page, so React Router, Vue Router and similar work on reload. With it off, unknown paths are a 404.</li>
+      <li><strong>Your own 404 page</strong>: put a <code>404.html</code> in the site's folder. Without one, a plain "not found" page is shown.</li>
+      <li><strong>Hidden files</strong> (names starting with a dot, like <code>.git</code> or <code>.env</code>) always answer 404. <strong>Symbolic links</strong> aren't followed.</li>
+      <li><strong>Caching</strong>: WebManager doesn't add <code>Cache-Control</code> headers. Browsers get <code>Last-Modified</code> and <code>ETag</code>, so they check back and get the new version after an update. For long caching, use file names with a content hash (most build tools do).</li>
+      <li><strong>Headers</strong>: every response has <code>X-Content-Type-Options: nosniff</code> and <code>Referrer-Policy: strict-origin-when-cross-origin</code>.</li>
+      <li>A stopped site answers with a "temporarily unavailable" page instead of an error.</li>
+    </ul>
+  {% endcall %}
+
+  {% call topic("example-static", "Example: a complete website", "code") %}
+    <p>A home page, an about page at <code>/about/</code>, a stylesheet and a custom 404 page. Put these files in a repository, deploy it, and it works as-is.</p>
+    {{ files("static") }}
+  {% endcall %}
+
+  {# ===================== Apps ===================== #}
+  {% if apps_enabled %}
+  <h2 class="doc-group">Apps</h2>
+
+  {% call topic("apps", "What an app needs", "box") %}
+    <span id="app-hosting"></span>
+    {% if not can_host_apps %}<div class="alert warning">{{ ui.icon('info') }}<div class="alert-body">Your plan doesn't include apps. Ask an administrator.</div></div>{% endif %}
+    <p>One folder (the repository root or a folder up to 4 levels down) with two files:</p>
+    <ol>
+      <li>A <code>Dockerfile</code>. It's required: WebManager doesn't guess how to run a project, it builds exactly this. The folder is the build context.</li>
+      <li>A <code>webmanager.json</code> that says it's an app and where its health check is. See <a href="#manifest">every field</a>.</li>
+    </ol>
+    <p>Your app must:</p>
+    <ul>
+      <li><strong>Listen on <code>0.0.0.0</code> and the port in <code>$PORT</code></strong> (always <code>8080</code>). Listening on <code>localhost</code>/<code>127.0.0.1</code> or another port fails the health check.</li>
+      <li><strong>Answer its health check</strong>: <code>GET</code> the path in <code>health</code> must return a 2xx or 3xx status within about a minute of starting.</li>
+      <li><strong>Keep what it must not lose in <code>/data</code></strong> (<code>$DATA_DIR</code>); everything else is read-only. See <a href="#app-data">The /data folder</a>.</li>
+      <li><strong>Run as a non-root user</strong> that owns <code>/data</code>: in the Dockerfile, <code>RUN mkdir -p /data &amp;&amp; chown &lt;user&gt; /data</code> before <code>USER &lt;user&gt;</code>.</li>
+      <li><strong>Read its settings from environment variables</strong> you list in <code>webmanager.json</code>, and log to the console (stdout/stderr).</li>
+      <li>Stop cleanly within 10 seconds when asked (<code>SIGTERM</code>).</li>
+    </ul>
+    <p>Don't commit a <code>.env</code> file: a folder containing one is refused (put the values in WebManager instead). Add a <code>.dockerignore</code> with <code>.git</code>, <code>node_modules</code> and <code>.env</code> to keep builds small.</p>
+    <p>Ready-made: <a href="#example-node">Node example</a>, <a href="#example-python">Python example</a>.</p>
+  {% endcall %}
+
+  {% call topic("manifest", "webmanager.json: every field", "code") %}
+    <pre><code>{
+  "type": "app",
+  "health": "/health",
+  "memory_mb": 256,
+  "env": [
+    {"name": "SITE_TITLE", "description": "Shown on the home page", "default": "My app"},
+    {"name": "MODE", "choices": ["light", "dark"], "default": "light"},
+    {"name": "API_KEY", "description": "From your provider", "secret": true, "required": true}
+  ]
+}</code></pre>
+    <table class="table">
+      <thead><tr><th>Field</th><th>Needed</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td><code>type</code></td><td>Yes</td><td>Always <code>"app"</code>.</td></tr>
+        <tr><td><code>health</code></td><td>Yes</td><td>A path starting with <code>/</code> (up to 200 characters) that answers 2xx or 3xx once the app is ready. Redirects count as ready.</td></tr>
+        <tr><td><code>memory_mb</code></td><td>No</td><td>Memory the app gets, a whole number from 64 to 4096. Default {{ config.APP_DEFAULT_MEMORY_MB }}. Never more than your per-app limit; the app's <strong>Resources</strong> page can change it.</td></tr>
+        <tr><td><code>env</code></td><td>No</td><td>Up to 100 settings, shown on the app's <strong>Variables</strong> page.</td></tr>
+      </tbody>
+    </table>
+    <p>Each <code>env</code> entry:</p>
+    <table class="table">
+      <thead><tr><th>Key</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td><code>name</code></td><td>Required. UPPER_SNAKE_CASE, starts with a letter, up to 64 characters. Each name once.</td></tr>
+        <tr><td><code>description</code></td><td>Help text under the field, up to 500 characters.</td></tr>
+        <tr><td><code>default</code></td><td>Used when nothing is set. One line of text (up to 8,192 characters); with <code>choices</code>, one of them.</td></tr>
+        <tr><td><code>choices</code></td><td>A list of up to 50 allowed values, shown as a dropdown.</td></tr>
+        <tr><td><code>required</code></td><td><code>true</code>: the app won't start until it has a value (or a default).</td></tr>
+        <tr><td><code>secret</code></td><td><code>true</code>: write-only once saved; the value is never shown again.</td></tr>
+      </tbody>
+    </table>
+    <p>These names are set by WebManager and can't be listed: <code>PORT</code>, <code>HOST</code>, <code>DATA_DIR</code>, <code>PUBLIC_URL</code>, <code>TRUST_PROXY</code>, <code>WEBMANAGER_APP_ID</code>. The file must be valid JSON and at most 64 KB.</p>
+  {% endcall %}
+
+  {% call topic("app-env", "Variables and secrets", "settings") %}
+    <ul>
+      <li>Every <code>env</code> entry becomes a field on the app's <strong>Variables</strong> page. Saving restarts the app with the new values.</li>
+      <li>Values are stored encrypted. Secret values are never shown again: leave the field blank to keep the saved one.</li>
+      <li>A value can't contain line breaks and is at most 8,192 characters.</li>
+      <li>The app also always gets:
+        <table class="table">
+          <tbody>
+            <tr><td><code>PORT</code></td><td><code>8080</code>: listen on it.</td></tr>
+            <tr><td><code>HOST</code></td><td><code>0.0.0.0</code></td></tr>
+            <tr><td><code>DATA_DIR</code></td><td><code>/data</code></td></tr>
+            <tr><td><code>PUBLIC_URL</code></td><td>The app's address, like <code>{{ config.SITE_PUBLIC_SCHEME }}://name.{{ example_domain }}</code>. Use it for links in emails and for sign-in (OAuth) return addresses.</td></tr>
+            <tr><td><code>TRUST_PROXY</code></td><td><code>true</code>: requests come through WebManager's proxy, which sets <code>X-Forwarded-For</code>, <code>X-Forwarded-Proto</code>, <code>X-Forwarded-Host</code> and <code>X-Real-IP</code>.</td></tr>
+            <tr><td><code>WEBMANAGER_APP_ID</code></td><td>The app's number in WebManager.</td></tr>
+          </tbody>
+        </table>
+      </li>
+      <li>Never put secrets in the repository, the <code>Dockerfile</code> (<code>ENV</code>) or <code>webmanager.json</code> defaults.</li>
+    </ul>
+  {% endcall %}
+
+  {% call topic("app-data", "The /data folder: what's kept", "archive") %}
+    <ul>
+      <li><code>/data</code> is the only place that's kept across restarts, updates and rebuilds. Keep databases (for example SQLite), uploads and anything else there.</li>
+      <li>The rest of the container is <strong>read-only</strong>. <code>/tmp</code> is writable but small (64 MB), wiped on every restart, and can't run programs.</li>
+      <li>Before each restart or update, WebManager backs up <code>/data</code> on the server; the last 3 backups are kept. If you need one restored, ask an administrator.</li>
+      <li>A failed update brings back the previous version of the app, but <code>/data</code> isn't rolled back: if your new version changes stored data (a database migration), make that change safe to run twice or easy to undo.</li>
+      <li>WebManager doesn't provide separate database servers: use file-based storage in <code>/data</code>, or a database service elsewhere.</li>
+    </ul>
+  {% endcall %}
+
+  {% call topic("app-running", "How apps are built, run and updated", "play") %}
+    <ol>
+      <li><strong>Build</strong>: the image is built from your <code>Dockerfile</code> (up to 15 minutes). The build can download packages from the internet. Its log is on the app's page.</li>
+      <li><strong>Settings check</strong>: if a <code>required</code> variable has no value, you're asked for it first.</li>
+      <li><strong>Start</strong>: the container starts with your variables and <code>/data</code>, with no extra privileges, as described above.</li>
+      <li><strong>Health check</strong>: WebManager calls your <code>health</code> path until it answers 2xx/3xx, for up to {{ config.APP_START_TIMEOUT }} seconds.</li>
+      <li><strong>Live</strong>: once healthy, the app's address goes to the new container and the previous one is removed. On an update the previous version is stopped while the new one starts (a short pause); if the new one never gets healthy, the previous version starts again and the app shows <strong>Needs attention</strong> with the new version's logs.</li>
+    </ol>
+    <ul>
+      <li>If the app crashes it's restarted by itself.</li>
+      <li>Requests through the proxy: bodies up to 25 MB; responses must start within 300 seconds; WebSockets work.</li>
+      <li>Apps can reach the internet, but not the server's local network or other services on it.</li>
+    </ul>
+  {% endcall %}
+
+  {% call topic("app-logs", "Logs", "activity") %}
+    <ul>
+      <li><strong>App logs</strong>: whatever your app prints to stdout/stderr. The app's page shows the last 200 lines with times. Older logs are dropped (about 30 MB per app is kept).</li>
+      <li><strong>Build log</strong>: the output of the last image build, with the failing step first when it failed.</li>
+      <li>Print one line per request or error; don't write log files (the filesystem is read-only outside <code>/data</code>).</li>
+    </ul>
+  {% endcall %}
+
+  {% call topic("app-limits", "Memory, CPU and what happens at the limit", "cpu") %}
+    <table class="table">
+      <thead><tr><th>Limit</th><th>Default</th><th>When the app hits it</th></tr></thead>
+      <tbody>
+        <tr><td>Memory</td><td>its <code>memory_mb</code>, else {{ config.APP_DEFAULT_MEMORY_MB }} MB{% if can_host_apps %}; you may go up to {{ app_caps.memory_mb }} MB{% endif %}</td><td>There's no swap: the process is stopped by the system (out of memory) and the app restarts. If it keeps happening, raise memory on the <strong>Resources</strong> page or make the app use less.</td></tr>
+        <tr><td>CPU</td><td>{{ '%g'|format(config.APP_CPUS) }} CPU{% if can_host_apps %}; up to {{ '%g'|format(app_caps.cpus) }}{% endif %}</td><td>The app is slowed down, never stopped.</td></tr>
+        <tr><td>Processes and threads</td><td>256</td><td>Starting another one fails (your code gets an error).</td></tr>
+        <tr><td>/tmp</td><td>64 MB</td><td>Writes fail with "no space left".</td></tr>
+      </tbody>
+    </table>
+    <p>Changes on the <strong>Resources</strong> page apply without a restart. The app's page shows its current memory and CPU use.</p>
+  {% endcall %}
+
+  {% call topic("example-node", "Example: a complete Node app", "code") %}
+    <p>No dependencies: counts visits in <code>/data/visits.txt</code> and shows the <code>SITE_TITLE</code> variable. Add packages to <code>package.json</code> as usual; the <code>Dockerfile</code> installs them. Works as-is.</p>
+    {{ files("node") }}
+  {% endcall %}
+
+  {% call topic("example-python", "Example: a complete Python app", "code") %}
+    <p>Standard library only: a guest book kept in <code>/data/guestbook.json</code>, with a secret <code>ADMIN_PASSWORD</code> that can clear it. Add packages (Flask, FastAPI…) to <code>requirements.txt</code>; then start your server on <code>0.0.0.0:$PORT</code>. Works as-is.</p>
+    {{ files("python") }}
+  {% endcall %}
+  {% endif %}
+
+  {# ===================== Updates and addresses ===================== #}
+  <h2 class="doc-group">Updates and addresses</h2>
+
+  {% call topic("updates", "New commits and auto-deploy", "refresh") %}
+    <p>Every source on <a href="{{ url_for('deployments.dashboard', view='sources') }}">Sources</a> is checked for new commits at least every 15 minutes. For each source, choose:</p>
+    <ul>
+      <li><strong>Install automatically</strong>, every 5 minutes up to every 30 days: new commits go live on their own once they pass the checks.</li>
       <li><strong>Ask me to approve</strong>: they wait as <strong>Update ready</strong> until you approve or discard them.</li>
     </ul>
-    <p><strong>Check now</strong> looks straight away. To update the moment you push, open the repository's <strong>Deploy hook</strong> and add its address as a webhook on GitHub or GitLab.</p>
-    <p>A commit that would break a site, for example because its folder or index page is gone, is refused. If that's intended, <strong>Force update anyway</strong> installs it.</p>
+    <p><strong>Pull now</strong> gets the newest commit straight away. Apps are rebuilt from the new commit.</p>
+    <p>A commit that would break a site (its folder or index page is gone) is refused. If that's intended, <strong>Force update anyway</strong> installs it.</p>
+    <p>WebManager copies only the newest commit of the branch (no history, no tags) and doesn't fetch Git submodules: commit the files themselves.</p>
   {% endcall %}
+
+  {% call topic("deploy-hooks", "Deploy the moment you push (webhooks)", "link") %}
+    <p>Open a source on <a href="{{ url_for('deployments.dashboard', view='sources') }}">Sources</a>, then <strong>Update the moment you push</strong> → <strong>Get a webhook address</strong>. It's a secret address; anyone who has it can trigger a check (nothing more).</p>
+    <ul>
+      <li><strong>GitHub</strong>: repository → <em>Settings</em> → <em>Webhooks</em> → <em>Add webhook</em>; paste it as the Payload URL; any content type; just the push event.</li>
+      <li><strong>GitLab</strong>: <em>Settings</em> → <em>Webhooks</em>; paste the address; tick <em>Push events</em>.</li>
+      <li><strong>Gitea / Forgejo</strong>: <em>Settings</em> → <em>Webhooks</em> → <em>Add webhook</em> → <em>Gitea</em>/<em>Forgejo</em>; paste the address.</li>
+      <li><strong>From CI</strong> (after your build job): <code>curl -X POST https://{{ request.host }}/hooks/deploy/&lt;token&gt;</code></li>
+    </ul>
+    <p>A call only says "look now": what happens next follows the source's setting (install automatically, or wait for approval). The request body is ignored, and calls within 10 seconds of each other count once.</p>
+  {% endcall %}
+
+  {% call topic("sites", "Addresses: subdomains, bare domains, extra domains", "globe") %}
+    <ul>
+      <li>Each site gets an address under a domain, like <code>name.{{ example_domain }}</code>. The name part uses lowercase letters, digits and dashes (up to 63 characters) and must be free.</li>
+      <li><strong>Bare domain</strong>: a site can use the domain itself (<code>{{ example_domain }}</code>); only one site per domain can.</li>
+      <li><strong>Extra domains</strong>: in a site's Settings, also serve it on other domains, under its own name, another name, or the bare domain.</li>
+      <li>Change the address any time under the site's <strong>Settings</strong>; apps restart with their new <code>PUBLIC_URL</code>.</li>
+    </ul>
+    <p>Domains you can use here: {% for domain in site_domains %}<code>{{ domain.name }}</code>{% if domain.owner_user_id %} <span class="faint">(own)</span>{% endif %}{{ ", " if not loop.last }}{% else %}none yet{% endfor %}.</p>
+  {% endcall %}
+
+  {% call topic("own-domains", "Your own domains", "shield") %}
+    {% if domain_allowance.allowed %}
+    <ol>
+      <li>On <a href="{{ url_for('deployments.account') }}#domains"><strong>Your account</strong></a> → <strong>Your domains</strong>, add a domain you own, like <code>example.com</code>.</li>
+      <li>Prove it's yours: at your DNS provider add the <strong>TXT</strong> record shown (name <code>_webmanager-verify.example.com</code>, value <code>webmanager-verify=…</code>), then press <strong>Check now</strong>. New records can take a few minutes, sometimes an hour.</li>
+      <li>Point it at this server: a <strong>CNAME</strong> for the domain (and <code>*.</code> the domain, for subdomains) to <code>{{ point_to or "this server's address" }}</code>; for a bare domain use your provider's ALIAS/ANAME or CNAME flattening. If the server is behind Cloudflare Tunnel or another proxy, an administrator must also route the domain to it.</li>
+      <li>Choose the domain when you deploy, or in a site's Settings.</li>
+    </ol>
+    <ul>
+      <li>Only you and super admins see or use your domains; they never appear in anyone else's list.</li>
+      <li>A domain someone already added, a blocked one, the dashboard's own address, or one under (or above) a shared domain can't be added.</li>
+      <li>Removing a domain (or deleting the account) moves its sites to a shared domain under their own name, or stops them if that's not possible. You're warned which sites first.</li>
+    </ul>
+    {% else %}
+    <p>Your plan doesn't include your own domains; your sites use the shared ones. An administrator can allow it.</p>
+    {% endif %}
+  {% endcall %}
+
+  {# ===================== More ===================== #}
+  <h2 class="doc-group">More</h2>
 
   {% call topic("analytics", "See who visits", "activity") %}
     <p><a href="{{ url_for('deployments.analytics') }}">Analytics</a> shows visits, visitors, popular pages and errors for the sites you can see, over 7, 30 or 90 days. Each site's own page shows its last 30 days and its uptime.</p>
@@ -85,75 +345,53 @@
     <p>An administrator can let other people view or manage your site. Ask one, and say who and whether they should be able to change it or only look.</p>
   {% endcall %}
 
-  {# ===================== Apps ===================== #}
-  {% if apps_enabled %}
-  <h2 class="doc-group">Apps</h2>
-
-  {% call topic("apps", "Make your project an app", "box") %}
-    <span id="app-hosting"></span>
-    <p>Add two files to the folder you deploy:</p>
-    <ol>
-      <li>A <code>Dockerfile</code> that builds and starts your server. It must listen on port <code>$PORT</code> (8080), run as a non-root user, and keep everything it must not lose in <code>/data</code>.</li>
-      <li>A <code>webmanager.json</code>:
-        <pre><code>{
-  "type": "app",
-  "health": "/health",
-  "env": [
-    {"name": "ADMIN_PASSWORD", "secret": true, "required": true},
-    {"name": "SITE_TITLE", "default": "My app"}
-  ]
-}</code></pre>
-        <code>health</code> is a page that answers once the app is ready. Each <code>env</code> entry becomes a field on the app's <strong>Variables</strong> page, so secrets never go in the repository.</li>
-    </ol>
-    <p>Don't commit a <code>.env</code> file; a folder with one is refused. Add a <code>.dockerignore</code> with <code>.git</code>, <code>node_modules</code> and <code>.env</code>.</p>
-    {% if not can_host_apps %}<p class="hint">Your plan doesn't include apps. Ask an administrator.</p>{% endif %}
-  {% endcall %}
-
-  {% call topic("manifest", "webmanager.json: every field", "code") %}
+  {% call topic("troubleshooting", "Troubleshooting", "alert") %}
+    <h3>Deploying and updating</h3>
     <table class="table">
-      <thead><tr><th>Field</th><th>Needed</th><th>What it does</th></tr></thead>
+      <thead><tr><th>You see</th><th>Why, and the fix</th></tr></thead>
       <tbody>
-        <tr><td><code>type</code></td><td>Yes</td><td>Always <code>"app"</code>.</td></tr>
-        <tr><td><code>health</code></td><td>Yes</td><td>A path such as <code>/health</code> that answers 2xx or 3xx when the app is ready.</td></tr>
-        <tr><td><code>memory_mb</code></td><td>No</td><td>Memory limit, 64–4096 (default 256). The app's <strong>Resources</strong> page can change it.</td></tr>
-        <tr><td><code>env</code></td><td>No</td><td>Up to 100 settings for the Variables page.</td></tr>
-      </tbody>
-    </table>
-    <p>Each <code>env</code> entry has a <code>name</code> (UPPER_SNAKE_CASE) and, optionally, a <code>description</code>, <code>default</code>, <code>choices</code> (shown as a dropdown), <code>required</code> (the app won't start without it) and <code>secret</code> (write-only once saved).</p>
-    <p>Your app always gets <code>PORT=8080</code>, <code>HOST=0.0.0.0</code>, <code>DATA_DIR=/data</code>, <code>PUBLIC_URL</code> (its address), <code>TRUST_PROXY=true</code> and <code>WEBMANAGER_APP_ID</code>.</p>
-  {% endcall %}
-
-  {% call topic("app-running", "Settings, restarts and updates of an app", "settings") %}
-    <ul>
-      <li><strong>Variables</strong>: change settings; saving restarts the app. Secret values are never shown again; leave one blank to keep it.</li>
-      <li><strong>Resources</strong>: memory and CPU. Applies without a restart.</li>
-      <li>A restart or a new commit backs up <code>/data</code> first. If the new version fails its health check, the previous one comes back by itself and the app shows <strong>Needs attention</strong> with its logs.</li>
-      <li>Apps can reach the internet but not the server's local network.</li>
-    </ul>
-  {% endcall %}
-  {% endif %}
-
-  {# ===================== Help ===================== #}
-  <h2 class="doc-group">When something's wrong</h2>
-
-  {% call topic("troubleshooting", "Something's wrong", "alert") %}
-    <table class="table">
-      <thead><tr><th>You see</th><th>Do this</th></tr></thead>
-      <tbody>
-        <tr><td><strong>Needs attention</strong> on a site</td><td>Open it and read the reason. Usually the latest commit is missing the index page or folder.</td></tr>
-        <tr><td>"No site here" (404)</td><td>That address isn't set up for a site. Check the site's address under its Settings.</td></tr>
-        <tr><td>"Site temporarily unavailable"</td><td>The site is stopped, or an app is restarting. It clears once the app is ready.</td></tr>
-        <tr><td>"This Google account isn't allowed"</td><td>Ask an administrator to let your account in.</td></tr>
+        <tr><td>"No repository at that address, or it's private"</td><td>Check the address. For a private repository use its SSH address and add the <a href="#private-repositories">deploy key</a>.</td></tr>
+        <tr><td>"The server's deploy key can't read this repository"</td><td>The key isn't on that repository yet, or was added to another one. Add it as a deploy key there.</td></tr>
+        <tr><td>"The repository has no branch called …"</td><td>Fix the branch name, or leave it empty to use the default branch.</td></tr>
+        <tr><td>"The repository is empty"</td><td>Push at least one commit first.</td></tr>
         <tr><td>Nothing to deploy found</td><td>Commit an <code>index.html</code> (or the built <code>dist/</code> folder), or a <code>Dockerfile</code> with <code>webmanager.json</code>, push, and press <strong>Look again</strong>.</td></tr>
+        <tr><td>"Update would remove the deployed folder"</td><td>The new commit doesn't have the site's folder or index page. Put it back, or press <strong>Force update anyway</strong> if that's intended.</td></tr>
         <tr><td>"You've reached your limit"</td><td>Delete something you no longer need, or ask an administrator for a bigger plan.</td></tr>
-        {% if apps_enabled %}
-        <tr><td>App build fails</td><td>Read the <strong>Build log</strong> on the app's page. It says which step failed.</td></tr>
-        <tr><td>"…didn't pass its health check"</td><td>Check the app's logs. It must listen on <code>$PORT</code> and answer its health path; <code>/data</code> must be writable; required variables must be set.</td></tr>
-        <tr><td>App keeps restarting</td><td>It's probably out of memory: raise it under <strong>Resources</strong>.</td></tr>
-        {% endif %}
-        <tr><td>Can't see someone else's site</td><td>Ask an administrator to share it with you.</td></tr>
       </tbody>
     </table>
+    <h3>Websites</h3>
+    <table class="table">
+      <thead><tr><th>You see</th><th>Why, and the fix</th></tr></thead>
+      <tbody>
+        <tr><td>Blank page or 404 for CSS/JS</td><td>The built files link to the wrong place: set your build tool's base path to <code>/</code>, and deploy the built folder, not the sources.</td></tr>
+        <tr><td>Reloading a page of a React/Vue app gives 404</td><td>Turn <strong>Single-page app</strong> on in the site's Settings.</td></tr>
+        <tr><td>"No site here" (404)</td><td>That address isn't set up for a site. Check the site's address under its Settings.</td></tr>
+        <tr><td>Old version still showing</td><td>Check that the update installed (Sources), then reload without the cache (Ctrl+Shift+R).</td></tr>
+        <tr><td>"Site temporarily unavailable"</td><td>The site is stopped, or an app is starting. It clears once it's running.</td></tr>
+      </tbody>
+    </table>
+    {% if apps_enabled %}
+    <h3>Apps</h3>
+    <table class="table">
+      <thead><tr><th>You see</th><th>Why, and the fix</th></tr></thead>
+      <tbody>
+        <tr><td>"Dockerfile is missing" / "webmanager.json is missing"</td><td>Both must be in the same folder. See <a href="#apps">What an app needs</a>.</td></tr>
+        <tr><td>"webmanager.json is not valid JSON" / must include "type": "app" / "health" must be a path</td><td>Fix the file as the message says; compare with <a href="#manifest">every field</a>. No comments or trailing commas in JSON.</td></tr>
+        <tr><td>"This folder contains a .env file"</td><td>Delete <code>.env</code> from the repository (and its history if it had secrets), add it to <code>.gitignore</code>, and set the values on the Variables page.</td></tr>
+        <tr><td>"The build couldn't reach the internet"</td><td>Package downloads failed. Try again in a minute; if it keeps failing, tell an administrator.</td></tr>
+        <tr><td>Build fails at <code>npm install</code> / <code>pip install</code></td><td>Read the <strong>Build log</strong>: usually a package name or version that doesn't exist, or a lock file that doesn't match <code>package.json</code>.</td></tr>
+        <tr><td>"…didn't pass its health check" (connection refused)</td><td>The app isn't listening on <code>0.0.0.0:$PORT</code>. Don't listen on <code>localhost</code> or a fixed port like 3000.</td></tr>
+        <tr><td>Health check: HTTP 404 / 500</td><td>The <code>health</code> path doesn't exist or errors. Make it answer 200 without needing a login.</td></tr>
+        <tr><td>"the container exited while starting"</td><td>The app crashed at start. Open its logs: a missing variable, a syntax error, or "read-only file system".</td></tr>
+        <tr><td>"Read-only file system" / "permission denied" writing files</td><td>Write only to <code>/data</code> (or <code>/tmp</code> for scratch), and make the app's user own <code>/data</code> in the Dockerfile.</td></tr>
+        <tr><td>"permission denied" reading your own code</td><td>Don't <code>chmod</code> your files away from the app's user; copy them before <code>USER</code> and leave them readable.</td></tr>
+        <tr><td>App keeps restarting</td><td>Usually out of memory: raise memory under <strong>Resources</strong>, or make it use less. Otherwise read the logs for the crash.</td></tr>
+        <tr><td>Wrong links, or sign-in redirects to http or localhost</td><td>Build links from <code>PUBLIC_URL</code>, and trust the proxy's <code>X-Forwarded-*</code> headers (<code>TRUST_PROXY=true</code>).</td></tr>
+        <tr><td>Uploads over 25 MB fail</td><td>That's the proxy's limit. Upload in parts, or straight to a storage service.</td></tr>
+      </tbody>
+    </table>
+    {% endif %}
+    <p>Still stuck? Ask an administrator, and include the site's name and the message you see.</p>
   {% endcall %}
 
   {# ===================== Super admins only ===================== #}
@@ -163,22 +401,30 @@
   {% call topic("people", "People, plans and sign-in", "users") %}
     <ul>
       <li><strong>Who may sign in</strong>: add their Google email under <strong>System → Settings → Allowed Google emails</strong> (or a whole company domain). With both lists empty, only people who already have an account can sign in.</li>
-      <li><strong>Plans</strong> (People &amp; access → Plans): Starter, Basic, Advanced or your own. Each sets how many sites, apps and repositories its people may have, and whether they may host apps. New people start on the default plan.</li>
-      <li><strong>A person</strong> (People &amp; access → People): change their plan or role, turn their sign-in off, give them custom limits, or delete their account.</li>
+      <li><strong>Plans</strong> (People &amp; access → Plans): each sets how many sites, apps and Git sources its people may have, whether they may host apps, the most memory and CPUs per app (blank = the server's setting, never more than the machine has), and whether they may add their own domains and how many. New people start on the default plan.</li>
+      <li><strong>A person</strong> (People &amp; access → People): change their plan or role, turn their sign-in off, give them custom limits (blank = the plan's), or delete their account. Deleting an account removes its own domains first; their sites move to the default shared domain or are stopped.</li>
       <li><strong>Sharing</strong>: Teams, Site pools and Site exceptions let people view or manage sites they don't own.</li>
+      <li><strong>Display names</strong> can be anything except "WebManager"; the activity log always shows the account's email next to them.</li>
     </ul>
   {% endcall %}
 
-  {% call topic("system", "The System page", "cpu") %}
+  {% call topic("admin-domains", "Shared and own domains", "globe") %}
+    <ul>
+      <li>Shared domains (System → Domains) are for everyone. Each shows the exact DNS and Cloudflare Tunnel entries it needs.</li>
+      <li>People's own domains show there too, with their owner. Only a verified domain can be used. Removing one asks first and moves or stops its sites. An own domain can't be the default.</li>
+      <li>When an own domain is verified, route it to this server too if it isn't covered already (for Cloudflare Tunnel: <code>domain</code> and <code>*.domain</code> → <code>http://localhost:8080</code>).</li>
+    </ul>
+  {% endcall %}
+
+  {% call topic("system", "The System page and replicas", "cpu") %}
     <ul>
       <li><strong>Health</strong>: checks that say what to do about anything wrong, plus CPU, memory and disk.</li>
       <li><strong>Updates</strong>: install WebManager updates, or let them install by themselves. In a group of servers the primary goes first, then each replica in turn.</li>
-      <li><strong>Servers</strong>: other servers in the group, replication, promoting a replica.</li>
-      <li><strong>Domains</strong>: the domains sites can use and the dashboard's own addresses. Each domain shows the exact Cloudflare entries.</li>
-      <li><strong>Settings</strong>: who may sign in, cookies, http/https for sites, backups and more. On a primary, tick <em>Also the other servers</em> to send a change to every replica, one at a time.</li>
+      <li><strong>Servers</strong>: other servers in the group, replication, promoting a replica, and <strong>Sync status</strong>.</li>
+      <li><strong>Settings</strong>: who may sign in, cookies, http/https for sites, backups, app limits and more.</li>
       <li><strong>Backups</strong>, <strong>Site updates</strong>, <strong>App hosting</strong>, <strong>Logs</strong> (every change and who made it) and <strong>Notifications</strong>.</li>
     </ul>
-    <p>Server warnings, like a failover, are shown to super admins only.</p>
+    <p><strong>Replicas</strong> copy everything they need to take over: the database (people, plans, limits, domains, sites and app secrets) every 15 seconds, site and app data every minute, and every minute the shared settings, the Google sign-in client and the deploy key. A replica's own address, role, peer token and machine-specific values stay its own, and app limits are capped to its machine. Sync status shows what synced, when, and any errors.</p>
   {% endcall %}
   {% endif %}
 </div>

@@ -1770,15 +1770,47 @@ def app_resources(site_id):
 @bp.get("/docs")
 @login_required
 def docs():
+    database = get_db()
+    user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
+    owner = app_limits.owner_caps(database, user["id"], current_app.config)
     return render_template(
         "docs.html",
         title="Docs",
+        examples=doc_examples(),
+        quota=quotas.summary(database, user["id"]),
+        app_caps=app_limits.caps(current_app.config, bool(user["is_admin"]), owner),
+        domain_allowance=own_domains.allowance(database, user),
+        site_domains=available_domains(database),
+        point_to=dashboard_hostname(),
+        max_repository_mb=int(current_app.config.get("MAX_REPOSITORY_BYTES") or 0) // (1024 * 1024),
         apps_enabled=bool(current_app.config.get("APPS_ENABLED")),
         can_host_apps=can_host_apps(),
         deploy_key=deploy_public_key(),
         mesh_configured=bool(current_app.extensions["mesh_hub"].urls),
         replica_configured=current_app.extensions["replication_manager"].is_replica,
     )
+
+
+EXAMPLES_ROOT = Path(__file__).resolve().parent / "doc_examples"
+EXAMPLE_ORDER = {
+    "static": ("index.html", "about/index.html", "404.html", "style.css"),
+    "node": ("Dockerfile", "webmanager.json", "server.js", "package.json", ".dockerignore"),
+    "python": ("Dockerfile", "webmanager.json", "app.py", "requirements.txt", ".dockerignore"),
+}
+
+
+def doc_examples() -> dict:
+    """{"static"|"node"|"python": [(path, text)]}: the example projects in
+    webmanager/doc_examples, shown on the Docs page exactly as tested."""
+    examples = {}
+    for name, files in EXAMPLE_ORDER.items():
+        examples[name] = []
+        for relative in files:
+            try:
+                examples[name].append((relative, (EXAMPLES_ROOT / name / relative).read_text(encoding="utf-8")))
+            except OSError:
+                continue
+    return examples
 
 
 @bp.get("/sites/<int:site_id>")

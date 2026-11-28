@@ -1132,3 +1132,18 @@ fieldset.field legend { margin-bottom: 6px; }
 /* Sync status */
 .table-wrap { overflow-x: auto; }
 .sync-table small.block, small.block { display: block; margin-top: 2px; }
+
+/* Docs guide */
+.doc-contents .card-body { display: grid; gap: 10px; }
+.doc-contents-grid { display: grid; gap: 12px 24px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.doc-contents-grid ul { list-style: none; padding: 0; margin: 4px 0 0; display: grid; gap: 3px; }
+.doc-contents-grid .faint { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; }
+.doc-file { margin: 12px 0; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; }
+.doc-file-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 12px; background: var(--surface-2, var(--surface)); border-bottom: 1px solid var(--border); }
+.doc-file pre { margin: 0; border: 0; border-radius: 0; max-height: 420px; overflow: auto; }
+.prose pre { overflow-x: auto; }
+.docs { grid-template-columns: minmax(0, 1fr); }
+.docs > * { min-width: 0; }
+.prose .table { display: block; overflow-x: auto; }
+.prose code { overflow-wrap: anywhere; }
+.prose pre code { overflow-wrap: normal; }
