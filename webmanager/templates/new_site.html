@@ -17,7 +17,7 @@
     <div class="card-body stack">
       <label class="field">
         <span>Repository URL</span>
-        <input type="url" name="repository_url" maxlength="2048" placeholder="https://github.com/you/project" required autocomplete="off" spellcheck="false" autofocus>
+        <input type="text" inputmode="url" name="repository_url" maxlength="2048" placeholder="https://github.com/you/project" required autocomplete="off" spellcheck="false" autofocus>
       </label>
       <details class="inline-disclosure">
         <summary>{{ ui.icon('settings', 14) }}Branch <span class="hint">optional, the default branch otherwise</span></summary>
@@ -26,6 +26,9 @@
       <details class="inline-disclosure" id="private-repository">
         <summary>{{ ui.icon('shield', 14) }}Private repository?</summary>
         <div class="stack mt-16">
+          {% if github_ready %}
+          <p class="hint">{% if github %}Your GitHub account <strong>@{{ github.login }}</strong> is connected: paste the repository's https address and it just works, or <a href="{{ url_for('github.repositories') }}">pick it from your GitHub repositories</a>.{% else %}On GitHub? <a href="{{ url_for('github.connect', next='repos') }}">Connect your GitHub account</a> and pick the repository; no keys needed.{% endif %} Otherwise:</p>
+          {% endif %}
           {% if deploy_key %}
           <p class="hint">Add this key to the repository as a <strong>read-only deploy key</strong> (GitHub: the repository's Settings → Deploy keys), then paste its SSH address above, like <code>git@github.com:you/project.git</code>.</p>
           <div class="copy-row"><code class="mono" data-copy-source>{{ deploy_key }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
@@ -35,7 +38,8 @@
         </div>
       </details>
     </div>
-    <div class="card-footer end">
+    <div class="card-footer {{ 'github-pick' if github_ready else 'end' }}">
+      {% if github_ready %}<a class="btn" href="{{ url_for('github.repositories') }}">{{ ui.icon('git', 14) }}{% if github %}Pick from GitHub{% else %}Connect GitHub{% endif %}</a>{% endif %}
       <button class="btn btn-primary" type="submit" data-loading-text="Looking inside…">Continue {{ ui.icon('arrow-right', 14) }}</button>
     </div>
   </form>

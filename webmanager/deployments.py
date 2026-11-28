@@ -17,7 +17,7 @@ from .access_control import (
     has_permission,
     site_access_levels,
 )
-from . import app_limits, own_domains
+from . import app_limits, github, own_domains
 from .watchdog import uptime_summary
 from .analytics import aggregate_analytics
 from .db import get_db
@@ -625,6 +625,8 @@ def dashboard():
         "dashboard.html",
         repository_sites=repository_sites,
         deploy_key=deploy_public_key() if active_view == "sources" else None,
+        github=github.connection(database, g.user["id"]) if active_view == "sources" else None,
+        github_ready=active_view == "sources" and github.client(database) is not None,
         title={"sites": "Sites", "apps": "Apps"}.get(active_view, "Sources"),
         sites=sites,
         repositories=repositories,
@@ -779,6 +781,7 @@ def inspect_repository():
         clone_repository(
             url, target, branch,
             max_bytes=current_app.config.get("MAX_REPOSITORY_BYTES") or None,
+            git_env=github.git_env_for(database, g.user["id"], url),
         )
         current_commit = repository_commit(target)
         candidates = find_index_folders(target)
@@ -803,7 +806,8 @@ def inspect_repository():
         database.commit()
         if repository_path_is_managed(target):
             shutil.rmtree(target, ignore_errors=True)
-        flash(f"Could not clone {display_repo_url(url)}: {exc}", "error")
+        flash(f"Could not clone {display_repo_url(url)}: {exc}{github.failure_hint(database, g.user['id'], url)}",
+              "error")
         return redirect(url_for("deployments.new_site"), code=303)
 
     if not candidates and not app_support.find_app_folders(target):
@@ -932,6 +936,8 @@ def account():
     ]
     return render_template(
         "account.html",
+        github=github.connection(database, user["id"]),
+        github_ready=github.client(database) is not None,
         own_domains=own,
         domain_allowance=own_domains.allowance(database, user),
         point_to=dashboard_hostname(),
@@ -1032,7 +1038,11 @@ def test_source():
         url = validate_repo_url(url)
         if not g.user["is_admin"]:
             check_repository_host(url)
-        result = test_repository_access(url, branch)
+        result = test_repository_access(url, branch, git_env=github.git_env_for(get_db(), g.user["id"], url))
+        if not result["ok"]:
+            result["message"] += github.failure_hint(get_db(), g.user["id"], url)
+        elif github.git_env_for(get_db(), g.user["id"], url):
+            result["message"] = "Connected through your GitHub account. This server can read the repository."
     except GitError as exc:
         result = {"ok": False, "message": str(exc), "default_branch": None, "branches": []}
     result["url"] = display_repo_url(url) if url else ""
@@ -1082,6 +1092,8 @@ def new_site():
         quota=quotas.summary(database, g.user["id"]),
         source_limit_error=None if g.user["is_admin"] else quotas.check(database, g.user["id"], "sources"),
         deploy_key=deploy_public_key(),
+        github=github.connection(database, g.user["id"]),
+        github_ready=github.client(database) is not None,
     )
 
 
@@ -1777,6 +1789,8 @@ def docs():
         "docs.html",
         title="Docs",
         examples=doc_examples(),
+        github=github.connection(database, user["id"]),
+        github_ready=github.client(database) is not None,
         quota=quotas.summary(database, user["id"]),
         app_caps=app_limits.caps(current_app.config, bool(user["is_admin"]), owner),
         domain_allowance=own_domains.allowance(database, user),

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <a class="back-link" href="{{ url_for('deployments.dashboard', view='sources') }}">{{ ui.icon('arrow-left', 14) }}Sources</a>
+    <h1>Your GitHub repositories</h1>
+    <p>Connected as <strong>@{{ github.login }}</strong>. Pick one to add as a source, private ones too.</p>
+  </div>
+  <div class="actions">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('github.repositories', refresh=1, q=query or none) }}">{{ ui.icon('refresh', 14) }}Refresh</a>
+  </div>
+</header>
+
+{% if source_limit_error %}
+<div class="alert warning mb-16">{{ ui.icon('info') }}<div class="alert-body">{{ source_limit_error }}</div></div>
+{% endif %}
+{% if error %}
+<div class="alert error mb-16">{{ ui.icon('alert') }}<div class="alert-body"><strong>Couldn't get your repositories</strong>{{ error }}{% if "Connect GitHub again" in error %} <a href="{{ url_for('github.connect', next='repos') }}">Connect GitHub</a>{% endif %}</div></div>
+{% endif %}
+
+<form class="search mb-16" method="get" action="{{ url_for('github.repositories') }}" role="search">
+  {{ ui.icon('search', 14) }}<input type="search" name="q" value="{{ query }}" placeholder="Filter by name or description" aria-label="Filter repositories">
+</form>
+
+{% if repos %}
+<div class="records">
+  {% for repo in repos %}
+  {% set is_added = repo.url.lower().removesuffix('.git') in added %}
+  <div class="record github-repo">
+    <div class="record-summary">
+      <span class="record-icon">{{ ui.icon('git', 18) }}</span>
+      <span class="record-title"><strong>{{ repo.full_name }}</strong><small>{% if repo.description %}{{ repo.description }} · {% endif %}<span class="mono">{{ repo.branch or "default branch" }}</span>{% if repo.pushed_at %} · pushed {{ repo.pushed_at[:10] }}{% endif %}</small></span>
+      <span class="record-tags">{% if repo.private %}<span class="badge badge-warning">Private</span>{% else %}<span class="badge">Public</span>{% endif %}</span>
+      {% if is_added %}
+      <span class="badge badge-success">Added</span>
+      {% else %}
+      <form method="post" action="{{ url_for('deployments.inspect_repository') }}" data-loading>
+        {{ ui.csrf() }}
+        <input type="hidden" name="repository_url" value="{{ repo.url }}">
+        <input type="hidden" name="branch" value="{{ repo.branch }}">
+        <button class="btn btn-sm btn-primary" type="submit" data-loading-text="Adding…" {% if source_limit_error %}disabled{% endif %}>{{ ui.icon('plus', 14) }}Add</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% elif not error %}
+<section class="card empty">
+  <span class="record-icon">{{ ui.icon('git', 22) }}</span>
+  <h2>{% if query %}No repositories match "{{ query }}"{% else %}No repositories found{% endif %}</h2>
+  <p>{% if query %}Try another word.{% else %}Your GitHub account has no repositories WebManager can see yet. Repositories of an organisation show once the organisation allows this server's GitHub app (on GitHub: the organisation's Settings → Third-party access).{% endif %}</p>
+</section>
+{% endif %}
+<p class="hint mt-16">Shows up to 500 repositories, most recently pushed first. Not seeing an organisation's repositories? Its owners may need to approve this server's GitHub app.</p>
+{% endblock %}
