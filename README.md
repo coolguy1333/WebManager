@@ -620,8 +620,11 @@ turn on:
   start on the default plan and are never administrators.
 
 The settings, like the email server (its password encrypted), are stored in
-the database, so replicas get them; sign-ups and sign-ins made on a replica go
-to the primary.
+the database, so replicas get them. A replica is a backup server for super
+admins: only they can sign in there (Google, GitHub once their account is
+linked on the primary, or a password), it has no **Create an account**, and
+everyone else is told to use the main server. Once promoted, it works like
+any primary.
 
 ### 3. Restrict who may sign in
 
@@ -894,7 +897,8 @@ repository details. See the in-app **Docs** page for the full reference.
 The command asks no questions: the new server takes its site domain from the
 primary and needs no Google setup of its own. To use its dashboard, open its
 address and choose **Sign in through the primary** — you sign in on the primary
-as usual and are sent straight back, signed in.
+as usual and are sent straight back, signed in. Only super admins can sign in
+on a replica; everyone else is sent to the main server.
 
 The manual steps below do the same thing without the page.
 

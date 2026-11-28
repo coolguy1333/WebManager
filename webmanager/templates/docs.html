@@ -88,10 +88,12 @@
     <p><a href="{{ url_for('github.connect', next='repos') }}">Connect your GitHub account</a> (also on <a href="{{ url_for('deployments.account') }}#github">Your account</a>), allow WebManager to read your repositories, then pick one. No keys needed.</p>
     {% endif %}
     <p>Organisation repositories show once the organisation allows this server's GitHub app (organisation <em>Settings</em> → <em>Third-party access</em>). Disconnecting stops updates of your private GitHub sources until you connect again.</p>
-    <h3>Any Git host: the server's deploy key</h3>
     {% endif %}
+    {% if super_admin %}
+    <h3>Any Git host: the server's deploy key (super admins only)</h3>
+    <p>Only super admins can use the server's deploy key and SSH addresses: the key reads every repository it's added to, so other people can't add SSH sources. GitHub lets one deploy key be used on only one repository, so for several private GitHub repositories use Connect GitHub.</p>
     {% if deploy_key %}
-    <p>WebManager reads private repositories with the server's <strong>deploy key</strong>. Add it to your repository as a <strong>read-only</strong> deploy key, then add the repository with its <strong>SSH address</strong> (like <code>git@github.com:you/project.git</code>), not its https one.</p>
+    <p>Add the key to the repository as a <strong>read-only</strong> deploy key, then add the repository with its <strong>SSH address</strong> (like <code>git@github.com:you/project.git</code>), not its https one.</p>
     <div class="copy-row"><code class="mono" data-copy-source>{{ deploy_key }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
     <ul>
       <li><strong>GitHub</strong>: repository → <em>Settings</em> → <em>Deploy keys</em> → <em>Add deploy key</em>. Leave <em>Allow write access</em> off.</li>
@@ -100,7 +102,12 @@
     </ul>
     <p>Use <strong>Test connection</strong> on <a href="{{ url_for('deployments.dashboard', view='sources') }}#connect">Sources</a> to check before adding it. The first time the server connects to a Git host it remembers that host's key; if the key later changes, connecting is refused for safety.</p>
     {% else %}
-    <p>This server has no deploy key yet, so only public repositories work.{% if super_admin %} Make one on <a href="{{ url_for('deployments.dashboard', view='sources') }}#private">Sources</a>.{% else %} Ask an administrator.{% endif %}</p>
+    <p>This server has no deploy key yet. Make one on <a href="{{ url_for('deployments.dashboard', view='sources') }}#private">Sources</a>.</p>
+    {% endif %}
+    {% elif not github_ready %}
+    <p>Public repositories work right away. For a private repository, ask an administrator.</p>
+    {% else %}
+    <p>On other Git hosts, private repositories need an administrator's help.</p>
     {% endif %}
   {% endcall %}
 
@@ -370,10 +377,11 @@
     <table class="table">
       <thead><tr><th>You see</th><th>Why, and the fix</th></tr></thead>
       <tbody>
-        <tr><td>"No repository at that address, or it's private"</td><td>Check the address. For a private repository use its SSH address and add the <a href="#private-repositories">deploy key</a>.</td></tr>
+        <tr><td>"No repository at that address, or it's private"</td><td>Check the address. For a private repository see <a href="#private-repositories">Use a private repository</a>.</td></tr>
         <tr><td>"Your GitHub account … can't read it either"</td><td>You don't have access to it on GitHub, or it belongs to an organisation that hasn't allowed this server's GitHub app. Check on GitHub, then try again.</td></tr>
         <tr><td>"GitHub no longer accepts this connection"</td><td>You revoked it on GitHub (or it expired). Connect GitHub again on Your account.</td></tr>
-        <tr><td>"The server's deploy key can't read this repository"</td><td>The key isn't on that repository yet, or was added to another one. Add it as a deploy key there.</td></tr>
+        {% if super_admin %}<tr><td>"The server's deploy key can't read this repository"</td><td>The key isn't on that repository yet, or was added to another one. Add it as a deploy key there.</td></tr>{% endif %}
+        <tr><td>"SSH addresses use this server's own deploy key"</td><td>The server's own deploy key is for administrators, so add the repository by its https address{% if github_ready %}, and connect your GitHub account for a private GitHub repository{% endif %}.</td></tr>
         <tr><td>"The repository has no branch called …"</td><td>Fix the branch name, or leave it empty to use the default branch.</td></tr>
         <tr><td>"The repository is empty"</td><td>Push at least one commit first.</td></tr>
         <tr><td>Nothing to deploy found</td><td>Commit an <code>index.html</code> (or the built <code>dist/</code> folder), or a <code>Dockerfile</code> with <code>webmanager.json</code>, push, and press <strong>Look again</strong>.</td></tr>
@@ -446,7 +454,7 @@
       <li><strong>Settings</strong>: who may sign in, cookies, http/https for sites, backups, app limits and more.</li>
       <li><strong>Backups</strong>, <strong>Site updates</strong>, <strong>App hosting</strong>, <strong>Logs</strong> (every change and who made it) and <strong>Notifications</strong>.</li>
     </ul>
-    <p><strong>Replicas</strong> copy everything they need to take over: the database (people, plans, limits, domains, sites and app secrets) every 15 seconds, site and app data every minute, and every minute the shared settings, the Google sign-in client and the deploy key. A replica's own address, role, peer token and machine-specific values stay its own, and app limits are capped to its machine. Sync status shows what synced, when, and any errors.</p>
+    <p><strong>Replicas</strong> copy everything they need to take over: the database (people, plans, limits, domains, sites and app secrets) every 15 seconds, site and app data every minute, and every minute the shared settings, the Google sign-in client and the deploy key. A replica's own address, role, peer token and machine-specific values stay its own, and app limits are capped to its machine. Only super admins can sign in on a replica (a GitHub sign-in there needs the account linked on the primary first); everyone else is sent to the main server, until the replica is promoted. Sync status shows what synced, when, and any errors.</p>
   {% endcall %}
   {% endif %}
 </div>

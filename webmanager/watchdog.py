@@ -129,12 +129,29 @@ class Watchdog:
             if not self._is_replica:
                 self._retry_failed_apps(database, runtime)
                 self._watch_sources(database)
+                self._prune_unverified_domains(database)
             self._watch_program_update()
             self._watch_disk()
             self._watch_failover()
         self._primed = True
         self._save_state()
         self.last_run = time.time()
+
+    def _prune_unverified_domains(self, database):
+        """Own domains nobody verified within a week are removed (primary
+        only: a replica never writes its database)."""
+        from . import own_domains
+
+        if self._is_replica:
+            return
+        try:
+            removed = own_domains.prune_unverified(database)
+            if removed:
+                database.commit()
+                activity.record_system(self.app, "Removed unverified domains",
+                                       "Not verified within 7 days: " + ", ".join(removed), ok=True)
+        except Exception:  # noqa: BLE001 - never stop the watchdog round
+            self.app.logger.exception("Could not remove unverified domains")
 
     def _retry_failed_apps(self, database, runtime):
         """Start apps that failed to start again, with a growing delay, so a

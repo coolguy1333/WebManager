@@ -92,6 +92,24 @@ class RotatedLogTests(unittest.TestCase):
         self.assertLessEqual(self.report()["requests"], 60)
         self.assertGreater(self.report()["requests"], 50, "today's log is read first, then older ones")
 
+    def test_a_rotated_log_cut_short_by_the_budget_is_finished_later(self):
+        self.write("access.log", [entry(0)] * 10)
+        self.write("access.log.2.gz", [entry(1)] * 100, compress=True, age_days=0.5)
+        original = analytics.MAX_LOG_BYTES
+        analytics.MAX_LOG_BYTES = (len(entry(0)) + 1) * 60
+        self.addCleanup(setattr, analytics, "MAX_LOG_BYTES", original)
+
+        first = self.report()["requests"]
+        self.assertLess(first, 110, "the budget cut the compressed log short")
+        index = analytics._index_for(self.log)
+        rotated = next(state for state in index.files.values() if state["offset"] and not state["complete"])
+        self.assertFalse(rotated["complete"])
+        self.assertEqual(self.report()["requests"], 110, "the rest is read on the next refresh")
+        self.assertTrue(all(state["complete"] for state in index.files.values()
+                            if state is not index.files.get(analytics._identity(self.log))))
+        self.report()
+        self.assertEqual(index.bytes_read, 0, "once read to its end it isn't read again")
+
     def test_only_new_lines_are_read_after_the_first_report(self):
         self.write("access.log", [entry(0)] * 20)
         self.write("access.log.1", [entry(1)] * 20, age_days=0.5)

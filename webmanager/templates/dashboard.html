@@ -208,7 +208,7 @@
       <button class="btn" type="submit" formaction="{{ url_for('deployments.test_source') }}" formnovalidate data-source-test>{{ ui.icon('check', 14) }}Test connection</button>
       <button class="btn btn-primary" type="submit" data-loading-text="Adding…">Add source</button>
     </div>
-    <p class="hint">Public repositories work right away. Private ones need {% if github_ready %}your GitHub account connected, or {% endif %}the server's deploy key: see <a href="#private">Private repositories</a>. After adding, you choose what to put online from it.</p>
+    <p class="hint">Public repositories work right away. {% if g.user.is_admin %}Private ones need {% if github_ready %}your GitHub account connected, or {% endif %}the server's deploy key: see <a href="#private">Private repositories</a>.{% elif github_ready %}For private GitHub repositories, connect your GitHub account.{% else %}For private repositories, ask an administrator.{% endif %} After adding, you choose what to put online from it.</p>
   </form>
   {% if github_ready %}
   <div class="card-footer github-pick">
@@ -219,9 +219,11 @@
 </section>
 {% endif %}
 
+{% if g.user.is_admin %}
 <details class="card disclosure mb-24" id="private" {% if request.args.get('private') or not repositories %}open{% endif %}>
   <summary>{{ ui.icon('shield') }}Private repositories: the server's deploy key<span class="chev">{{ ui.icon('chevron') }}</span></summary>
   <div class="card-body stack">
+    <p class="hint">Only super admins can use the deploy key and SSH addresses. GitHub lets one deploy key be used on only one repository, so for several private GitHub repositories use Connect GitHub instead.</p>
     {% if deploy_key %}
     <p>To let WebManager read a private repository, add this key to it as a <strong>read-only deploy key</strong>. Then add the repository here with its <strong>SSH address</strong>, like <code>git@github.com:you/project.git</code>.</p>
     <div class="copy-row"><code class="mono" data-copy-source>{{ deploy_key }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
@@ -230,14 +232,32 @@
       <div><strong>GitLab</strong><ol><li>Open the project → <em>Settings</em> → <em>Repository</em> → <em>Deploy keys</em> → <em>Add new key</em>.</li><li>Paste the key. Leave <em>Grant write permissions</em> off.</li><li>The SSH address is under <em>Code</em> → <em>Clone with SSH</em>.</li></ol></div>
       <div><strong>Gitea / Forgejo</strong><ol><li>Open the repository → <em>Settings</em> → <em>Deploy keys</em> → <em>Add key</em>.</li><li>Paste the key. Leave <em>Enable write access</em> off.</li><li>The SSH address is on the repository's main page (choose <em>SSH</em>).</li></ol></div>
     </div>
-    {% elif g.user.is_admin %}
+    {% else %}
     <p>This server has no deploy key yet, so only public repositories work. Make one: you then add it to each private repository.</p>
     <form method="post" action="{{ url_for('deployments.make_deploy_key') }}" data-loading>{{ ui.csrf() }}<button class="btn" type="submit">{{ ui.icon('plus', 14) }}Make the server's deploy key</button></form>
-    {% else %}
-    <p>This server isn't set up for private repositories yet, so only public ones work. Ask an administrator.</p>
+    {% endif %}
+    {% if ssh_sources_to_check %}
+    <div class="alert alert-warning" id="ssh-check">
+      <div><strong>SSH sources added by people who aren't super admins.</strong> They were added before only super admins could use SSH addresses, and they read their repositories with the server's deploy key. They keep updating; check each one should have that access.
+        <ul>{% for source in ssh_sources_to_check %}<li><strong>{{ source.name }}</strong> <code class="mono">{{ source.url }}</code>, owned by {{ source.owner_name or source.owner_email }}</li>{% endfor %}</ul>
+      </div>
+    </div>
     {% endif %}
   </div>
 </details>
+{% else %}
+<details class="card disclosure mb-24" id="private" {% if request.args.get('private') %}open{% endif %}>
+  <summary>{{ ui.icon('shield') }}Private repositories<span class="chev">{{ ui.icon('chevron') }}</span></summary>
+  <div class="card-body stack">
+    {% if github_ready %}
+    <p>To deploy a private GitHub repository, connect your GitHub account, then pick the repository or paste its https address.</p>
+    <p><a class="btn btn-sm" href="{{ url_for('github.repositories') }}">{% if github %}Pick from your GitHub repositories{% else %}Connect GitHub{% endif %}</a></p>
+    {% else %}
+    <p>Public repositories work right away. For a private repository, ask an administrator.</p>
+    {% endif %}
+  </div>
+</details>
+{% endif %}
 
 {% if repositories %}
 <div class="records">

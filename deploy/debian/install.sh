@@ -418,7 +418,9 @@ case "$AUTO_UPDATE" in
         ;;
 esac
 install -d -o root -g webmanager -m 0750 "$CONFIG_DIR"
+NEW_ENV_FILE=0
 if [[ ! -f "$CONFIG_DIR/webmanager.env" ]]; then
+    NEW_ENV_FILE=1
     install -o root -g webmanager -m 0640 \
         "$SCRIPT_DIR/webmanager.env" \
         "$CONFIG_DIR/webmanager.env"
@@ -503,6 +505,15 @@ if [[ -n ${WEBMANAGER_INITIAL_SITE_BASE_DOMAIN:-} ]] \
         "$WEBMANAGER_INITIAL_SITE_BASE_DOMAIN" >>"$TEMP_ENV"
     install -o root -g webmanager -m 0640 "$TEMP_ENV" "$CONFIG_DIR/webmanager.env"
     rm -f "$TEMP_ENV"
+fi
+
+# A new install given a domain by setup.sh is reached over https (a domain
+# means a TLS proxy or tunnel in front), so links use https and sign-in
+# cookies are https-only. Only in the env file this run just created: an
+# existing /etc/webmanager/webmanager.env is never changed.
+if [[ $NEW_ENV_FILE -eq 1 && -n ${WEBMANAGER_INITIAL_SITE_BASE_DOMAIN:-} && -z $REPLICA_OF ]]; then
+    set_env WEBMANAGER_SITE_PUBLIC_SCHEME "https"
+    set_env WEBMANAGER_SESSION_COOKIE_SECURE "1"
 fi
 
 chown root:webmanager "$CONFIG_DIR/webmanager.env"

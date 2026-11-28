@@ -200,9 +200,12 @@ def send_already_registered(database, email):
 # Signing someone in
 # ---------------------------------------------------------------------------
 def _sign_in(user_id, next_url=None):
+    from .auth import on_replica
+
     database = get_db()
-    database.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?", (user_id,))
-    database.commit()
+    if not on_replica():  # a replica never writes its own database
+        database.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?", (user_id,))
+        database.commit()
     session.clear()
     session["user_id"] = user_id
     session.permanent = True
@@ -234,6 +237,21 @@ def _create_user(database, email, display_name, provider, password_hash, verifie
 # ---------------------------------------------------------------------------
 # Email and password
 # ---------------------------------------------------------------------------
+@bp.before_app_request
+def _no_signup_on_a_replica():
+    """New accounts are never admins, so a replica (admins only) refuses the
+    sign-up page and its POST here, before the POST could be forwarded to the
+    primary."""
+    if request.endpoint != "accounts.signup":
+        return None
+    from .auth import on_replica, replica_refusal
+
+    if not on_replica():
+        return None
+    flash(replica_refusal(), "error")
+    return redirect(url_for("auth.login"))
+
+
 @bp.route("/signup", methods=("GET", "POST"))
 def signup():
     if g.user is not None:
@@ -512,6 +530,21 @@ def github_callback():
     if not github_id:
         flash("GitHub didn't say who you are. Try again.", "error")
         return login
+    from .auth import on_replica, replica_refusal
+
+    if on_replica():
+        # A replica is for super admins and never writes its own database:
+        # only an admin whose account is already linked to this GitHub
+        # account signs in; nothing is linked or created here.
+        user = database.execute("SELECT * FROM users WHERE github_login_id = ?", (github_id,)).fetchone()
+        if user is None:
+            flash(replica_refusal() + " If you're an administrator, sign in with GitHub on the main server "
+                  "first so your account is linked.", "error")
+            return login
+        if not user["is_admin"] or not user["is_active"]:
+            flash(replica_refusal(), "error")
+            return login
+        return _sign_in(user["id"], session.get("post_login_next"))
     user = database.execute("SELECT * FROM users WHERE github_login_id = ?", (github_id,)).fetchone()
     if user is None:
         # An existing account with one of the GitHub-verified addresses.

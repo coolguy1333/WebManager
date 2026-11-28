@@ -1,6 +1,7 @@
 """Primary/replica replication tests: secret-key sync, database snapshot
 pull/validation, and write forwarding. See webmanager/replication.py."""
 
+import json
 import io
 import sqlite3
 import tempfile
@@ -687,8 +688,11 @@ class GoogleSignInOnReplicaTests(unittest.TestCase):
         manager.primary_url = "https://primary.example"
         manager.token = "s3cret-s3cret-s3cret"
         try:
+            # Only super admins sign in on a replica.
+            admin_id = base.WebManagerTestCase.add_user(self, "alice", "alice@example.com",
+                                                        "google-subject-123", is_admin=True)
             before = self._user_count()
-            primary_response = _FakeHTTPResponse(b'{"user_id": 77}')
+            primary_response = _FakeHTTPResponse(json.dumps({"user_id": admin_id}).encode())
             with patch.object(
                 peer_http, "open_peer", return_value=primary_response
             ) as urlopen:
@@ -701,7 +705,7 @@ class GoogleSignInOnReplicaTests(unittest.TestCase):
             # No local row was created; the replica only used the id primary gave back.
             self.assertEqual(self._user_count(), before)
             with self.client.session_transaction() as session:
-                self.assertEqual(session["user_id"], 77)
+                self.assertEqual(session["user_id"], admin_id)
         finally:
             manager.primary_url = ""
             manager.token = ""
