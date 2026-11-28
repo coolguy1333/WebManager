@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.4.1
+
+### Fixes
+
+- **GitHub said "The redirect_uri is not associated with this application".**
+  Sign-in with GitHub now uses exactly the registered `/github/callback`
+  (not a sub-path, which GitHub Apps refuse), and the callback address picks
+  https behind a TLS proxy. If the dashboard's address still differs from what
+  GitHub has, a super admin can paste the exact callback URL under
+  System > Settings > GitHub.
+
 ## 2.4.0
 
 ### New

@@ -592,8 +592,9 @@ turn on:
   scrypt; reset links work once and expire after an hour; attempts are rate
   limited, and no message says whether an address has an account.
 - **GitHub.** Uses the same GitHub OAuth App as Connect GitHub (no new
-  callback to register: GitHub accepts `/github/callback/signin` under the
-  registered one). It asks only for the profile and email addresses, and only
+  callback to register: it uses the same exact `/github/callback`. If GitHub
+  says "redirect_uri is not associated", paste the app's callback URL into
+  **Callback URL** in the GitHub card). It asks only for the profile and email addresses, and only
   GitHub-verified addresses count. An existing account with the same verified
   address is linked to it.
 - **Anyone may sign up.** Off by default: then only addresses and domains on
