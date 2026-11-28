@@ -22,7 +22,10 @@
   {% for entry in entries %}
   <div class="list-row" role="row">
     <div role="cell" class="row-meta" title="{{ entry.created_at }} UTC">{{ ui.when(entry.created_at) }}</div>
-    <div role="cell">{% if entry.user_id is none %}<span class="badge">{{ entry.actor }}</span>{% else %}{{ entry.actor }}{% endif %}</div>
+    <div role="cell">
+      {% if entry.user_id is none %}<span class="badge">{{ entry.actor }}</span>
+      {% else %}{{ entry.actor }}<br><small class="muted account-ref">{% if entry.account_id is none %}deleted account #{{ entry.user_id }}{% else %}{{ entry.account_email or entry.account_username }}{% endif %}</small>{% endif %}
+    </div>
     <div role="cell">
       <strong>{{ entry.action }}</strong>{% if not entry.ok %} <span class="badge badge-danger">Failed</span>{% endif %}
       {% if entry.detail %}<br><small class="muted">{{ entry.detail }}</small>{% endif %}

@@ -32,13 +32,35 @@ def domain_is_blocked(domain: str, blocked: set[str]) -> bool:
     )
 
 
-def available_domains(database):
+def _current_user():
+    from flask import g, has_request_context
+
+    return g.get("user") if has_request_context() else None
+
+
+def domain_usable_by(domain, user) -> bool:
+    """Shared domains (no owner): everyone. A domain someone added to their
+    own account: only them and super admins, and only once it is verified."""
+    keys = domain.keys()
+    if "owner_user_id" not in keys or domain["owner_user_id"] is None:
+        return True
+    if not domain["verified_at"] or user is None:
+        return False
+    return bool(user["is_admin"]) or domain["owner_user_id"] == user["id"]
+
+
+def available_domains(database, user=None):
+    """Domains a person may put sites on: the shared ones and their own
+    verified ones (super admins: every verified one). ``user`` defaults to
+    whoever is signed in."""
+    user = user if user is not None else _current_user()
     blocked = blocked_domain_names(database)
     return [
         row
         for row in database.execute(
             """
             SELECT domains.*,
+                   owners.email AS owner_email, owners.username AS owner_username,
                    COALESCE(primary_root.id, alias_root.id) AS root_site_id,
                    COALESCE(primary_root.name, alias_root.name) AS root_site_name
             FROM domains
@@ -50,10 +72,12 @@ def available_domains(database):
              AND root_alias.use_domain_root = 1
             LEFT JOIN sites AS alias_root
               ON alias_root.id = root_alias.site_id
-            ORDER BY domains.is_default DESC, domains.name COLLATE NOCASE
+            LEFT JOIN users AS owners ON owners.id = domains.owner_user_id
+            ORDER BY domains.is_default DESC, domains.owner_user_id IS NOT NULL,
+                     domains.name COLLATE NOCASE
             """
         ).fetchall()
-        if not domain_is_blocked(row["name"], blocked)
+        if not domain_is_blocked(row["name"], blocked) and domain_usable_by(row, user)
     ]
 
 
@@ -84,7 +108,7 @@ def domain_is_dashboard(database, domain: str) -> bool:
 def default_domain(database):
     blocked = blocked_domain_names(database)
     domain = database.execute(
-        "SELECT * FROM domains WHERE is_default = 1"
+        "SELECT * FROM domains WHERE is_default = 1 AND owner_user_id IS NULL"
     ).fetchone()
     if domain and not domain_is_blocked(domain["name"], blocked):
         return domain

@@ -1,0 +1,57 @@
+# Changelog
+
+## 2.1.0
+
+Upgrading from 2.0.0 needs nothing extra: database changes are migrations, and
+existing plans get today's server-wide app limits, so nothing changes until a
+super admin edits them.
+
+### Fixes
+
+- **Analytics memory.** The traffic index only keeps hostnames that belong to
+  a site (refreshed every cycle), so a flood of made-up subdomains through a
+  wildcard tunnel no longer grows memory (50,000 such requests used about
+  70 MB; now nothing is kept). A visitor is counted only when the first
+  `X-Forwarded-For` value is a real IP address, each day's visitor set is
+  capped at 5,000, paths are cut to 200 characters, and logs are read in
+  8 MB chunks.
+- **Display names.** The activity log shows the account's email (or
+  username) next to the display name, so nobody can pass for someone else.
+  "WebManager" (any case or spacing) is refused as a name.
+
+### New
+
+- **RAM and CPU limits in plans.** Each plan has "most memory per app (MB)" and
+  "most CPUs per app"; blank follows the server's
+  `WEBMANAGER_APP_MAX_MEMORY_MB` / `WEBMANAGER_APP_MAX_CPUS`, and nothing goes
+  above what the machine has. Apps already over a new cap keep running; their
+  Resources page says so and won't save a higher value.
+- **Per-person limits.** Custom limits on the People page also cover memory and
+  CPUs per app and own domains (blank = the plan's; super admins only). Your
+  account shows each person's effective limits.
+- **Easier Sources page.** Paste any repository or web page address (HTTPS,
+  SSH, `github.com/you/site`, `…/tree/branch`); **Test connection** explains
+  failures in plain words; the server's deploy key is shown with a Copy button
+  and steps for GitHub, GitLab and Gitea/Forgejo (super admins can make one);
+  each source shows its branch, last pull, status and the sites and apps that
+  use it, with **Pull now** and a **Remove** that names what depends on it.
+- **Docs.** A full guide for building sites and apps to host here, written from
+  the code: how folders are found and served, every `webmanager.json` field,
+  variables and secrets, `/data`, logs, limits, updates and webhooks, domains,
+  troubleshooting, and complete website, Node and Python examples
+  (in `webmanager/doc_examples`) tested in WebManager's container settings.
+  Contents with anchors; admin topics only for super admins.
+- **Everything syncs to replicas.** Besides the database and site/app data, a
+  replica now copies the shared dashboard settings, the Google sign-in client
+  and the SSH deploy key (with `known_hosts`) every minute, over the
+  token-protected peer channel, checked again and written with the same
+  permissions. Per-server values (address, role, peer token, cookies/proxy,
+  paths, machine-sized limits) stay separate; `WEBMANAGER_DASHBOARD_SETTINGS=0`
+  is still respected. **System > Servers > Sync status** shows what synced,
+  when, and any errors.
+- **Own domains per account.** People whose plan allows it add domains on Your
+  account, prove them with a DNS TXT record, and only they and super admins
+  can see or use them. Taken, blocked, dashboard and shared-domain overlaps are
+  refused. Removing a domain or deleting the account moves its sites to the
+  default shared domain (or stops them), with a warning first. Plans get "can
+  add own domains" and "most own domains" (Advanced: 3 on new installs).

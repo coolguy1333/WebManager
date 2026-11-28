@@ -17,12 +17,14 @@ from .access_control import (
     has_permission,
     site_access_levels,
 )
-from . import app_limits
+from . import app_limits, own_domains
 from .watchdog import uptime_summary
 from .analytics import aggregate_analytics
 from .db import get_db
 from .domains import (
     available_domains,
+    domain_usable_by,
+    dashboard_hostname,
     binding_hostname,
     blocked_domain_names,
     domain_root_owner,
@@ -38,7 +40,10 @@ from .git_service import (
     GitError,
     check_repository_host,
     clone_repository,
+    create_deploy_key,
     display_repo_url,
+    normalize_repo_url,
+    test_repository_access,
     find_index_folders,
     repo_name_from_url,
     repository_commit,
@@ -393,6 +398,8 @@ def validate_site_domains(
     blocked = blocked_domain_names(database)
     allowed_blocked_domain_ids = set(allowed_blocked_domain_ids)
     for domain in domains:
+        if domain["id"] not in allowed_blocked_domain_ids and not domain_usable_by(domain, g.user):
+            raise ValueError("Unknown domain.")
         if (
             domain_is_blocked(domain["name"], blocked)
             and domain["id"] not in allowed_blocked_domain_ids
@@ -424,6 +431,8 @@ def validate_site_bindings(
     site_stub = {"slug": site_slug}
     for binding in bindings:
         domain = binding["domain"]
+        if domain["id"] not in allowed_blocked_domain_ids and not domain_usable_by(domain, g.user):
+            raise ValueError("Unknown domain.")
         if (
             domain_is_blocked(domain["name"], blocked)
             and domain["id"] not in allowed_blocked_domain_ids
@@ -599,8 +608,23 @@ def dashboard():
         repository["id"]: repository_update_display(repository)
         for repository in repositories
     }
+    # Which sites and apps each source feeds (named in the list and in the
+    # warning before it is removed).
+    repository_sites = {repository["id"]: [] for repository in repositories}
+    if active_view == "sources" and repositories:
+        for row in database.execute(
+            f"""
+            SELECT id, name, kind, status, repository_id FROM sites
+            WHERE repository_id IN ({",".join("?" for _ in repositories)})
+            ORDER BY name COLLATE NOCASE
+            """,
+            tuple(repository["id"] for repository in repositories),
+        ).fetchall():
+            repository_sites[row["repository_id"]].append(row)
     return render_template(
         "dashboard.html",
+        repository_sites=repository_sites,
+        deploy_key=deploy_public_key() if active_view == "sources" else None,
         title={"sites": "Sites", "apps": "Apps"}.get(active_view, "Sources"),
         sites=sites,
         repositories=repositories,
@@ -711,8 +735,8 @@ def analytics():
 def inspect_repository():
     validate_csrf()
     database = get_db()
-    raw_url = request.form.get("repository_url", "")
-    branch = request.form.get("branch", "").strip() or None
+    raw_url, branch_in_url = normalize_repo_url(request.form.get("repository_url", ""))
+    branch = request.form.get("branch", "").strip() or branch_in_url
 
     try:
         if branch and len(branch) > 200:
@@ -883,8 +907,12 @@ def account():
     if request.method == "POST":
         validate_csrf()
         name = " ".join((request.form.get("display_name") or "").split())
+        from .activity import is_reserved_name
+
         if len(name) > 100:
             flash("Names can be at most 100 characters.", "error")
+        elif is_reserved_name(name):
+            flash("That name is reserved for WebManager itself. Choose another.", "error")
         else:
             database.execute("UPDATE users SET display_name = ? WHERE id = ?", (name or None, g.user["id"]))
             database.commit()
@@ -893,8 +921,24 @@ def account():
     from .plans import plan_for
 
     user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
+    owner = app_limits.owner_caps(database, user["id"], current_app.config)
+    own = [
+        {**dict(row), "record": own_domains.record(row),
+         "removal_warning": own_domains.removal_warning(database, row["id"]),
+         "sites": own_domains.affected_sites(database, row["id"])}
+        for row in database.execute(
+            "SELECT * FROM domains WHERE owner_user_id = ? ORDER BY name COLLATE NOCASE", (user["id"],)
+        ).fetchall()
+    ]
     return render_template(
         "account.html",
+        own_domains=own,
+        domain_allowance=own_domains.allowance(database, user),
+        point_to=dashboard_hostname(),
+        app_caps=app_limits.caps(current_app.config, bool(user["is_admin"]), owner),
+        custom_app_caps=not user["is_admin"] and (
+            user["app_max_memory_mb"] is not None or user["app_max_cpus"] is not None
+        ),
         title="Your account",
         user=user,
         plan=None if user["is_admin"] else plan_for(database, user),
@@ -903,6 +947,59 @@ def account():
             user[column] is not None for column in ("max_sites", "max_sources", "max_apps")
         ),
     )
+
+
+def _own_domain(domain_id: int):
+    """A domain on someone's own account, for its owner or a super admin
+    (404 for anyone else, so it can't be found by guessing)."""
+    domain = get_db().execute(
+        "SELECT * FROM domains WHERE id = ? AND owner_user_id IS NOT NULL", (domain_id,)
+    ).fetchone()
+    if domain is None or not (g.user["is_admin"] or domain["owner_user_id"] == g.user["id"]):
+        abort(404)
+    return domain
+
+
+@bp.post("/account/domains")
+@login_required
+def add_own_domain():
+    validate_csrf()
+    database = get_db()
+    try:
+        own_domains.add(database, g.user, request.form.get("domain", ""))
+    except ValueError as exc:
+        flash(str(exc), "error")
+    except sqlite3.IntegrityError:
+        database.rollback()
+        flash("That domain has already been added.", "error")
+    else:
+        database.commit()
+        flash("Added. Now prove it's yours with the DNS record shown below.", "success")
+    return redirect(url_for("deployments.account") + "#domains")
+
+
+@bp.post("/account/domains/<int:domain_id>/verify")
+@login_required
+def verify_own_domain(domain_id):
+    validate_csrf()
+    database = get_db()
+    domain = _own_domain(domain_id)
+    ok, message = own_domains.verify(database, domain)
+    database.commit()
+    flash(message, "success" if ok else "error")
+    return redirect(url_for("deployments.account") + "#domains")
+
+
+@bp.post("/account/domains/<int:domain_id>/delete")
+@login_required
+def remove_own_domain(domain_id):
+    validate_csrf()
+    database = get_db()
+    domain = _own_domain(domain_id)
+    outcomes = own_domains.release(database, domain["id"], current_app.extensions.get("runtime_manager"))
+    moved = own_domains.summary_outcomes(outcomes)
+    flash(f"Removed {domain['name']}." + (f" {moved}." if moved else ""), "success")
+    return redirect(url_for("deployments.account") + "#domains")
 
 
 def deploy_public_key() -> str | None:
@@ -919,6 +1016,50 @@ def deploy_public_key() -> str | None:
         if key.startswith(("ssh-", "ecdsa-")) and len(key) < 2000 and "\n" not in key:
             return key
     return None
+
+
+@bp.post("/sources/test")
+@login_required
+def test_source():
+    """Can this server read a repository? Answers in plain words; as JSON for
+    the Sources page's Test connection button, else as a message."""
+    validate_csrf()
+    url, branch_in_url = normalize_repo_url(request.form.get("repository_url", ""))
+    branch = request.form.get("branch", "").strip() or branch_in_url
+    try:
+        if branch and len(branch) > 200:
+            raise GitError("Branch names are at most 200 characters.")
+        url = validate_repo_url(url)
+        if not g.user["is_admin"]:
+            check_repository_host(url)
+        result = test_repository_access(url, branch)
+    except GitError as exc:
+        result = {"ok": False, "message": str(exc), "default_branch": None, "branches": []}
+    result["url"] = display_repo_url(url) if url else ""
+    result["branch"] = branch or result.get("default_branch")
+    if request.accept_mimetypes.best == "application/json":
+        return jsonify(result)
+    flash(result["message"], "success" if result["ok"] else "error")
+    return redirect(url_for("deployments.dashboard", view="sources") + "#connect")
+
+
+@bp.post("/sources/deploy-key")
+@login_required
+def make_deploy_key():
+    """Super admins: give the server an SSH key for private repositories."""
+    validate_csrf()
+    if not g.user["is_admin"]:
+        abort(403)
+    import os
+
+    try:
+        create_deploy_key(Path(os.environ.get("HOME") or current_app.instance_path))
+    except GitError as exc:
+        flash(f"Could not make the deploy key: {exc}", "error")
+    else:
+        flash("The server has a deploy key now. Add it to each private repository as a read-only deploy key.",
+              "success")
+    return redirect(url_for("deployments.dashboard", view="sources") + "#private")
 
 
 @bp.get("/new")
@@ -1549,8 +1690,10 @@ def app_resources(site_id):
     manifest_memory = manifest["memory_mb"] if manifest else None
     config = current_app.config
     is_admin_user = bool(g.user["is_admin"])
-    limits_cap = app_limits.caps(config, is_admin_user)
-    default_values = app_limits.defaults(config, manifest_memory)
+    # The owner's plan (or custom caps) bound what anyone but a super admin sets.
+    owner = app_limits.owner_caps(get_db(), site["user_id"], config)
+    limits_cap = app_limits.caps(config, is_admin_user, owner)
+    default_values = app_limits.defaults(config, manifest_memory, owner)
     current = {
         "memory_mb": site["app_memory_mb"],
         "cpus": site["app_cpus"],
@@ -1599,9 +1742,17 @@ def app_resources(site_id):
     if is_admin_user:
         app_sites = get_db().execute("SELECT * FROM sites WHERE kind = 'app'").fetchall()
         allocation = app_limits.allocation(app_sites, config)
+    # Set before the owner's plan was lowered: it keeps running as it is, but
+    # can only be brought down (parse_form refuses a new value over the cap).
+    over_cap = {
+        key: current[key]
+        for key in ("memory_mb", "cpus")
+        if current[key] is not None and float(current[key]) > float(limits_cap[key])
+    }
     return render_template(
         "app_resources.html",
         title=f"Resources for {site['name']}",
+        over_cap=over_cap,
         site=site,
         shown=shown,
         defaults=default_values,
@@ -1619,15 +1770,47 @@ def app_resources(site_id):
 @bp.get("/docs")
 @login_required
 def docs():
+    database = get_db()
+    user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
+    owner = app_limits.owner_caps(database, user["id"], current_app.config)
     return render_template(
         "docs.html",
         title="Docs",
+        examples=doc_examples(),
+        quota=quotas.summary(database, user["id"]),
+        app_caps=app_limits.caps(current_app.config, bool(user["is_admin"]), owner),
+        domain_allowance=own_domains.allowance(database, user),
+        site_domains=available_domains(database),
+        point_to=dashboard_hostname(),
+        max_repository_mb=int(current_app.config.get("MAX_REPOSITORY_BYTES") or 0) // (1024 * 1024),
         apps_enabled=bool(current_app.config.get("APPS_ENABLED")),
         can_host_apps=can_host_apps(),
         deploy_key=deploy_public_key(),
         mesh_configured=bool(current_app.extensions["mesh_hub"].urls),
         replica_configured=current_app.extensions["replication_manager"].is_replica,
     )
+
+
+EXAMPLES_ROOT = Path(__file__).resolve().parent / "doc_examples"
+EXAMPLE_ORDER = {
+    "static": ("index.html", "about/index.html", "404.html", "style.css"),
+    "node": ("Dockerfile", "webmanager.json", "server.js", "package.json", ".dockerignore"),
+    "python": ("Dockerfile", "webmanager.json", "app.py", "requirements.txt", ".dockerignore"),
+}
+
+
+def doc_examples() -> dict:
+    """{"static"|"node"|"python": [(path, text)]}: the example projects in
+    webmanager/doc_examples, shown on the Docs page exactly as tested."""
+    examples = {}
+    for name, files in EXAMPLE_ORDER.items():
+        examples[name] = []
+        for relative in files:
+            try:
+                examples[name].append((relative, (EXAMPLES_ROOT / name / relative).read_text(encoding="utf-8")))
+            except OSError:
+                continue
+    return examples
 
 
 @bp.get("/sites/<int:site_id>")
@@ -1663,7 +1846,8 @@ def site_detail(site_id):
         uptime=uptime_summary(database, site_id),
         app_limits=(
             app_limits.effective(
-                site, current_app.config, (manifest or {}).get("memory_mb")
+                site, current_app.config, (manifest or {}).get("memory_mb"),
+                app_limits.owner_caps(database, site["user_id"], current_app.config),
             )
             if manifest is not None or site["kind"] == "app"
             else None

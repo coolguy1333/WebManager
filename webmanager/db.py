@@ -273,6 +273,7 @@ def migrate_structure(database, local_defaults=False):
     plans.ensure_table(database)
     plans.seed(database)
     _migrate_repositories(database)
+    _migrate_domain_owners(database)
     if local_defaults:
         _migrate_domains(database)
         _migrate_dashboard_domains(database)
@@ -392,8 +393,9 @@ def _migrate_sites(database):
         ON sites(domain_id) WHERE use_domain_root = 1 AND domain_id IS NOT NULL
         """
     )
+    # Only a shared domain: never someone's own.
     default = database.execute(
-        "SELECT id FROM domains ORDER BY is_default DESC, id LIMIT 1"
+        "SELECT id FROM domains WHERE owner_user_id IS NULL ORDER BY is_default DESC, id LIMIT 1"
     ).fetchone()
     if default is not None:
         database.execute(
@@ -453,6 +455,19 @@ def _migrate_site_domain_aliases(database):
     )
 
 
+def _migrate_domain_owners(database):
+    """2.1.0: a domain can belong to one account (NULL = shared, as every
+    domain was before) and must be proved with a DNS record before use.
+    No foreign key: deleting the account must never turn its domains shared;
+    own_domains.release_account() removes them first."""
+    columns = {row["name"] for row in database.execute("PRAGMA table_info(domains)").fetchall()}
+    for column, definition in (("owner_user_id", "INTEGER"),
+                               ("verify_token", "TEXT"), ("verified_at", "TEXT")):
+        if column not in columns:
+            database.execute(f"ALTER TABLE domains ADD COLUMN {column} {definition}")
+    database.execute("CREATE INDEX IF NOT EXISTS domains_owner_idx ON domains(owner_user_id)")
+
+
 def _migrate_domains(database):
     initialized = database.execute(
         "SELECT value FROM app_settings WHERE key = 'domain_defaults_initialized'"
@@ -479,7 +494,7 @@ def _migrate_domains(database):
             (
                 row
                 for row in database.execute(
-                    "SELECT id, name FROM domains ORDER BY id"
+                    "SELECT id, name FROM domains WHERE owner_user_id IS NULL ORDER BY id"
                 ).fetchall()
                 if not any(
                     row["name"] == denied

@@ -1076,7 +1076,7 @@ class AppHostingTests(unittest.TestCase):
         response = self.client.get("/docs")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"webmanager.json", response.data)
-        self.assertIn(b"Make your project an app", response.data)
+        self.assertIn(b"What an app needs", response.data)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ from flask import Flask, render_template, request, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import (
-    activity, admin, auth, backups, data_replication, db, deployments, domains, hooks, mesh,
+    activity, admin, auth, backups, config_sync, data_replication, db, deployments, domains, hooks, mesh,
     notifications, replication, watchdog,
 )
 from .data_replication import DataReplicationManager
@@ -231,10 +231,13 @@ def create_app(test_config=None):
     activity.register(app)
     app.register_blueprint(replication.bp)
     app.register_blueprint(data_replication.bp)
+    app.register_blueprint(config_sync.bp)
     replication_manager = ReplicationManager(app, app.config["REPLICA_OF"], app.config["MESH_TOKEN"])
     app.extensions["replication_manager"] = replication_manager
     data_replication_manager = DataReplicationManager(app, app.config["REPLICA_OF"], app.config["MESH_TOKEN"])
     app.extensions["data_replication_manager"] = data_replication_manager
+    config_sync_manager = config_sync.ConfigSyncManager(app, app.config["REPLICA_OF"], app.config["MESH_TOKEN"])
+    app.extensions["config_sync_manager"] = config_sync_manager
     replication.register_write_forwarding(app)
 
     @app.template_filter("ago")
@@ -402,6 +405,7 @@ def create_app(test_config=None):
             )
             replication_manager.start()
             data_replication_manager.start()
+            config_sync_manager.start()
             runtime.restore_gateway()
         else:
             runtime.restore_sites()

@@ -73,7 +73,12 @@ LABELS = {
     "admin.default_plan": "Changed the default plan",
     "admin.delete_plan": "Deleted a plan",
     "deployments.deploy_choice": "Deployed a site or app",
+    "deployments.test_source": "Tested a Git source",
+    "deployments.make_deploy_key": "Made the server's deploy key",
     "deployments.account": "Changed their own name",
+    "deployments.add_own_domain": "Added an own domain",
+    "deployments.verify_own_domain": "Verified an own domain",
+    "deployments.remove_own_domain": "Removed an own domain",
     "admin.save_settings": "Changed WebManager's settings",
     "admin.update_default_limits": "Changed the default limits",
     "admin.sync_replication": "Synced settings from the primary",
@@ -81,6 +86,17 @@ LABELS = {
     "auth.logout": "Signed out",
 }
 SKIPPED_BLUEPRINTS = {"mesh", "replication", "data_replication", "hooks"}
+
+
+def is_reserved_name(name) -> bool:
+    """Whether a display name would pass for WebManager itself (the actor of
+    everything it does by itself): "WebManager", "web manager", "WEB-MANAGER",
+    with invisible or look-alike characters, in any case."""
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKC", str(name or "")).casefold()
+    letters = "".join(character for character in folded if character.isalnum())
+    return letters == SYSTEM.casefold()
 
 
 def _label(endpoint: str) -> str:
@@ -156,13 +172,24 @@ def _after(app, response):
 
 
 def recent(database, limit=100, offset=0, query=""):
+    """Entries, newest first, each with the account's current email and
+    username (account_email, account_username): the stored actor name is
+    whatever display name the person had, which they choose themselves."""
     where, parameters = "", []
     if query:
-        where = "WHERE actor LIKE ? OR action LIKE ? OR detail LIKE ? OR path LIKE ?"
+        where = (
+            "WHERE activity.actor LIKE ? OR activity.action LIKE ? OR activity.detail LIKE ? "
+            "OR activity.path LIKE ? OR users.email LIKE ? OR users.username LIKE ?"
+        )
         like = f"%{query}%"
-        parameters = [like, like, like, like]
+        parameters = [like] * 6
     rows = database.execute(
-        f"SELECT * FROM activity {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+        f"""
+        SELECT activity.*, users.email AS account_email, users.username AS account_username,
+               users.id AS account_id
+        FROM activity LEFT JOIN users ON users.id = activity.user_id
+        {where} ORDER BY activity.id DESC LIMIT ? OFFSET ?
+        """,
         (*parameters, limit + 1, offset),
     ).fetchall()
     return rows[:limit], len(rows) > limit

@@ -58,7 +58,7 @@ document.querySelector("[data-history-back]")?.addEventListener("click", () => {
   window.history.back();
 });
 
-document.querySelectorAll("[data-copy]").forEach((button) => {
+document.querySelectorAll("[data-copy]:not([data-copy=''])").forEach((button) => {
   button.addEventListener("click", async () => {
     const original = button.textContent;
     try {
@@ -841,6 +841,11 @@ if (docTopics.length) {
   };
   openFromHash();
   window.addEventListener("hashchange", openFromHash);
+  // A contents link to the topic already in the address bar fires no
+  // hashchange: open it anyway.
+  document.querySelectorAll('.docs a[href^="#"]').forEach((link) => {
+    link.addEventListener("click", () => window.setTimeout(openFromHash, 0));
+  });
   const empty = document.querySelector("[data-doc-empty]");
   const groups = [...document.querySelectorAll(".doc-group")];
   docSearch?.addEventListener("input", () => {
@@ -1051,7 +1056,7 @@ document.querySelectorAll("[data-health]").forEach((panel) => {
 // ---------- Copy buttons ----------
 document.querySelectorAll("[data-copy]").forEach((button) => {
   button.addEventListener("click", async () => {
-    const source = button.closest(".copy-row, [data-copy-scope]")?.querySelector("[data-copy-source]");
+    const source = button.closest(".copy-row, .doc-file, [data-copy-scope]")?.querySelector("[data-copy-source]");
     if (!source) return;
     const text = source.textContent.trim();
     try {
@@ -1068,5 +1073,56 @@ document.querySelectorAll("[data-copy]").forEach((button) => {
     const label = button.textContent;
     button.textContent = "Copied";
     window.setTimeout(() => { button.textContent = label; }, 1500);
+  });
+});
+
+// ---------- Sources: Test connection ----------
+document.querySelectorAll("[data-source-form]").forEach((form) => {
+  const button = form.querySelector("[data-source-test]");
+  const box = form.querySelector("[data-source-result]");
+  const urlField = form.querySelector("[data-source-url]");
+  const branchField = form.querySelector("[data-source-branch]");
+  if (!button || !box || !urlField) return;
+  const show = (ok, title, text) => {
+    box.hidden = false;
+    box.className = `alert ${ok ? "success" : "error"}`;
+    box.replaceChildren();
+    const body = document.createElement("div");
+    body.className = "alert-body";
+    const strong = document.createElement("strong");
+    strong.textContent = title;
+    body.append(strong, document.createTextNode(text));
+    box.append(body);
+  };
+  button.addEventListener("click", async (event) => {
+    event.preventDefault();
+    if (!urlField.value.trim()) {
+      show(false, "Paste an address first", "For example https://github.com/you/project.");
+      urlField.focus();
+      return;
+    }
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = "Testing…";
+    try {
+      const response = await fetch(button.formAction, {
+        method: "POST",
+        body: new FormData(form),
+        headers: { Accept: "application/json" },
+        credentials: "same-origin",
+      });
+      const result = await response.json();
+      if (result.ok) {
+        show(true, "It works", ` ${result.message}`);
+        if (branchField && !branchField.value && result.branch) branchField.placeholder = result.branch;
+      } else {
+        show(false, "WebManager can't read it", ` ${result.message}`);
+      }
+    } catch {
+      show(false, "The test didn't finish", " Check your connection and try again.");
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
   });
 });

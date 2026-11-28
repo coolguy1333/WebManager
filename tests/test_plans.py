@@ -173,7 +173,170 @@ class ManagePlansTests(Case):
         self.assertIn('name="role"', people)
 
 
+class PerAppCapsTests(Case):
+    """A plan (or one person's custom caps) sets the most memory and CPU its
+    people may give one app; blank means the server's setting."""
+
+    def caps(self, user_id):
+        from webmanager import app_limits
+
+        with self.app.app_context():
+            return app_limits.owner_caps(self.db(), user_id, self.app.config)
+
+    def test_the_server_setting_by_default(self):
+        self.assertEqual(self.caps(self.bob), {"memory_mb": self.app.config["APP_MAX_MEMORY_MB"],
+                                                "cpus": float(self.app.config["APP_MAX_CPUS"])})
+        self.assertIsNone(self.caps(self.root), "super admins: only the machine")
+
+    def test_the_plan_then_the_person(self):
+        basic = self.plan_id("Basic")
+        self.post(f"/admin/plans/{basic}", name="Basic", max_sites="3", max_sources="2", max_apps="1",
+                  max_app_memory_mb="512", max_app_cpus="0.5")
+        self.assertEqual(self.caps(self.bob), {"memory_mb": 512, "cpus": 0.5})
+        self.post(f"/admin/users/{self.bob}", is_active="on", role="member", plan_id="", username="bob",
+                  display_name="Bob", max_sites="", max_sources="", max_apps="",
+                  max_app_memory_mb="1024", max_app_cpus="")
+        self.assertEqual(self.caps(self.bob), {"memory_mb": 1024, "cpus": 0.5})
+
+    def test_bad_values_are_refused(self):
+        basic = self.plan_id("Basic")
+        for memory, cpus, message in (("10", "", "Memory per app"), ("", "500", "CPUs per app"),
+                                      ("lots", "", "Memory per app"), ("9999999", "", "what this server has")):
+            with self.subTest(memory=memory, cpus=cpus):
+                _response, page = self.post(f"/admin/plans/{basic}", name="Basic", max_sites="3", max_sources="2",
+                                            max_apps="1", max_app_memory_mb=memory, max_app_cpus=cpus)
+                self.assertIn(message, page)
+
+    def test_the_resources_page_holds_people_to_their_plan(self):
+        from unittest.mock import patch
+
+        from webmanager import app_limits
+
+        basic = self.plan_id("Basic")
+        with self.app.app_context():
+            database = self.db()
+            database.execute("UPDATE plans SET max_app_memory_mb = 300, max_app_cpus = 0.25, can_host_apps = 1 WHERE id = ?",
+                             (basic,))
+            repository = database.execute(
+                "INSERT INTO repositories (user_id, name, url, local_path) VALUES (?, 'r', 'u', '/x')", (self.bob,)
+            ).lastrowid
+            site = database.execute(
+                """INSERT INTO sites (user_id, repository_id, name, slug, folder, document_root, index_file, port,
+                   nginx_config, status, kind) VALUES (?, ?, 'A', 'a', '.', '/x', '', 8200, '', 'stopped', 'app')""",
+                (self.bob, repository),
+            ).lastrowid
+            database.commit()
+        self.app.config["APPS_ENABLED"] = True
+        self.login_user(self.bob)
+        with patch.object(app_limits, "host_capacity", return_value={"memory_mb": 8192, "cpus": 8}):
+            _response, page = self.post(f"/sites/{site}/resources", memory_mb="2048", cpus="", pids="")
+            self.assertIn("Memory must be between 64 and 300 MB", page)
+            _response, page = self.post(f"/sites/{site}/resources", memory_mb="", cpus="1", pids="")
+            self.assertIn("CPU must be between 0.1 and 0.25 CPUs", page)
+            self.post(f"/sites/{site}/resources", memory_mb="256", cpus="0.25", pids="")
+        with self.app.app_context():
+            row = self.db().execute("SELECT app_memory_mb, app_cpus FROM sites WHERE id = ?", (site,)).fetchone()
+        self.assertEqual((row["app_memory_mb"], row["app_cpus"]), (256, 0.25))
+
+    def test_an_apps_default_memory_never_passes_the_cap(self):
+        from webmanager import app_limits
+
+        limits = app_limits.defaults(self.app.config, 2048, {"memory_mb": 300, "cpus": 0.25})
+        self.assertEqual(limits["memory_mb"], 300)
+        self.assertLessEqual(limits["cpus"], 0.25)
+
+
+class PerAppCapsUpgradeTests(Case):
+    def test_upgrading_seeds_existing_plans_with_todays_server_caps(self):
+        from webmanager import db as db_module
+
+        with self.app.app_context():
+            database = self.db()
+            # A 2.0.0 database: plans without the two columns.
+            database.executescript("""
+                CREATE TABLE plans_old AS SELECT id, name, max_sites, max_apps, max_sources, can_host_apps,
+                    position, created_at FROM plans;
+                DROP TABLE plans;
+                ALTER TABLE plans_old RENAME TO plans;
+            """)
+            self.app.config["APP_MAX_MEMORY_MB"] = 1536
+            self.app.config["APP_MAX_CPUS"] = 1.5
+            db_module.migrate_structure(database)
+            rows = database.execute("SELECT DISTINCT max_app_memory_mb, max_app_cpus FROM plans").fetchall()
+        self.assertEqual([tuple(row) for row in rows], [(1536, 1.5)])
+
+    def test_blank_means_the_server_setting(self):
+        basic = self.plan_id("Basic")
+        self.post(f"/admin/plans/{basic}", name="Basic", max_sites="3", max_sources="2", max_apps="1",
+                  max_app_memory_mb="", max_app_cpus="")
+        with self.app.app_context():
+            row = self.db().execute("SELECT max_app_memory_mb, max_app_cpus FROM plans WHERE id = ?", (basic,)).fetchone()
+        self.assertEqual((row[0], row[1]), (0, 0))
+        from webmanager import app_limits
+
+        with self.app.app_context():
+            caps = app_limits.owner_caps(self.db(), self.bob, self.app.config)
+        self.assertEqual(caps["memory_mb"], self.app.config["APP_MAX_MEMORY_MB"])
+
+
+class OverCapTests(Case):
+    def test_an_app_over_its_new_cap_keeps_running_and_says_so(self):
+        from unittest.mock import patch
+
+        from webmanager import app_limits
+
+        with self.app.app_context():
+            database = self.db()
+            database.execute("UPDATE plans SET max_app_memory_mb = 256, max_app_cpus = 0.5, can_host_apps = 1")
+            repository = database.execute(
+                "INSERT INTO repositories (user_id, name, url, local_path) VALUES (?, 'r', 'u', '/x')", (self.bob,)
+            ).lastrowid
+            site = database.execute(
+                """INSERT INTO sites (user_id, repository_id, name, slug, folder, document_root, index_file, port,
+                   nginx_config, status, kind, app_memory_mb, app_cpus)
+                   VALUES (?, ?, 'A', 'a', '.', '/x', '', 8201, '', 'running', 'app', 1024, 1)""",
+                (self.bob, repository),
+            ).lastrowid
+            database.commit()
+            limits = app_limits.effective(
+                database.execute("SELECT * FROM sites WHERE id = ?", (site,)).fetchone(), self.app.config, None,
+                app_limits.owner_caps(database, self.bob, self.app.config),
+            )
+        self.assertEqual(limits["memory_mb"], 1024, "it keeps what it had")
+        self.app.config["APPS_ENABLED"] = True
+        self.login_user(self.bob)
+        with patch.object(app_limits, "host_capacity", return_value={"memory_mb": 8192, "cpus": 8}):
+            page = html.unescape(self.client.get(f"/sites/{site}/resources").get_data(as_text=True))
+            self.assertIn("higher than its owner's plan now allows", page)
+            self.assertIn("Memory is 1024 MB; the plan allows 256 MB", page)
+            _response, page = self.post(f"/sites/{site}/resources", memory_mb="2048", cpus="1", pids="")
+            self.assertIn("Memory must be between 64 and 256 MB", page)
+            # Unchanged is fine (keeps running); lowering is fine.
+            self.post(f"/sites/{site}/resources", memory_mb="1024", cpus="0.5", pids="")
+        with self.app.app_context():
+            row = self.db().execute("SELECT app_memory_mb, app_cpus FROM sites WHERE id = ?", (site,)).fetchone()
+        self.assertEqual((row[0], row[1]), (1024, 0.5))
+
+
 class AccountPageTests(Case):
+    def test_shows_your_effective_app_caps(self):
+        self.app.config["APPS_ENABLED"] = True
+        with self.app.app_context():
+            database = self.db()
+            database.execute("UPDATE plans SET can_host_apps = 1, max_app_memory_mb = 700, max_app_cpus = 0.75")
+            database.execute("UPDATE users SET app_max_cpus = 1.25 WHERE id = ?", (self.bob,))
+            database.commit()
+        self.login_user(self.bob)
+        from unittest.mock import patch
+
+        from webmanager import app_limits
+
+        with patch.object(app_limits, "host_capacity", return_value={"memory_mb": 8192, "cpus": 8}):
+            page = html.unescape(self.client.get("/account").get_data(as_text=True))
+        self.assertIn("up to 700 MB", page)
+        self.assertIn("up to 1.25", page)
+        self.assertIn("set for you by an administrator", page)
+
     def test_shows_your_plan_and_usage_and_saves_your_name(self):
         self.login_user(self.bob)
         page = html.unescape(self.client.get("/account").get_data(as_text=True))
