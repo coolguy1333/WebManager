@@ -897,8 +897,13 @@ def account():
     from .plans import plan_for
 
     user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
+    owner = app_limits.owner_caps(database, user["id"], current_app.config)
     return render_template(
         "account.html",
+        app_caps=app_limits.caps(current_app.config, bool(user["is_admin"]), owner),
+        custom_app_caps=not user["is_admin"] and (
+            user["app_max_memory_mb"] is not None or user["app_max_cpus"] is not None
+        ),
         title="Your account",
         user=user,
         plan=None if user["is_admin"] else plan_for(database, user),
@@ -1553,8 +1558,10 @@ def app_resources(site_id):
     manifest_memory = manifest["memory_mb"] if manifest else None
     config = current_app.config
     is_admin_user = bool(g.user["is_admin"])
-    limits_cap = app_limits.caps(config, is_admin_user)
-    default_values = app_limits.defaults(config, manifest_memory)
+    # The owner's plan (or custom caps) bound what anyone but a super admin sets.
+    owner = app_limits.owner_caps(get_db(), site["user_id"], config)
+    limits_cap = app_limits.caps(config, is_admin_user, owner)
+    default_values = app_limits.defaults(config, manifest_memory, owner)
     current = {
         "memory_mb": site["app_memory_mb"],
         "cpus": site["app_cpus"],
@@ -1603,9 +1610,17 @@ def app_resources(site_id):
     if is_admin_user:
         app_sites = get_db().execute("SELECT * FROM sites WHERE kind = 'app'").fetchall()
         allocation = app_limits.allocation(app_sites, config)
+    # Set before the owner's plan was lowered: it keeps running as it is, but
+    # can only be brought down (parse_form refuses a new value over the cap).
+    over_cap = {
+        key: current[key]
+        for key in ("memory_mb", "cpus")
+        if current[key] is not None and float(current[key]) > float(limits_cap[key])
+    }
     return render_template(
         "app_resources.html",
         title=f"Resources for {site['name']}",
+        over_cap=over_cap,
         site=site,
         shown=shown,
         defaults=default_values,
@@ -1667,7 +1682,8 @@ def site_detail(site_id):
         uptime=uptime_summary(database, site_id),
         app_limits=(
             app_limits.effective(
-                site, current_app.config, (manifest or {}).get("memory_mb")
+                site, current_app.config, (manifest or {}).get("memory_mb"),
+                app_limits.owner_caps(database, site["user_id"], current_app.config),
             )
             if manifest is not None or site["kind"] == "app"
             else None

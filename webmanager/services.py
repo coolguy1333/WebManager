@@ -280,7 +280,8 @@ class RuntimeManager:
         commit = database.execute(
             "SELECT current_commit FROM repositories WHERE id = ?", (site["repository_id"],)
         ).fetchone()["current_commit"]
-        limits = app_limits.effective(site, self.app.config, manifest["memory_mb"])
+        owner = app_limits.owner_caps(database, site["user_id"], self.app.config)
+        limits = app_limits.effective(site, self.app.config, manifest["memory_mb"], owner)
         image = runtime.image_name(site_id, (commit or "manual")[:12])
         name = runtime.container_name(site_id)
         previous_name = runtime.container_name(site_id, "-previous")
@@ -318,7 +319,7 @@ class RuntimeManager:
                     "SELECT app_memory_mb, app_cpus, app_pids FROM sites WHERE id = ?", (site_id,)
                 ).fetchone()
                 if fresh is not None:
-                    limits = app_limits.effective(fresh, self.app.config, manifest["memory_mb"])
+                    limits = app_limits.effective(fresh, self.app.config, manifest["memory_mb"], owner)
                 runtime.remove(previous_name)
                 previous = None
                 if current is not None:
@@ -415,7 +416,8 @@ class RuntimeManager:
             if info is None or info["State"]["Status"] != "running":
                 return "saved"
             limits = app_limits.effective(
-                site, self.app.config, app_limits.manifest_memory(site, self.app.config)
+                site, self.app.config, app_limits.manifest_memory(site, self.app.config),
+                app_limits.owner_caps(database, site["user_id"], self.app.config),
             )
             try:
                 runtime.update_limits(
