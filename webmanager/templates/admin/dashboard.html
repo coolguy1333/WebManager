@@ -927,6 +927,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
       <label class="field grow"><span>Client ID</span><input name="github_client_id" value="{{ github_app.client_id }}" maxlength="100" autocomplete="off" spellcheck="false"></label>
       <label class="field grow"><span>Client secret</span><input type="password" name="github_client_secret" maxlength="200" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if github_app.configured else '' }}"></label>
     </div>
+    <label class="field"><span>Callback URL <span class="hint">optional: only if GitHub says "redirect_uri is not associated"</span></span><input name="github_callback_url" value="{{ github_app.pinned }}" placeholder="{{ github_app.callback }}" maxlength="300" autocomplete="off" spellcheck="false"><small class="hint">Paste exactly the Authorization callback URL from your GitHub app. Sign-in with GitHub and Connect GitHub both use it.</small></label>
     <p class="hint">{{ github_app.connected }} {{ "person has" if github_app.connected == 1 else "people have" }} connected GitHub. Clearing the client ID turns this off; connected people keep their access to sources they already added until they disconnect.</p>
     <div class="actions"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button></div>
   </form>

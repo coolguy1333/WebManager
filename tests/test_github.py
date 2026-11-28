@@ -346,3 +346,19 @@ class PagesTests(GitHubBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CallbackUrlTests(GitHubBase):
+    def test_signin_and_connect_use_the_same_exact_callback_and_it_can_be_pinned(self):
+        from webmanager import accounts
+
+        self.configure()
+        with self.app.test_request_context(base_url="https://webmanager.example"):
+            self.assertEqual(accounts.github_callback_url(), github.callback_url())
+            self.assertTrue(github.callback_url().endswith("/github/callback"))
+            database = get_db()
+            github.save_settings(database, CLIENT_ID, "", "https://panel.example.com/github/callback")
+            self.assertEqual(github.callback_url(), "https://panel.example.com/github/callback")
+            self.assertEqual(accounts.github_callback_url(), "https://panel.example.com/github/callback")
+            with self.assertRaises(ValueError):
+                github.save_settings(database, CLIENT_ID, "", "https://evil.example/elsewhere")

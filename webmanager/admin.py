@@ -1462,6 +1462,7 @@ def _github_app_view(database):
     return {
         "configured": configured is not None,
         "client_id": (get_setting(database, github.CLIENT_ID_SETTING) or ""),
+        "pinned": (get_setting(database, github.CALLBACK_SETTING) or ""),
         "callback": callback,
         "homepage": callback.rsplit("/github/", 1)[0] if callback else "",
         "connected": database.execute("SELECT COUNT(*) FROM users WHERE github_token IS NOT NULL").fetchone()[0],
@@ -1480,7 +1481,8 @@ def github_settings():
     database = get_db()
     try:
         github.save_settings(database, request.form.get("github_client_id", ""),
-                             request.form.get("github_client_secret", ""))
+                             request.form.get("github_client_secret", ""),
+                             request.form.get("github_callback_url", ""))
     except ValueError as exc:
         flash(str(exc), "error")
     else:
