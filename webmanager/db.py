@@ -274,6 +274,7 @@ def migrate_structure(database, local_defaults=False):
     plans.seed(database)
     _migrate_repositories(database)
     _migrate_domain_owners(database)
+    _migrate_domain_access(database)
     from . import github
 
     github.ensure_columns(database)
@@ -481,6 +482,34 @@ def _migrate_domain_owners(database):
         if column not in columns:
             database.execute(f"ALTER TABLE domains ADD COLUMN {column} {definition}")
     database.execute("CREATE INDEX IF NOT EXISTS domains_owner_idx ON domains(owner_user_id)")
+
+
+def _migrate_domain_access(database):
+    """2.10: who may use each shared domain. 'everyone' (what every existing
+    domain gets, today's behaviour), 'admins' (super admins only) or 'chosen'
+    (the administrators' teams and people listed in domain_access)."""
+    columns = {row["name"] for row in database.execute("PRAGMA table_info(domains)").fetchall()}
+    if "access" not in columns:
+        database.execute("ALTER TABLE domains ADD COLUMN access TEXT NOT NULL DEFAULT 'everyone'")
+    database.execute(
+        """
+        CREATE TABLE IF NOT EXISTS domain_access (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            domain_id INTEGER NOT NULL REFERENCES domains(id) ON DELETE CASCADE,
+            group_id INTEGER REFERENCES groups(id) ON DELETE CASCADE,
+            user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+            CHECK((group_id IS NOT NULL) != (user_id IS NOT NULL))
+        )
+        """
+    )
+    database.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS domain_access_group_uq ON domain_access(domain_id, group_id) "
+        "WHERE group_id IS NOT NULL"
+    )
+    database.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS domain_access_user_uq ON domain_access(domain_id, user_id) "
+        "WHERE user_id IS NOT NULL"
+    )
 
 
 def _migrate_domains(database):
