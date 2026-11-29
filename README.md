@@ -175,6 +175,7 @@ Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
 - GitHub update checks with super-admin-approved installation
 - Automatic daily backups with one-click download and a `webmanager-restore` command
 - Watchdog that restarts a dead site web server, brings back an app that stops answering, and tracks each site's uptime
+- A short getting-started guide (`/welcome`) people see once after their first sign-in, and can open again from Your account or the Docs
 - Notifications to Discord, Slack, ntfy or any webhook, with the details in the message (site down or back, failed or waiting updates, failover, failed backup, full disk)
 - Activity log of every change (who, with their account's email next to their display name, what, the outcome) and of what WebManager did by itself
 - Deploy hooks: a secret per-source address that deploys the moment you push

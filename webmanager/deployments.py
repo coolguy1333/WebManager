@@ -974,6 +974,40 @@ def _own_domain(domain_id: int):
     return domain
 
 
+@bp.get("/welcome")
+@login_required
+def welcome():
+    """The getting-started guide: shown once after the first sign-in, and
+    any time from Your account or the Docs. Opening it changes nothing."""
+    database = get_db()
+    user = g.user
+    name = (user["display_name"] or "").split()
+    first_name = name[0] if name else ((user["email"] or "").split("@")[0] or user["username"])
+    return render_template(
+        "welcome.html",
+        title="Welcome",
+        first_name=first_name,
+        show_apps=can_host_apps(),
+        github_ready=github.connect_ready(database),
+        github=github.connection(database, user["id"]),
+    )
+
+
+@bp.post("/welcome/seen")
+@login_required
+def welcome_seen():
+    """Get started / Skip for now: the guide isn't shown by itself again."""
+    validate_csrf()
+    database = get_db()
+    database.execute(
+        "UPDATE users SET welcomed_at = COALESCE(welcomed_at, CURRENT_TIMESTAMP) WHERE id = ?", (g.user["id"],)
+    )
+    database.commit()
+    if request.form.get("go") == "start":
+        return redirect(url_for("deployments.new_site"))
+    return redirect(url_for("deployments.dashboard"))
+
+
 @bp.post("/account/notifications")
 @login_required
 def save_own_notifications():

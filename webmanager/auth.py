@@ -248,7 +248,7 @@ def load_logged_in_user():
         g.user = get_db().execute(
             """
             SELECT id, username, email, display_name, picture_url,
-                   is_admin, is_active, created_at
+                   is_admin, is_active, created_at, welcomed_at
             FROM users WHERE id = ?
             """,
             (user_id,),
@@ -417,7 +417,9 @@ def google_callback():
         flash(str(exc) or "Google sign-in failed.", "error")
         return redirect(url_for("auth.login"))
 
-    destination = session.get("post_login_next") or url_for("deployments.dashboard")
+    from .accounts import landing
+
+    destination = landing(user_id, session.get("post_login_next"))
     session.clear()
     session["user_id"] = user_id
     session.permanent = True
@@ -506,7 +508,7 @@ def handoff_complete():
 
     expected_state = session.pop("handoff_state", None)
     expected_address = session.pop("handoff_address", None)
-    destination = session.pop("post_login_next", None) or url_for("deployments.dashboard")
+    next_url = session.pop("post_login_next", None)
     try:
         note = _handoff_signer().loads(request.args.get("token", ""), max_age=HANDOFF_SECONDS)
         valid = (
@@ -534,6 +536,9 @@ def handoff_complete():
         return redirect(url_for("auth.login"))
     if not user["is_admin"] and on_replica():
         return _refuse_on_replica()
+    from .accounts import landing
+
+    destination = landing(user["id"], next_url)
     session.clear()
     session["user_id"] = user["id"]
     session.permanent = True
