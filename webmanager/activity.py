@@ -77,6 +77,8 @@ LABELS = {
     "deployments.make_deploy_key": "Made the server's deploy key",
     "deployments.account": "Changed their own name",
     "deployments.add_own_domain": "Added an own domain",
+    "deployments.save_own_notifications": "Changed their own notifications",
+    "deployments.test_own_notification": "Sent themselves a test notification",
     "github.disconnect": "Disconnected GitHub",
     "sharing.create_team": "Made a team",
     "admin.signin_settings": "Changed the sign-in settings",

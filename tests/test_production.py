@@ -343,10 +343,16 @@ class WatchdogTests(Fixture):
         self.sent = []
         self.messages = []
 
-        def send(event, title, text, level="info", details=None, link=None):
-            self.sent.append((title, level))
-            self.messages.append({"event": event, "title": title, "text": text, "level": level,
-                                  "details": dict(details or []), "link": link})
+        self.owner_messages = []
+
+        def send(event, title, text, level="info", details=None, link=None, owners=(), admin=True):
+            message = {"event": event, "title": title, "text": text, "level": level,
+                       "details": dict(details or []), "link": link, "owners": list(owners)}
+            if admin:  # what the server's own webhook gets
+                self.sent.append((title, level))
+                self.messages.append(message)
+            if owners:
+                self.owner_messages.append(message)
 
         self.app.extensions["notifier"].send = send
         self.dog = watchdog.Watchdog(self.app)

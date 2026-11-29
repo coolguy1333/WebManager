@@ -147,9 +147,15 @@ class Watchdog:
         except OSError:
             pass
 
-    def _notify(self, event, title, text, level="info", details=None, link=None):
+    def _notify(self, event, title, text, level="info", details=None, link=None, owners=(), admin=True):
+        """To the server's webhook (unless ``admin`` is False) and the own
+        webhooks of ``owners`` (the people the message is about)."""
         notifier = self.app.extensions.get("notifier")
-        if notifier is not None:
+        if notifier is None:
+            return
+        if owners or not admin:
+            notifier.send(event, title, text, level, details=details, link=link, owners=owners, admin=admin)
+        else:
             notifier.send(event, title, text, level, details=details, link=link)
 
     def _link(self, path):
@@ -287,7 +293,7 @@ class Watchdog:
                         "site_back", f"{row['name']} is back", f"{names[0]} is answering again.", "ok",
                         details=[("Site", row["name"]), ("Address", names[0]),
                                  ("Down for", duration(time.time() - since) if since else None)],
-                        link=self._link(f"/sites/{row['id']}"),
+                        link=self._link(f"/sites/{row['id']}"), owners=[row["user_id"]],
                     )
                 state.update(fails=0, down=False, down_since=None)
                 continue
@@ -304,21 +310,18 @@ class Watchdog:
                 went_down.append((row, names, problem, dict(state), restarted))
         if len(went_down) == 1:
             row, names, problem, state, restarted = went_down[0]
-            self._notify(
-                "site_down", f"{row['name']} is down", f"{names[0]} is not answering ({problem}).", "error",
-                details=self._site_down_details(database, runtime, row, names, problem, state, restarted),
-                link=self._link(f"/sites/{row['id']}"),
-            )
+            self._notify_site_down(database, runtime, went_down[0], owners=[row["user_id"]])
         elif went_down:
-            listed = [f"{row['name']} ({names[0]}): {problem}" for row, names, problem, _state, _r in went_down]
-            more = len(listed) - MANY_SITES_LISTED
-            text = "\n".join(listed[:MANY_SITES_LISTED]) + (f"\nand {more} more" if more > 0 else "")
-            self._notify(
-                "site_down_many", f"{len(went_down)} sites are down",
-                f"These stopped answering in the same check:\n{text}", "error",
-                details=[("Sites down", str(len(went_down))), ("Since", _iso(time.time()))],
-                link=self._link("/?view=sites"),
-            )
+            self._notify_many_down(went_down, admin=True)
+            # Each owner hears about their own sites, on their own webhook.
+            by_owner = {}
+            for entry in went_down:
+                by_owner.setdefault(entry[0]["user_id"], []).append(entry)
+            for owner, entries in by_owner.items():
+                if len(entries) == 1:
+                    self._notify_site_down(database, runtime, entries[0], owners=[owner], admin=False)
+                else:
+                    self._notify_many_down(entries, owners=[owner], admin=False)
         for site_id in list(self._sites):
             if site_id not in seen:
                 del self._sites[site_id]
@@ -335,6 +338,25 @@ class Watchdog:
                 "DELETE FROM site_uptime WHERE day < date('now', ?)", (f"-{UPTIME_KEEP_DAYS} days",)
             )
             database.commit()
+
+    def _notify_site_down(self, database, runtime, entry, owners=(), admin=True):
+        row, names, problem, state, restarted = entry
+        self._notify(
+            "site_down", f"{row['name']} is down", f"{names[0]} is not answering ({problem}).", "error",
+            details=self._site_down_details(database, runtime, row, names, problem, state, restarted),
+            link=self._link(f"/sites/{row['id']}"), owners=owners, admin=admin,
+        )
+
+    def _notify_many_down(self, entries, owners=(), admin=True):
+        listed = [f"{row['name']} ({names[0]}): {problem}" for row, names, problem, _state, _r in entries]
+        more = len(listed) - MANY_SITES_LISTED
+        text = "\n".join(listed[:MANY_SITES_LISTED]) + (f"\nand {more} more" if more > 0 else "")
+        self._notify(
+            "site_down_many", f"{len(entries)} sites are down",
+            f"These stopped answering in the same check:\n{text}", "error",
+            details=[("Sites down", str(len(entries))), ("Since", _iso(time.time()))],
+            link=self._link("/?view=sites"), owners=owners, admin=admin,
+        )
 
     def _nginx_check(self, runtime) -> str:
         """The first line of `nginx -t`'s complaint, or that it passed."""
@@ -379,7 +401,8 @@ class Watchdog:
     def _watch_sources(self, database):
         current = {}
         for row in database.execute(
-            "SELECT id, name, url, branch, local_path, update_state, update_error, pending_commit FROM repositories"
+            "SELECT id, user_id, name, url, branch, local_path, update_state, update_error, pending_commit "
+            "FROM repositories"
         ).fetchall():
             if row["update_state"] == "failed":
                 current[f"{row['id']}:failed:{row['update_error']}"] = row
@@ -407,7 +430,7 @@ class Watchdog:
                 details=[("Source", row["name"]), ("Branch", row["branch"] or "default"),
                          ("Commit tried", (row["pending_commit"] or "")[:12] or "the newest"),
                          ("Error", scrub(row["update_error"], 500, hide=hide)), ("Sites using it", sites)],
-                link=link,
+                link=link, owners=[row["user_id"]],
             )
             return
         commit = row["pending_commit"]
@@ -424,7 +447,7 @@ class Watchdog:
             f"Revision {commit[:12]} passed its checks and waits for approval.", "info",
             details=[("Source", row["name"]), ("Commit", commit[:12]), ("Subject", scrub(subject, 300)),
                      ("Author", scrub(author, 100)), ("Sites using it", sites)],
-            link=link,
+            link=link, owners=[row["user_id"]],
         )
 
     def _watch_program_update(self):

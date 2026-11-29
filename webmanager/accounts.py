@@ -60,7 +60,7 @@ CHECK_INBOX = ("If that address can have an account here, an email is on its way
 # ---------------------------------------------------------------------------
 def ensure_columns(database):
     columns = {row["name"] for row in database.execute("PRAGMA table_info(users)").fetchall()}
-    for column in ("email_verified_at", "github_login_id"):
+    for column in ("email_verified_at", "github_login_id", "notify_webhook_url"):
         if column not in columns:
             database.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
     database.execute(

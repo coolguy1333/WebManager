@@ -18,7 +18,7 @@ from .access_control import (
     site_access_levels,
     can_delete_site,
 )
-from . import accounts, app_limits, github, own_domains, sharing
+from . import accounts, app_limits, github, notifications, own_domains, sharing
 from .watchdog import uptime_summary
 from .analytics import aggregate_analytics
 from .db import get_db
@@ -943,6 +943,7 @@ def account():
         "account.html",
         github=github.connection(database, user["id"]),
         github_install_url=github.install_url(database),
+        notify_url=notifications.user_url(database, user["id"]),
         github_ready=github.connect_ready(database),
         has_password=accounts.has_password(user),
         own_domains=own,
@@ -971,6 +972,43 @@ def _own_domain(domain_id: int):
     if domain is None or not (g.user["is_admin"] or domain["owner_user_id"] == g.user["id"]):
         abort(404)
     return domain
+
+
+@bp.post("/account/notifications")
+@login_required
+def save_own_notifications():
+    """Your own webhook, for messages about your own sites and sources."""
+    validate_csrf()
+    database = get_db()
+    try:
+        url = notifications.save_user_url(database, g.user, request.form.get("webhook_url", ""))
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("deployments.account") + "#notifications")
+    database.commit()
+    flash("Your notifications are on. Press Send a test to check the address." if url
+          else "Your notifications are off.", "success")
+    return redirect(url_for("deployments.account") + "#notifications")
+
+
+@bp.post("/account/notifications/test")
+@login_required
+def test_own_notification():
+    validate_csrf()
+    database = get_db()
+    url = notifications.user_url(database, g.user["id"])
+    if not url:
+        flash("Save a webhook address first.", "error")
+        return redirect(url_for("deployments.account") + "#notifications")
+    try:
+        if not g.user["is_admin"]:
+            notifications.check_public(url)
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("deployments.account") + "#notifications")
+    delivered, outcome = notifications.deliver(url, app=current_app, **notifications.sample_site_down(database))
+    flash(f"Test sent. {outcome}" if delivered else outcome, "success" if delivered else "error")
+    return redirect(url_for("deployments.account") + "#notifications")
 
 
 @bp.post("/account/domains")
