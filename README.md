@@ -562,7 +562,15 @@ record, straight away: a sync starts whenever a site, app, alias, domain,
 dashboard address or replica changes (and soon after WebManager starts), not
 only on the minute. Replica addresses (`replica1.<dashboard domain>`…) are
 routed to the primary's tunnel like the dashboard, and removed when the
-replica goes. WebManager also reads the routes of **every tunnel** the token
+replica goes. Two kinds of route you made yourself are left exactly as they
+are: an exact route for a replica address that sends it straight to that
+replica (another service than **Service**), and any address whose DNS record
+is a proxied CNAME to **another of your tunnels** that routes it (or is
+managed locally): that address counts as live ("through tunnel <name>"),
+and a route WebManager had made for it in its own tunnel is removed, since
+it's never used. A DNS record WebManager won't replace (say an A record) is
+reported as "its DNS record doesn't point at the tunnel", not as missing.
+WebManager also reads the routes of **every tunnel** the token
 can see: an exact route with no DNS record of its own can't be reached
 without a wildcard, so for WebManager's own tunnel it adds the proxied CNAME
 itself (and removes it again if that route goes), and for other tunnels the

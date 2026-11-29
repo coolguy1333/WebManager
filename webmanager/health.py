@@ -229,6 +229,11 @@ def check_dns(inputs):
             if row is None:
                 problems.append(f"{hostname} (not routed yet)")
             elif row["kind"] == "tunnel_dns" and not (row["rule_ok"] and row["dns_ok"]):
+                if not row["dns_ok"] and "already has a DNS record" in (row.get("last_error") or ""):
+                    # A record WebManager won't replace: not "no record".
+                    problems.append(f"{hostname} (its DNS record doesn't point at the tunnel"
+                                    f"{'' if row['rule_ok'] else ', and no tunnel route'})")
+                    continue
                 missing = " and ".join(part for part, ok in (("DNS record", row["dns_ok"]),
                                                              ("tunnel route", row["rule_ok"])) if not ok)
                 problems.append(f"{hostname} (no {missing})")
@@ -433,7 +438,8 @@ def _cloudflare_routing(database):
         if not cloudflare.enabled(database):
             return None
         rows = {row["hostname"].lower(): {"kind": row["kind"], "status": row["status"],
-                                          "rule_ok": bool(row["rule_ok"]), "dns_ok": bool(row["dns_ok"])}
+                                          "rule_ok": bool(row["rule_ok"]), "dns_ok": bool(row["dns_ok"]),
+                                          "last_error": row["last_error"]}
                 for row in database.execute("SELECT * FROM cloudflare_routes")}
         made = cloudflare.report(database) or {}
         return {"wanted": sorted(cloudflare.desired_hostnames(database)), "rows": rows,
