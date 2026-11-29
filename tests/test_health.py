@@ -129,14 +129,45 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(health.check_sign_in(self.inputs(unrestricted=True))["status"], "warn")
 
     # -- dns -----------------------------------------------------------------------------------
-    def test_dns(self):
+    def test_dns_checks_every_address_and_never_suggests_a_wildcard(self):
+        names = ["shop.wm.example", "blog.wm.example", "wm.example"]
         with patch.object(health.socket, "getaddrinfo", return_value=[(2, 1, 6, "", ("203.0.113.9", 0))]):
-            self.assertEqual(health.check_dns(self.inputs())["status"], "ok")
-        with patch.object(health.socket, "getaddrinfo", side_effect=socket.gaierror("no such host")):
-            result = health.check_dns(self.inputs())
+            ok = health.check_dns(self.inputs(served_hostnames=names))
+        self.assertEqual((ok["status"], ok["detail"]), ("ok", "All 3 addresses resolve."))
+
+        def resolve(host, *args, **kwargs):
+            if host == "blog.wm.example":
+                raise socket.gaierror("no such host")
+            return [(2, 1, 6, "", ("203.0.113.9", 0))]
+
+        with patch.object(health.socket, "getaddrinfo", side_effect=resolve):
+            result = health.check_dns(self.inputs(served_hostnames=names))
         self.assertEqual(result["status"], "warn")
-        self.assertIn("*.wm.example", result["fix"])
+        self.assertIn("blog.wm.example", result["detail"])
+        self.assertNotIn("shop.wm.example", result["detail"])
+        self.assertNotIn("*", result["detail"] + result["fix"])
+        self.assertNotIn("wildcard", (result["detail"] + result["fix"]).lower())
         self.assertEqual(health.check_dns(self.inputs(base_domain=""))["status"], "warn")
+        self.assertEqual(health.check_dns(self.inputs())["status"], "info")
+
+    def test_dns_with_cloudflare_names_each_address_missing_a_record_or_route(self):
+        routing = {"wanted": ["a.wm.example", "b.wm.example", "c.wm.example", "d.other.example"],
+                   "rows": {"a.wm.example": {"kind": "tunnel_dns", "status": "live", "rule_ok": True, "dns_ok": True},
+                            "b.wm.example": {"kind": "tunnel_dns", "status": "error", "rule_ok": True,
+                                             "dns_ok": False},
+                            "d.other.example": {"kind": "saas", "status": "needs_dns", "rule_ok": True,
+                                                "dns_ok": True}},
+                   "no_dns": [{"hostname": "mcstats.wm.example", "tunnel": "Main"}]}
+        result = health.check_dns(self.inputs(cloudflare=routing))
+        self.assertEqual(result["status"], "warn")
+        for part in ("b.wm.example (no DNS record)", "c.wm.example (not routed yet)", "d.other.example (needs dns)",
+                     "mcstats.wm.example (a route in Main with no DNS record)"):
+            self.assertIn(part, result["detail"])
+        self.assertNotIn("a.wm.example (", result["detail"])
+        routing["rows"] = {name: {"kind": "tunnel_dns", "status": "live", "rule_ok": True, "dns_ok": True}
+                           for name in routing["wanted"]}
+        routing["no_dns"] = []
+        self.assertEqual(health.check_dns(self.inputs(cloudflare=routing))["status"], "ok")
 
     # -- updates, apps, data, servers -------------------------------------------------------
     def test_updates(self):
