@@ -71,7 +71,7 @@ class ShareWithAPersonTests(SharingBase):
         self.assertEqual(self.post(self.bob, f"/sites/{self.site}/stop").status_code, 404)
         teams_page = self.client.get("/teams").get_data(as_text=True)
         self.assertIn("Demo", teams_page)
-        self.assertIn("can view", teams_page)
+        self.assertIn("Can view · Shared with you by", teams_page)
 
     def test_can_manage_runs_it_but_cannot_delete_or_reshare(self):
         self.share(self.alice, email="bob@example.com", role="operator")

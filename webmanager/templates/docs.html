@@ -383,6 +383,7 @@
     <ul>
       <li><strong>Can view</strong>: they see it, its status, logs and visitors.</li>
       <li><strong>Can manage</strong>: they can also start, stop, restart and change its settings (and an app's variables). Only you can delete it, change its source, or share it.</li>
+      <li><strong>Admin teams</strong>: an administrator can also put you in a team that gives access to sites and pools. Those show on <a href="{{ url_for('sharing.teams') }}">Teams</a> under <em>Teams an administrator added you to</em>, and <em>Shared with you</em> says where each site's access comes from. Only an administrator can change them.</li>
       <li><strong>Teams</strong> (<a href="{{ url_for('sharing.teams') }}">Teams</a> in the menu): make a team, add people by email, then share sites with the whole team. Anyone in a team can share their own sites with it. People can leave a team any time.</li>
       <li>Sites shared with you are listed under <a href="{{ url_for('sharing.teams') }}">Teams</a> → <strong>Shared with you</strong>, and in your Sites list.</li>
     </ul>

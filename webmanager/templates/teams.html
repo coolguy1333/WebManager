@@ -62,13 +62,55 @@
     </div>
   </section>
 
-  <section class="card">
-    <div class="card-header"><div><h2>Shared with you</h2><p>Sites and apps other people shared with you or your teams.</p></div></div>
+  {% if admin_teams %}
+  <section class="card" id="admin-teams">
+    <div class="card-header"><div><h2>Teams an administrator added you to</h2><p>An administrator manages these teams: you can't leave or change them here. Ask an administrator if something looks wrong.</p></div></div>
+    <div class="card-body stack">
+      {% for team in admin_teams %}
+      <div class="own-domain" data-admin-team="{{ team.id }}">
+        <div class="own-domain-head">
+          <strong>{{ team.name }}</strong>
+          <span class="badge badge-info">Admin team</span>
+        </div>
+        {% if team.description %}<p class="hint">{{ team.description }}</p>{% endif %}
+        {% if team.sites %}
+        <p class="faint">Sites and apps it gives you:</p>
+        <ul class="plain-list share-list">
+          {% for site in team.sites %}
+          <li><a href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ ui.icon('box' if site.kind == 'app' else 'globe', 14) }} {{ site.name }}</a> <span class="faint">{{ level_labels[site.level] }}</span></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% for pool in team.pools %}
+        <p class="faint">The {{ pool.name }} pool ({{ level_labels[pool.level] }}){% if not pool.sites %}, which has no sites yet{% endif %}:</p>
+        {% if pool.sites %}
+        <ul class="plain-list share-list">
+          {% for site in pool.sites %}
+          <li><a href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ ui.icon('box' if site.kind == 'app' else 'globe', 14) }} {{ site.name }}</a> <span class="faint">{{ level_labels[pool.level] }}</span></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% endfor %}
+        {% if team.permissions %}
+        <p class="faint">It also lets you:</p>
+        <ul class="plain-list">
+          {% for permission in team.permissions %}<li><strong>{{ permission.name }}</strong>{% if permission.description %}: {{ permission.description }}{% endif %}</li>{% endfor %}
+        </ul>
+        {% endif %}
+        {% if not team.sites and not team.pools and not team.permissions %}<p class="muted">It doesn't give you anything yet.</p>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="card" id="shared-with-you">
+    <div class="card-header"><div><h2>Shared with you</h2><p>Sites and apps you can open but don't own, and where that access comes from.</p></div></div>
     <div class="card-body">
       {% if shared_with_me %}
       <ul class="plain-list share-list">
         {% for site in shared_with_me %}
-        <li><a href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ ui.icon('box' if site.kind == 'app' else 'globe', 14) }} {{ site.name }}</a> <span class="faint">from {{ site.display_name or site.email or site.username }} · {{ "can manage" if site.level >= 2 else "can view" }}</span></li>
+        <li data-shared-site="{{ site.id }}"><a href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ ui.icon('box' if site.kind == 'app' else 'globe', 14) }} {{ site.name }}</a> <span class="faint">{{ level_labels[site.level] }} · {% for source in site.sources %}{{ source.text }}{% if not loop.last %}; {% endif %}{% endfor %}</span></li>
         {% endfor %}
       </ul>
       {% else %}<p class="muted">Nothing yet.</p>{% endif %}
