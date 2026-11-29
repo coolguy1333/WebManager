@@ -1162,3 +1162,11 @@ fieldset.field legend { margin-bottom: 6px; }
 .auth-or { display: flex; align-items: center; gap: 10px; margin: 18px 0 14px; color: var(--text-faint); font-size: 0.8rem; }
 .auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .auth-card h1 + .google-button, .auth-card h1 + .btn { margin-top: 18px; }
+
+/* Cloudflare routes report: stacked entries that wrap on a phone. */
+.cf-report code { overflow-wrap: anywhere; word-break: break-word; }
+.cf-list { gap: 10px; margin-top: 8px; }
+.cf-list > li { padding: 8px 0; border-bottom: 1px solid var(--border, rgba(127,127,127,.2)); min-width: 0; }
+.cf-list > li:last-child { border-bottom: 0; }
+.cf-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cf-error { color: var(--danger); }

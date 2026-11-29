@@ -166,20 +166,34 @@ def record(domain) -> dict:
 
 
 def verify(database, domain, lookup=None) -> tuple[bool, str]:
-    """Look up the TXT record and mark the domain verified if it's there."""
+    """Look up the TXT record and mark the domain verified if it's there.
+    The outcome of a failed check is saved on the domain (verify_error) so its
+    page can show exactly what the DNS said."""
     if domain["verified_at"]:
         return True, f"{domain['name']} is already verified."
+    ok, message = _check(domain, lookup or txt_records)
+    if ok:
+        database.execute("UPDATE domains SET verified_at = CURRENT_TIMESTAMP, verify_error = NULL, "
+                         "verify_checked_at = CURRENT_TIMESTAMP WHERE id = ?", (domain["id"],))
+    else:
+        database.execute("UPDATE domains SET verify_error = ?, verify_checked_at = CURRENT_TIMESTAMP WHERE id = ?",
+                         (message, domain["id"]))
+    return ok, message
+
+
+def _check(domain, lookup) -> tuple[bool, str]:
     expected = record(domain)
-    lookup = lookup or txt_records
     try:
-        found = [_clean(value) for value in lookup(expected["name"])]
+        answer = lookup(expected["name"])
+        found = [_clean(value) for value in answer]
     except DNSLookupError as exc:
         return False, f"The DNS lookup didn't work ({exc}). Try again in a minute."
+    detail = getattr(answer, "detail", "")
     if expected["value"] in found:
-        database.execute("UPDATE domains SET verified_at = CURRENT_TIMESTAMP WHERE id = ?", (domain["id"],))
         return True, f"{domain['name']} is verified. You can put sites on it now."
     if found:
-        return False, (f"Found a TXT record at {expected['name']}, but not the right value. "
+        shown = ", ".join(value[:80] for value in found[:3])
+        return False, (f"Found a TXT record at {expected['name']}, but not the right value (it says {shown}). "
                        f"It must be exactly {expected['value']}.")
     # A common slip: typing the whole name where the provider adds the domain
     # itself, which makes _webmanager-verify.example.com.example.com.
@@ -190,8 +204,8 @@ def verify(database, domain, lookup=None) -> tuple[bool, str]:
                            f"again. Change the record's name to just _webmanager-verify.")
     except DNSLookupError:
         pass
-    return False, (f"No TXT record at {expected['name']} yet. Add it at your DNS provider; it can take "
-                   "a few minutes (sometimes an hour) to show up.")
+    return False, (f"No TXT record at {expected['name']} yet{f' ({detail})' if detail else ''}. Add it at your DNS "
+                   "provider; it can take a few minutes (sometimes an hour) to show up.")
 
 
 def _clean(value: str) -> str:
@@ -339,8 +353,25 @@ def summary_outcomes(outcomes) -> str:
 
 
 # ---------------------------------------------------------------------------
-# DNS: a small TXT lookup through this server's own resolver
+# DNS: a small TXT lookup, asking the domain's own nameservers first
 # ---------------------------------------------------------------------------
+# A resolver that cached "no such name" (a Pi-hole, a router) keeps saying so
+# for a while after the record is added, so the domain's authoritative
+# nameservers are found (an NS lookup, walking up to the zone) and asked
+# directly; this server's resolvers are only the fallback.
+DNS_PORT = 53
+TYPE_A, TYPE_NS, TYPE_TXT, TYPE_AAAA = 1, 2, 16, 28
+RCODES = {1: "FORMERR (the server couldn't read the question)", 2: "SERVFAIL (the server couldn't answer)",
+          3: "NXDOMAIN (no such name)", 4: "NOTIMP (the server doesn't do that)",
+          5: "REFUSED (the server refused to answer)"}
+
+
+class TxtAnswer(list):
+    """TXT values, plus where they came from or why there are none."""
+
+    detail = ""
+
+
 def _nameservers() -> list[str]:
     servers = []
     try:
@@ -353,11 +384,11 @@ def _nameservers() -> list[str]:
     return servers or ["1.1.1.1", "8.8.8.8"]
 
 
-def _query(name: str) -> tuple[int, bytes]:
+def _query(name: str, qtype: int = TYPE_TXT, recursive: bool = True) -> tuple[int, bytes]:
     ident = random.randrange(65536)
-    header = struct.pack("!HHHHHH", ident, 0x0100, 1, 0, 0, 0)
-    qname = b"".join(bytes([len(label)]) + label.encode("ascii") for label in name.split(".")) + b"\0"
-    return ident, header + qname + struct.pack("!HH", 16, 1)
+    header = struct.pack("!HHHHHH", ident, 0x0100 if recursive else 0, 1, 0, 0, 0)
+    qname = b"".join(bytes([len(label)]) + label.encode("ascii") for label in name.split(".") if label) + b"\0"
+    return ident, header + qname + struct.pack("!HH", qtype, 1)
 
 
 def _read_name(message: bytes, offset: int) -> int:
@@ -371,69 +402,183 @@ def _read_name(message: bytes, offset: int) -> int:
         offset += 1 + length
 
 
-def _parse(message: bytes, ident: int) -> tuple[bool, list[str]]:
-    """(truncated, TXT strings)."""
+def _decode_name(message: bytes, offset: int) -> str:
+    labels, jumps = [], 0
+    while True:
+        length = message[offset]
+        if length & 0xC0 == 0xC0:
+            jumps += 1
+            if jumps > 20:
+                raise DNSLookupError("bad name in answer")
+            offset = ((length & 0x3F) << 8) | message[offset + 1]
+            continue
+        if length == 0:
+            return ".".join(labels).lower()
+        labels.append(message[offset + 1:offset + 1 + length].decode("ascii", "replace"))
+        offset += 1 + length
+
+
+def _sections(message: bytes, ident: int) -> dict:
+    """{"truncated", "rcode", "records": [(section, name, type, rdata offset, rdata)]}."""
     if len(message) < 12:
         raise DNSLookupError("short answer")
-    got, flags, qdcount, ancount, _ns, _ar = struct.unpack("!HHHHHH", message[:12])
+    got, flags, qdcount, ancount, nscount, arcount = struct.unpack("!HHHHHH", message[:12])
     if got != ident:
         raise DNSLookupError("mismatched answer")
-    if flags & 0x0200:
-        return True, []
-    rcode = flags & 0x000F
-    if rcode == 3:  # no such name
-        return False, []
-    if rcode != 0:
-        raise DNSLookupError(f"resolver answered with error {rcode}")
     offset = 12
     for _ in range(qdcount):
         offset = _read_name(message, offset) + 4
-    found = []
-    for _ in range(ancount):
-        offset = _read_name(message, offset)
-        rtype, _rclass, _ttl, length = struct.unpack("!HHIH", message[offset:offset + 10])
-        offset += 10
-        data = message[offset:offset + length]
-        offset += length
-        if rtype != 16:
+    records = []
+    for section, count in (("answer", ancount), ("authority", nscount), ("additional", arcount)):
+        for _ in range(count):
+            name = _decode_name(message, offset)
+            offset = _read_name(message, offset)
+            rtype, _rclass, _ttl, length = struct.unpack("!HHIH", message[offset:offset + 10])
+            offset += 10
+            records.append((section, name, rtype, offset, message[offset:offset + length]))
+            offset += length
+    return {"truncated": bool(flags & 0x0200), "rcode": flags & 0x000F, "records": records}
+
+
+def _txt_strings(data: bytes) -> str:
+    parts, position = [], 0
+    while position < len(data):
+        size = data[position]
+        parts.append(data[position + 1:position + 1 + size].decode("utf-8", "replace"))
+        position += 1 + size
+    return "".join(parts)
+
+
+def _parse(message: bytes, ident: int) -> tuple[bool, list[str]]:
+    """(truncated, TXT strings); no such name is an empty list."""
+    parsed = _sections(message, ident)
+    if parsed["truncated"]:
+        return True, []
+    if parsed["rcode"] == 3:
+        return False, []
+    if parsed["rcode"] != 0:
+        raise DNSLookupError(RCODES.get(parsed["rcode"], f"error {parsed['rcode']}"))
+    return False, [_txt_strings(data) for section, _name, rtype, _offset, data in parsed["records"]
+                   if section == "answer" and rtype == TYPE_TXT]
+
+
+def _exchange(server: str, name: str, qtype: int, recursive: bool, timeout: float, port: int) -> tuple[dict, bytes]:
+    """Ask one server; returns (parsed sections, the raw message). UDP, then
+    TCP when the answer was cut short."""
+    family = socket.AF_INET6 if ":" in server else socket.AF_INET
+    ident, query = _query(name, qtype, recursive)
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as udp:
+            udp.settimeout(timeout)
+            udp.sendto(query, (server, port))
+            answer, _ = udp.recvfrom(4096)
+        parsed = _sections(answer, ident)
+        if parsed["truncated"]:
+            with socket.create_connection((server, port), timeout=timeout) as tcp:
+                tcp.sendall(struct.pack("!H", len(query)) + query)
+                size = struct.unpack("!H", _recv_exact(tcp, 2))[0]
+                answer = _recv_exact(tcp, size)
+            parsed = _sections(answer, ident)
+        return parsed, answer
+    except socket.timeout:
+        raise DNSLookupError(f"{server} timed out") from None
+    except (OSError, struct.error, IndexError) as exc:
+        raise DNSLookupError(f"{server}: {exc or exc.__class__.__name__}") from None
+
+
+def _ask_txt(servers: list[str], name: str, recursive: bool, timeout: float, port: int) -> TxtAnswer:
+    """TXT values from the first server that answers; a definite "no such
+    name" or "no TXT here" is an empty answer saying so. Raises DNSLookupError
+    (naming each server's problem) when none answers."""
+    problems = []
+    for server in servers:
+        try:
+            parsed, _ = _exchange(server, name, TYPE_TXT, recursive, timeout, port)
+        except DNSLookupError as exc:
+            problems.append(str(exc))
             continue
-        parts, position = [], 0
-        while position < len(data):
-            size = data[position]
-            parts.append(data[position + 1:position + 1 + size].decode("utf-8", "replace"))
-            position += 1 + size
-        found.append("".join(parts))
-    return False, found
+        rcode = parsed["rcode"]
+        if rcode not in (0, 3):
+            problems.append(f"{server} answered {RCODES.get(rcode, f'error {rcode}')}")
+            continue
+        found = TxtAnswer(_txt_strings(data) for section, _n, rtype, _o, data in parsed["records"]
+                          if section == "answer" and rtype == TYPE_TXT)
+        found.detail = (f"{server} answered {RCODES[3]}" if rcode == 3
+                        else "" if found else f"{server} has no TXT record there")
+        return found
+    raise DNSLookupError("; ".join(problems) or "no DNS server to ask")
 
 
-def txt_records(name: str, timeout: float = 4.0, port: int = 53) -> list[str]:
-    """TXT values at a name, from this server's resolvers. Raises
-    DNSLookupError when no resolver answers."""
+def authoritative_servers(name: str, timeout: float = 4.0, port: int | None = None) -> list[tuple[str, str]]:
+    """[(nameserver name, address)] of the zone holding ``name``: NS lookups
+    through this server's resolvers, from the name itself up to the zone."""
+    port = port or DNS_PORT
+    labels = name.rstrip(".").split(".")
+    resolvers = list(_nameservers())
+    for start in range(len(labels) - 1):
+        candidate = ".".join(labels[start:])
+        answered = False
+        for resolver in list(resolvers):
+            try:
+                parsed, message = _exchange(resolver, candidate, TYPE_NS, True, timeout, port)
+            except DNSLookupError:
+                resolvers.remove(resolver)  # don't wait for it again on the parent names
+                continue
+            answered = True
+            hosts = [_decode_name(message, offset) for section, owner, rtype, offset, _data in parsed["records"]
+                     if section == "answer" and rtype == TYPE_NS and owner == candidate.lower()]
+            if not hosts:
+                break  # this resolver answered: no zone here, try the parent
+            glue = {}
+            for section, owner, rtype, _offset, data in parsed["records"]:
+                if section == "additional" and rtype == TYPE_A and len(data) == 4:
+                    glue.setdefault(owner, socket.inet_ntop(socket.AF_INET, data))
+            servers = []
+            for host in hosts[:4]:
+                address = glue.get(host)
+                if address is None:
+                    try:
+                        address = socket.getaddrinfo(host, None, socket.AF_INET)[0][4][0]
+                    except (OSError, IndexError):
+                        continue
+                servers.append((host, address))
+            return servers
+        if not answered:
+            return []  # no resolver answers: the fallback will say why
+    return []
+
+
+def txt_records(name: str, timeout: float = 4.0, port: int | None = None) -> TxtAnswer:
+    """TXT values at a name: asked of the domain's own nameservers first,
+    then this server's resolvers. Raises DNSLookupError when nothing
+    answers. The answer's ``detail`` says what the DNS said when it's empty."""
+    port = port or DNS_PORT
     name = name.rstrip(".")
     try:
         name.encode("ascii")
     except UnicodeEncodeError:
         raise DNSLookupError("not an ASCII name") from None
-    last_error = "no resolver answered"
-    for server in _nameservers():
-        family = socket.AF_INET6 if ":" in server else socket.AF_INET
-        ident, query = _query(name)
+    problems = []
+    try:
+        servers = authoritative_servers(name, timeout, port)
+    except DNSLookupError as exc:
+        servers = []
+        problems.append(f"finding its nameservers: {exc}")
+    if servers:
         try:
-            with socket.socket(family, socket.SOCK_DGRAM) as udp:
-                udp.settimeout(timeout)
-                udp.sendto(query, (server, port))
-                answer, _ = udp.recvfrom(4096)
-            truncated, found = _parse(answer, ident)
-            if not truncated:
-                return found
-            with socket.create_connection((server, port), timeout=timeout) as tcp:
-                tcp.sendall(struct.pack("!H", len(query)) + query)
-                size = struct.unpack("!H", _recv_exact(tcp, 2))[0]
-                _truncated, found = _parse(_recv_exact(tcp, size), ident)
-                return found
-        except (OSError, struct.error, IndexError, DNSLookupError) as exc:
-            last_error = str(exc) or exc.__class__.__name__
-    raise DNSLookupError(last_error)
+            found = _ask_txt([address for _host, address in servers], name, False, timeout, port)
+            labels = {address: host for host, address in servers}
+            if found.detail:
+                for address, host in labels.items():
+                    found.detail = found.detail.replace(address, f"{host} (the domain's nameserver)")
+            return found
+        except DNSLookupError as exc:
+            problems.append(f"the domain's nameservers: {exc}")
+    try:
+        return _ask_txt(_nameservers(), name, True, timeout, port)
+    except DNSLookupError as exc:
+        problems.append(f"this server's resolvers: {exc}")
+    raise DNSLookupError("; ".join(problems))
 
 
 def _recv_exact(connection, size: int) -> bytes:
@@ -444,4 +589,3 @@ def _recv_exact(connection, size: int) -> bytes:
             raise DNSLookupError("connection closed")
         data += chunk
     return data
-

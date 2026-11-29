@@ -481,7 +481,9 @@ def _migrate_domain_owners(database):
     own_domains.release_account() removes them first."""
     columns = {row["name"] for row in database.execute("PRAGMA table_info(domains)").fetchall()}
     for column, definition in (("owner_user_id", "INTEGER"),
-                               ("verify_token", "TEXT"), ("verified_at", "TEXT")):
+                               ("verify_token", "TEXT"), ("verified_at", "TEXT"),
+                               # 2.12: what the last failed check said (shown on the domain).
+                               ("verify_error", "TEXT"), ("verify_checked_at", "TEXT")):
         if column not in columns:
             database.execute(f"ALTER TABLE domains ADD COLUMN {column} {definition}")
     database.execute("CREATE INDEX IF NOT EXISTS domains_owner_idx ON domains(owner_user_id)")
