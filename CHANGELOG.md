@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.13.0](https://github.com/coolguy1333/WebManager/compare/v2.12.0...v2.13.0) (2026-11-29)
+
+
+### Features
+
+* email sign-in links and alerts by email or webhook ([f53cb7d](https://github.com/coolguy1333/WebManager/commit/f53cb7d0f97827a8e9a20c318c460c54a87d7548))
+
 ## [2.12.0](https://github.com/coolguy1333/WebManager/compare/v2.11.2...v2.12.0) (2026-11-29)
 
 
