@@ -242,7 +242,7 @@
 
 {% if groups %}
 <div class="section-title">
-  <div><h2>{{ groups|length }} team{{ "" if groups|length == 1 else "s" }}</h2></div>
+  <div><h2>{{ groups|length }} admin team{{ "" if groups|length == 1 else "s" }}</h2><p class="hint">Admin teams give access to sites and pools, and permissions. They aren't the personal teams people make on their own Teams page, which only share sites.</p></div>
   <label class="search"><span class="visually-hidden">Filter teams</span>{{ ui.icon('search', 14) }}<input type="search" placeholder="Find a team" data-filter-input="groups"></label>
 </div>
 {% endif %}
@@ -253,6 +253,7 @@
       <span class="record-icon">{{ ui.icon('users', 18) }}</span>
       <span class="record-title"><strong>{{ group.name }}</strong><small>{{ group.description or "No description" }}</small></span>
       <span class="record-tags">
+        <span class="badge badge-info">Admin team</span>
         <span class="badge">{{ group.member_count }} {{ "person" if group.member_count == 1 else "people" }}</span>
         <span class="badge badge-accent">{{ permission_profiles[group_profiles[group.id]].name if group_profiles[group.id] != "custom" else "Custom access" }}</span>
       </span>

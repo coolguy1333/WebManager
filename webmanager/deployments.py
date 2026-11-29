@@ -1959,6 +1959,51 @@ def doc_examples() -> dict:
     return examples
 
 
+def _access_reason(database, site) -> str | None:
+    """For someone who doesn't own a site: one line saying why they have
+    access ("Shared with you by Sam", "Through the Design admin team")."""
+    if site["user_id"] == g.user["id"]:
+        return None
+    from .access_control import site_access_sources
+
+    sources = site_access_sources(database, g.user["id"]).get(site["id"])
+    if sources:
+        return "; ".join(source["text"] for source in sources) + "."
+    if g.user["is_admin"]:
+        return "You're a super admin, so you can manage every site."
+    return "Your access covers every site."
+
+
+def _admin_access(database, site_id) -> list[dict]:
+    """Who an administrator gave access to this site (site and pool access),
+    for the owner's Sharing card, read-only."""
+    from .access_control import LEVEL_LABELS
+
+    rows = database.execute(
+        """
+        SELECT site_acl.role, groups.name AS group_name, NULL AS pool_name,
+               users.display_name, users.email, users.username
+        FROM site_acl LEFT JOIN groups ON groups.id = site_acl.group_id
+        LEFT JOIN users ON users.id = site_acl.user_id
+        WHERE site_acl.site_id = :site
+        UNION ALL
+        SELECT pool_acl.role, groups.name, pools.name, users.display_name, users.email, users.username
+        FROM pool_acl JOIN pool_sites ON pool_sites.pool_id = pool_acl.pool_id
+        JOIN pools ON pools.id = pool_acl.pool_id
+        LEFT JOIN groups ON groups.id = pool_acl.group_id
+        LEFT JOIN users ON users.id = pool_acl.user_id
+        WHERE pool_sites.site_id = :site
+        """,
+        {"site": site_id},
+    ).fetchall()
+    return [
+        {"group": row["group_name"], "pool": row["pool_name"],
+         "person": row["display_name"] or row["email"] or row["username"],
+         "level": LEVEL_LABELS[2 if row["role"] == "operator" else 1]}
+        for row in rows
+    ]
+
+
 @bp.get("/sites/<int:site_id>")
 @login_required
 def site_detail(site_id):
@@ -1985,6 +2030,8 @@ def site_detail(site_id):
         share_roles=sharing.ROLES,
         my_share_level=None if can_manage_resource(site["user_id"]) else
         site_access_levels(database, g.user["id"]).get(site_id),
+        access_reason=_access_reason(database, site),
+        admin_access=_admin_access(database, site_id) if sharing.can_share(site) else [],
         routing=site_routing_details(site),
         domain_summary=site_domain_summary(site),
         attention_reasons=site_attention_reasons(site),

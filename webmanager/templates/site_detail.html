@@ -11,6 +11,7 @@
       {% if not can_manage %}<span class="badge">Read only</span>{% endif %}
     </div>
     <p>{{ site.repository_name }} / {{ "root" if site.folder == "." else site.folder }}</p>
+    {% if access_reason %}<p class="hint" data-access-reason>{{ ui.icon('users', 12) }} {{ access_reason }}</p>{% endif %}
   </div>
   <div class="actions">
     {% if site.status == "running" %}<a class="btn" href="{{ public_url }}" target="_blank" rel="noopener noreferrer">{{ ui.icon('external', 14) }}Visit</a>{% endif %}
@@ -276,13 +277,21 @@
     <ul class="plain-list share-list">
       {% for share in shares %}
       <li>
-        <span>{{ ui.icon('users' if share.team_id else 'user', 14) }} {% if share.team_id %}Team <strong>{{ share.team_name }}</strong>{% else %}<strong>{{ share.display_name or share.email or share.username }}</strong>{% if share.display_name and share.email %} <span class="faint">{{ share.email }}</span>{% endif %}{% endif %} · {{ share_roles[share.role] }}</span>
+        <span>{{ ui.icon('users' if share.team_id else 'user', 14) }} {% if share.team_id %}Personal team <strong>{{ share.team_name }}</strong>{% else %}<strong>{{ share.display_name or share.email or share.username }}</strong>{% if share.display_name and share.email %} <span class="faint">{{ share.email }}</span>{% endif %}{% endif %} · {{ share_roles[share.role] }}</span>
         <form method="post" action="{{ url_for('sharing.remove_share', site_id=site.id, share_id=share.id) }}">{{ ui.csrf() }}<button class="btn btn-sm btn-ghost" type="submit">Stop sharing</button></form>
       </li>
       {% endfor %}
     </ul>
     {% else %}
-    <p class="muted">Only you{% if site.user_id != g.user.id %} and the owner{% endif %} can see this right now.</p>
+    <p class="muted">{% if admin_access %}Nobody else through sharing.{% else %}Only you{% if site.user_id != g.user.id %} and the owner{% endif %} can see this right now.{% endif %}</p>
+    {% endif %}
+    {% if admin_access %}
+    <div data-admin-access>
+      <p class="faint">An administrator also gave access to:</p>
+      <ul class="plain-list share-list">
+        {% for entry in admin_access %}<li><span>{{ ui.icon('users' if entry.group else 'user', 14) }} {% if entry.group %}<strong>{{ entry.group }}</strong> <span class="badge badge-info">Admin team</span>{% else %}<strong>{{ entry.person }}</strong>{% endif %}{% if entry.pool %} <span class="faint">through the {{ entry.pool }} pool</span>{% endif %} · {{ entry.level }}</span></li>{% endfor %}
+      </ul>
+    </div>
     {% endif %}
     <form class="form-row" method="post" action="{{ url_for('sharing.add_share', site_id=site.id) }}" data-loading>
       {{ ui.csrf() }}
