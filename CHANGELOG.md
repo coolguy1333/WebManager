@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.16.0](https://github.com/coolguy1333/WebManager/compare/v2.15.0...v2.16.0) (2026-11-29)
+
+
+### Features
+
+* add a footer with feedback, docs, version, contact and license ([2b4ef61](https://github.com/coolguy1333/WebManager/commit/2b4ef613aab2566f51faa78c0e623a5286b6a2f4))
+
+
+### Bug Fixes
+
+* let people sign out on phones ([faa7b54](https://github.com/coolguy1333/WebManager/commit/faa7b541eb8b96fab44cb867f4adff2b43304fea))
+
 ## [2.15.0](https://github.com/coolguy1333/WebManager/compare/v2.14.0...v2.15.0) (2026-11-29)
 
 
