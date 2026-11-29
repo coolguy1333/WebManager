@@ -1,8 +1,14 @@
-"""Sending email (verification and password-reset links) through an SMTP
-server a super admin sets up under System → Settings → Email.
+"""Sending email (sign-in and verification links, password resets, alerts,
+feedback) the way a super admin chose under System → Settings → Email:
 
-The settings live in the database (the password encrypted with the
-server's key), so replicas get them too. Standard library only (smtplib).
+- **Built in**: WebManager's own mail server sends it straight to the
+  recipient's mail server (mailserver.py): signed with DKIM, queued and
+  retried. Only the From address is needed.
+- **Another mail server**: through an SMTP server (a provider such as
+  Fastmail, SES or Gmail, or one on the network), as before 2.14.
+
+The settings live in the database (passwords and the DKIM key encrypted with
+the server's key), so replicas get them too. Standard library only (smtplib).
 """
 
 import base64
@@ -45,19 +51,46 @@ def settings(database) -> dict:
     return values
 
 
+def mode(database) -> str:
+    from . import mailserver
+
+    return mailserver.mode(database)
+
+
 def configured(database) -> bool:
     values = settings(database)
-    return bool(values["smtp_host"] and values["smtp_from"])
+    chosen = mode(database)
+    if chosen == "builtin":
+        return bool(values["smtp_from"])
+    return bool(chosen == "smtp" and values["smtp_host"] and values["smtp_from"])
 
 
 def save(database, form):
-    """Store the SMTP settings from a form (a blank password keeps the saved
-    one; a blank host turns email off). Raises ValueError."""
+    """Store the email settings from a form: mail_mode "builtin", "smtp" or
+    "off" (without it, as before 2.14: an outside server, a blank host turning
+    email off). A blank password keeps the saved one. Raises ValueError."""
+    from . import mailserver
+
+    chosen = form.get("mail_mode")
     host = (form.get("smtp_host") or "").strip()
-    if not host:
+    if chosen == "off" or (chosen is None and not host):
         for key in KEYS:
             set_setting(database, key, None)
+        set_setting(database, mailserver.MODE_SETTING, None)
         return
+    if chosen == "builtin":
+        sender = (form.get("smtp_from") or "").strip()
+        if not EMAIL_RE.fullmatch(sender):
+            raise ValueError("Enter the address emails come from, like webmanager@example.com. Its domain "
+                             "must be one you control, for the DNS records below.")
+        set_setting(database, "smtp_from", sender)
+        set_setting(database, mailserver.MODE_SETTING, "builtin")
+        mailserver.private_key(database, create=True)
+        return
+    if chosen not in (None, "smtp"):
+        raise ValueError("Choose how WebManager sends email.")
+    if not host:
+        raise ValueError("Enter the mail server's host name, like smtp.example.com.")
     if not HOST_RE.fullmatch(host):
         raise ValueError("Enter the mail server's host name, like smtp.example.com.")
     try:
@@ -87,15 +120,25 @@ def save(database, form):
         set_setting(database, "smtp_password", _fernet().encrypt(password.encode()).decode())
     elif not username:
         set_setting(database, "smtp_password", None)
+    set_setting(database, mailserver.MODE_SETTING, "smtp")
 
 
 def send(database, to: str, subject: str, body: str):
-    """Send a plain-text email. Raises MailError with a readable reason."""
+    """Send a plain-text email. Raises MailError with a readable reason.
+    With the built-in mail server it's queued (and delivered in the
+    background) rather than sent before this returns."""
     values = settings(database)
-    if not values["smtp_host"] or not values["smtp_from"]:
+    if not configured(database):
         raise MailError("Email isn't set up on this server.")
-    if not EMAIL_RE.fullmatch(to or ""):
+    if not EMAIL_RE.fullmatch(to or "") or any(ch in to for ch in "\r\n"):
         raise MailError("That isn't an email address.")
+    if any(ch in subject for ch in "\r\n"):
+        subject = " ".join(subject.split())
+    if mode(database) == "builtin":
+        from . import mailserver
+
+        mailserver.enqueue(database, to, subject, body)
+        return
     message = EmailMessage()
     message["From"] = formataddr(("WebManager", values["smtp_from"]))
     message["To"] = to

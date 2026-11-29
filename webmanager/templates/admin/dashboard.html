@@ -898,25 +898,70 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
   </form>
 </section>
 <section class="card mb-24" id="email">
-  <div class="card-header"><div><h2>Email</h2><p>An SMTP server WebManager sends email through: sign-in links, sign-up confirmations, password resets, and the alerts people choose to get by email (Your account → Notifications). Saved in the database (the password encrypted), so replicas get it too.</p></div>{% if signin.mail %}<span class="badge badge-success">On</span>{% else %}<span class="badge">Off</span>{% endif %}</div>
-  <form class="card-body stack" method="post" action="{{ url_for('admin.mail_settings') }}" data-loading>
+  <div class="card-header"><div><h2>Email</h2><p>How WebManager sends email: sign-in links, sign-up confirmations, password resets, feedback, and the alerts people choose to get by email. Saved in the database (passwords and keys encrypted), so replicas get it too.</p></div>{% if signin.mail %}<span class="badge badge-success">{{ "Built in" if signin.smtp.mode == "builtin" else "On" }}</span>{% else %}<span class="badge">Off</span>{% endif %}</div>
+  <form class="card-body stack" method="post" action="{{ url_for('admin.mail_settings') }}" data-loading data-mail-form>
     {{ ui.csrf() }}
-    <div class="form-row">
-      <label class="field grow"><span>Server</span><input name="smtp_host" value="{{ signin.smtp.smtp_host }}" placeholder="smtp.example.com" maxlength="253" autocomplete="off"></label>
-      <label class="field"><span>Port</span><input type="number" name="smtp_port" value="{{ signin.smtp.smtp_port or 587 }}" min="1" max="65535"></label>
-      <label class="field"><span>Security</span><select name="smtp_security">{% for value, label in [("starttls", "STARTTLS"), ("ssl", "SSL/TLS"), ("none", "None")] %}<option value="{{ value }}" {% if (signin.smtp.smtp_security or "starttls") == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-    </div>
-    <div class="form-row">
-      <label class="field grow"><span>Username <span class="hint">optional</span></span><input name="smtp_username" value="{{ signin.smtp.smtp_username }}" maxlength="254" autocomplete="off"></label>
-      <label class="field grow"><span>Password</span><input type="password" name="smtp_password" maxlength="500" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if signin.smtp.smtp_password else '' }}"></label>
-    </div>
-    <label class="field"><span>Send from</span><input type="email" name="smtp_from" value="{{ signin.smtp.smtp_from }}" placeholder="webmanager@example.com" maxlength="254"></label>
-    <p class="hint">Clearing the server turns email off.</p>
+    {% set chosen = signin.smtp.mode or "off" %}
+    <fieldset class="stack mail-modes">
+      <legend class="faint">Send email with</legend>
+      <label class="check plain"><input type="radio" name="mail_mode" value="builtin" {% if chosen == "builtin" %}checked{% endif %}><span><strong>Built-in mail server</strong><small>WebManager sends each email itself, straight to the recipient's mail server, signed with DKIM; no email provider needed. Needs outgoing port {{ signin.smtp.builtin.port }} open on this network and three DNS records for the sender's domain (shown below once saved).</small></span></label>
+      <label class="check plain"><input type="radio" name="mail_mode" value="smtp" {% if chosen == "smtp" %}checked{% endif %}><span><strong>Another mail server</strong><small>An SMTP server you already have: an email provider (Fastmail, Amazon SES, Gmail…) or one on your network.</small></span></label>
+      <label class="check plain"><input type="radio" name="mail_mode" value="off" {% if chosen == "off" %}checked{% endif %}><span><strong>Off</strong><small>No email: sign-in links, password resets and email alerts aren't offered.</small></span></label>
+    </fieldset>
+    <label class="field"><span>Send from</span><input type="email" name="smtp_from" value="{{ signin.smtp.smtp_from }}" placeholder="webmanager@example.com" maxlength="254"><small class="hint">With the built-in server, use an address on a domain whose DNS you control.</small></label>
+    <details class="inline-disclosure" {% if chosen == "smtp" %}open{% endif %} data-smtp-fields>
+      <summary>{{ ui.icon('server', 14) }}Another mail server's details</summary>
+      <div class="stack mt-16">
+        <div class="form-row">
+          <label class="field grow"><span>Server</span><input name="smtp_host" value="{{ signin.smtp.smtp_host }}" placeholder="smtp.example.com" maxlength="253" autocomplete="off"></label>
+          <label class="field"><span>Port</span><input type="number" name="smtp_port" value="{{ signin.smtp.smtp_port or 587 }}" min="1" max="65535"></label>
+          <label class="field"><span>Security</span><select name="smtp_security">{% for value, label in [("starttls", "STARTTLS"), ("ssl", "SSL/TLS"), ("none", "None")] %}<option value="{{ value }}" {% if (signin.smtp.smtp_security or "starttls") == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+        </div>
+        <div class="form-row">
+          <label class="field grow"><span>Username <span class="hint">optional</span></span><input name="smtp_username" value="{{ signin.smtp.smtp_username }}" maxlength="254" autocomplete="off"></label>
+          <label class="field grow"><span>Password</span><input type="password" name="smtp_password" maxlength="500" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if signin.smtp.smtp_password else '' }}"></label>
+        </div>
+      </div>
+    </details>
     <div class="actions">
       <button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button>
       {% if signin.mail %}<button class="btn" type="submit" formaction="{{ url_for('admin.test_mail') }}" data-loading-text="Sending…">Send me a test email</button>{% endif %}
     </div>
   </form>
+  {% if signin.smtp.mode == "builtin" and signin.mail %}
+  {% set built = signin.smtp.builtin %}
+  <div class="card-body stack" id="mail-dns" data-mail-dns>
+    <h3>DNS records for {{ signin.smtp.smtp_from.split('@')[-1] }}</h3>
+    <p class="hint">Without these, most mail ends up in spam or is refused. Add them at the domain's DNS provider{% if built.cloudflare %}, or let WebManager add them in Cloudflare{% endif %}, then press Check.{% if built.check.at %} Last checked {{ built.check.at|ago }}.{% endif %}</p>
+    <ul class="plain-list cf-list">
+      {% for record in built.records %}
+      {% set state = built.check.records.get(record.kind) if built.check.records else None %}
+      <li data-record="{{ record.kind }}" data-state="{{ state or 'unchecked' }}">
+        <div class="cf-head"><strong>{{ record.kind }}</strong> <span class="badge {{ {'ok': 'badge-success', 'missing': 'badge-warning', 'different': 'badge-warning', 'unknown': ''}.get(state, '') }}">{{ {'ok': 'Found', 'missing': 'Missing', 'different': 'Different', 'unknown': "Couldn't check"}.get(state, 'Not checked') }}</span></div>
+        <div class="hint">{{ record.why }}</div>
+        <div class="hint">{{ record.type }} record named</div>
+        <div class="copy-row"><code data-copy-source>{{ record.name }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
+        <div class="hint">with the value</div>
+        <div class="copy-row"><code data-copy-source>{{ record.value }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% if built.check.ip %}<p class="hint">This server sends from <code>{{ built.check.ip }}</code>{% if built.check.ptr %} (reverse DNS: <code>{{ built.check.ptr }}</code>){% else %}, which has no reverse DNS name; some mail servers distrust that. Your internet provider can set one{% endif %}.</p>{% endif %}
+    <div class="actions">
+      <form method="post" action="{{ url_for('admin.mail_dns_check') }}" data-loading>{{ ui.csrf() }}<button class="btn btn-sm" type="submit" data-loading-text="Checking…">Check DNS records</button></form>
+      {% if built.cloudflare %}<form method="post" action="{{ url_for('admin.mail_dns_cloudflare') }}" data-loading>{{ ui.csrf() }}<button class="btn btn-sm btn-primary" type="submit" data-loading-text="Adding…">Add them in Cloudflare</button></form>{% endif %}
+    </div>
+    <h3>Outbox</h3>
+    <ul class="plain-list cf-list" data-outbox>
+      {% for item in built.outbox %}
+      <li data-status="{{ item.status }}">
+        <div class="cf-head"><code>{{ item.recipient }}</code> <span class="badge {{ {'sent': 'badge-success', 'queued': 'badge-warning', 'failed': 'badge-danger'}.get(item.status, '') }}">{{ {'sent': 'Delivered', 'queued': 'Waiting to retry' if item.attempts else 'Queued', 'failed': 'Failed', 'sending': 'Sending'}.get(item.status, item.status) }}</span></div>
+        <div class="hint">{{ item.subject }} · {{ item.attempts }} attempt{{ "" if item.attempts == 1 else "s" }}{% if item.last_result %} · {{ item.last_result }}{% endif %}</div>
+      </li>
+      {% else %}<li class="hint">Nothing sent yet.</li>{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
 </section>
 {% endif %}
 
