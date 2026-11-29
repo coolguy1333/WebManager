@@ -84,6 +84,9 @@
           <div class="actions"><button class="btn btn-sm" type="submit">Save access</button></div>
         </form>
         {% endif %}
+        {% if cloudflare_on %}
+        <div class="alert info mb-16" data-cloudflare-manages>{{ ui.icon('info') }}<div class="alert-body">Cloudflare routing is on: WebManager makes the tunnel route{% if domain.zone %} and the DNS record (zone {{ domain.zone }}){% else %} and a Cloudflare for SaaS custom hostname{% endif %} for every address in use on {{ domain.name }}, the root too. The steps below are only for routing by hand.</div></div>
+        {% endif %}
         <div class="prose">
           {% if domain.is_dashboard %}
           <h3>Dashboard owns the domain root</h3>
@@ -156,7 +159,7 @@
     <div class="record-actions">
       <div class="stack-sm">
         <div class="page-title"><strong>{{ domain.name }}</strong>{% if domain.is_primary %}<span class="badge badge-accent">Primary</span>{% else %}<span class="badge">Alias</span>{% endif %}</div>
-        <small class="muted">Cloudflare: <code>{{ domain.name }} -> http://localhost:8080</code></small>
+        <small class="muted">Cloudflare: <code>{{ domain.name }} -> {{ cloudflare_service }}</code>{% if cloudflare_on %} (WebManager makes this route){% endif %}</small>
         <small class="muted">Google redirect URI: <code>https://{{ domain.name }}/auth/google/callback</code></small>
       </div>
       {% if not domain.is_primary %}
@@ -181,7 +184,7 @@
         <label class="check plain"><input type="checkbox" name="is_primary"><span><strong>Make primary</strong></span></label>
         <button class="btn btn-primary" type="submit" data-loading-text="Adding…">Add</button>
       </div>
-      <p class="hint mt-16">Add this exact hostname to Cloudflare Tunnel and to Google OAuth. The same hostname may also be a deployment domain; only its exact root address is reserved for the dashboard.</p>
+      <p class="hint mt-16">{% if cloudflare_on %}WebManager routes it through your Cloudflare Tunnel itself; add it to Google OAuth.{% else %}Add this exact hostname to Cloudflare Tunnel and to Google OAuth.{% endif %} The same hostname may also be a deployment domain; only its exact root address is reserved for the dashboard.</p>
     </form>
   </div>
 </section>

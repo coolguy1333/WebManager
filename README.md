@@ -470,15 +470,21 @@ manage their own domains.
 A plan (or a person's custom limits) can let people add domains to their own
 account under **Your account > Your domains**. A domain only becomes usable
 once a DNS TXT record proves it (`_webmanager-verify.<domain>` with the value
-shown), and only its owner and super admins see or use it. WebManager refuses
-a domain someone already added, a blocked one, the dashboard's own address, and
-anything under or above a shared domain. The page shows how to point the domain
-at the server (a CNAME to the dashboard's hostname); behind Cloudflare Tunnel a
-super admin also routes `domain` and `*.domain` to `http://localhost:8080`.
-Removing the domain, or deleting the account, first warns which sites use it,
-then moves them to the default shared domain under their own name, or stops
-them when that address is taken. Super admins see every own domain, with its
-owner, under **System > Domains**; one can't be made the default.
+shown), and only its owner and super admins see or use it. **Check now** finds
+the domain's own nameservers (an NS lookup, walking up to the zone) and asks
+them directly, falling back to this server's resolvers, so a resolver that
+cached "not found" (a Pi-hole, a router) doesn't hold verification up; the
+domain shows exactly what the last check got (a timeout, SERVFAIL, NXDOMAIN or
+the wrong value). WebManager refuses a domain someone already added, a blocked
+one, the dashboard's own address, and anything under or above a shared domain.
+The page shows how to point the domain at the server (a CNAME to the
+dashboard's hostname, or with Cloudflare routing on, see below); behind
+Cloudflare Tunnel without it a super admin also routes `domain` and `*.domain`
+to `http://localhost:8080`. Removing the domain, or deleting the account,
+first warns which sites use it, then moves them to the default shared domain
+under their own name, or stops them when that address is taken. Super admins
+see every own domain, with its owner, under **System > Domains**; one can't be
+made the default.
 
 **Routing domains through Cloudflare automatically.** Behind a Cloudflare
 Tunnel, a super admin can fill in **System > Settings > Cloudflare** (off by
@@ -486,33 +492,72 @@ default): an API token (Account → Cloudflare Tunnel → Edit; Zone → Zone �
 Read, Zone → DNS → Edit and Zone → SSL and Certificates → Edit on the zones in
 the account; stored encrypted and never shown again), the account ID, the
 tunnel ID (the tunnel must be managed from the dashboard), the zone ID of the
-dashboard's zone and the service the tunnel sends traffic to (default
-`http://localhost:80`). **Test** checks the token can read the tunnel and zone,
-that the tunnel isn't managed locally, and that Cloudflare for SaaS has an
-active fallback origin. Then every hostname a site or alias uses on a verified
-own domain or a shared domain is routed by itself:
+dashboard's zone and the **Service**: WebManager's address as seen from the
+machine running cloudflared (default
+`http://localhost:8080`, where the gateway answers the dashboard and every
+site; use the value your working tunnel routes use, for example
+`http://localhost:8081` when the connectors reach WebManager there). Then
+WebManager routes every hostname it answers on by itself: the dashboard's
+addresses (System > Domains > Dashboard domains) and every hostname a site or
+alias uses on a verified own domain or a shared domain, domain roots included.
 
-- If the domain's zone is in the same Cloudflare account: a tunnel route and a
-  proxied CNAME to `<tunnel>.cfargotunnel.com` (an identical existing record is
-  reused; WebManager never changes or deletes a record it didn't make).
+- If the hostname's zone is in the same Cloudflare account (one the token can
+  see): an exact tunnel route and a proxied CNAME to
+  `<tunnel>.cfargotunnel.com` (at a domain root too; Cloudflare flattens it).
+  An exact route that's already there for the hostname is taken over, and so
+  is a proxied CNAME to the tunnel (any case, trailing dot or not). A record
+  that points at WebManager another way (a CNAME to the dashboard's address or
+  to the fallback origin) is changed to the tunnel CNAME. Anything else (an A
+  record, a CNAME elsewhere) is left alone and the route shows an error naming
+  it; the tunnel route is still added, so only that record is missing. Own
+  domains like this need nothing at the owner's DNS: Your account says so.
 - Otherwise (Cloudflare refuses a CNAME into another account, error 1014): a
   Cloudflare for SaaS custom hostname on the dashboard's zone with HTTP
-  certificate validation, plus a tunnel route. The person keeps the CNAME to
-  the dashboard address. Custom hostnames can't be wildcards outside
+  certificate validation, plus a tunnel route. The person adds a CNAME to the
+  zone's **fallback origin** (read from Cloudflare; Your account names it, or
+  says it isn't set up yet). Custom hostnames can't be wildcards outside
   Enterprise and cost money after the first 100, so there's one per hostname
   in use and **Most custom hostnames** (default 100) caps them; past the cap the
   address waits ("can't go live yet") and the System page warns.
 
-The tunnel's routes are read, only WebManager's own rules change, every other
-rule is kept in order and the catch-all stays last. Routes WebManager made are
-recorded in the database and only those are removed: when a site or alias
-stops using a hostname, or the domain is removed, released or expires
-unverified. A background worker on the primary does all of this (every minute,
-and soon after a change) with retries and backoff; saving a site never waits
-for Cloudflare, and replicas never call it. **Sync now** runs it at once. Your
-account and System > Domains show each hostname's state: Live, Waiting for
-Cloudflare, Needs your DNS change (with the exact record), or the error
+Every sync (each minute, soon after a change, and **Sync now**) reads the
+zones once, the tunnel's configuration once, each zone's DNS records once and
+the custom hostnames once, then puts back whatever is missing: a deleted rule
+or record is re-added, WebManager's rules follow the Service setting, and its
+exact rules sit above every wildcard and other rule that would catch the same
+hostname (a more specific path rule for the same hostname stays above). Every
+other rule keeps its order and the catch-all stays last; the configuration is
+written at most once per sync, and only when it changed. A route is Live only
+when its rule and its DNS record (or custom hostname) really exist. Rules and
+records WebManager made or took over are recorded in the database and only
+those are removed, when a site or alias stops using a hostname or the domain
+goes; a dashboard route only when WebManager made it. If your own routes for
+WebManager's addresses use a different service than the Service setting (say
+`http://localhost:8081` while Service is still `http://localhost:80`),
+WebManager changes nothing and says so until they agree, so a wrong setting
+can't take working addresses down. A background worker on the primary does
+all of this with retries and backoff; saving a site never waits for Cloudflare,
+and replicas never call it (Sync now on a replica is forwarded to the primary).
+Your account and System > Domains show each hostname's state: Live, Waiting
+for Cloudflare, Needs your DNS change (with the exact record), or the error
 (Cloudflare's messages are scrubbed).
+
+The **routes report** under the settings (written by each sync and by
+**Test**) has three lists: what WebManager made (each address with its status,
+service and whether its DNS record exists); the tunnel's other routes, each
+marked **Safe to delete** (WebManager now covers everything it carries: for a
+wildcard, every DNS name under it that uses the tunnel is a Live WebManager
+address), **Keep** (with the names it still carries) or **Can't tell** (for
+example a zone the token can't read), plus whether each `*.domain` DNS record
+is still needed; and routes you must add yourself (zones the token can't see,
+records WebManager won't replace), with the exact hostname, service and DNS
+record. It also lists site addresses that aren't routed and why. **Test**
+changes nothing: it checks the token can read the tunnel and zone, that the
+tunnel isn't managed locally and that Cloudflare for SaaS has an active
+fallback origin, compares the Service setting with the service your other
+routes for WebManager's domains use, and lists which domains count as your
+account (and their zone), which as other people's, and which the token can't
+see.
 
 **Who can use each shared domain.** Every shared domain under **System >
 Domains** has an access setting: **Everyone** (the default, and what every

@@ -122,18 +122,38 @@
           <div class="copy-row"><dt>Value</dt><dd><code data-copy-source>{{ domain.record.value }}</code></dd><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
         </dl>
         <p class="hint">Some providers want only the first part of the name (<code>_webmanager-verify</code>) and add your domain themselves. New records can take a few minutes, sometimes an hour, to show up.</p>
+        {% if domain.verify_error %}<div class="alert warning" data-verify-error>{{ ui.icon('alert') }}<div class="alert-body"><strong>Last check{% if domain.verify_checked_at %} ({{ domain.verify_checked_at|ago }}){% endif %}:</strong> {{ domain.verify_error }}</div></div>{% endif %}
+        {% if cloudflare_on and domain.same_account %}<p class="hint" data-same-account>That TXT record is all you add: once it's verified, WebManager makes the other DNS records itself.</p>{% endif %}
+        {% elif cloudflare_on and domain.same_account %}
+        <p class="hint" data-same-account>Nothing to add at your DNS: {{ domain.name }} is in the same Cloudflare account as WebManager, so WebManager makes the DNS record for each address your sites use, the domain root too.</p>
+        {% elif cloudflare_on %}
+        <details class="inline-disclosure" data-saas-steps>
+          <summary>{{ ui.icon('link', 14) }}Point it at this server</summary>
+          <ol class="plain-steps mt-16">
+            {% if saas_target %}
+            <li>At your DNS provider, add a <strong>CNAME</strong> record for <code>{{ domain.name }}</code> pointing to <code data-cname-target>{{ saas_target }}</code>. If your provider doesn't allow a CNAME on a bare domain, use its <em>ALIAS</em>, <em>ANAME</em> or <em>CNAME flattening</em> record instead.</li>
+            <li>For addresses like <code>blog.{{ domain.name }}</code>, also add a CNAME for <code>*.{{ domain.name }}</code> to <code>{{ saas_target }}</code>.</li>
+            {% else %}
+            <li data-no-cname-target>The address to point your domain at isn't set up yet (Cloudflare for SaaS has no fallback origin). Ask an administrator.</li>
+            {% endif %}
+            <li>Each address your sites use is then routed through Cloudflare by itself; its state, and any record Cloudflare still needs, shows here.</li>
+            <li>Choose <strong>{{ domain.name }}</strong> as the address when you deploy, or in a site's Settings.</li>
+          </ol>
+        </details>
         {% else %}
         <details class="inline-disclosure">
           <summary>{{ ui.icon('link', 14) }}Point it at this server</summary>
           <ol class="plain-steps mt-16">
             <li>At your DNS provider, add a <strong>CNAME</strong> record for <code>{{ domain.name }}</code> pointing to <code>{{ point_to or "this server's address (ask an administrator)" }}</code>. If your provider doesn't allow a CNAME on a bare domain, use its <em>ALIAS</em>, <em>ANAME</em> or <em>CNAME flattening</em> record instead.</li>
             <li>For addresses like <code>blog.{{ domain.name }}</code>, also add a CNAME for <code>*.{{ domain.name }}</code> to the same place.</li>
-            {% if cloudflare_on %}<li>Once it's verified, each address your sites use on it is routed through Cloudflare by itself; its state shows here.</li>{% else %}<li>If this server is behind Cloudflare Tunnel or another proxy, ask an administrator to route <code>{{ domain.name }}</code> and <code>*.{{ domain.name }}</code> to it.</li>{% endif %}
+            <li>If this server is behind Cloudflare Tunnel or another proxy, ask an administrator to route <code>{{ domain.name }}</code> and <code>*.{{ domain.name }}</code> to it.</li>
             <li>Choose <strong>{{ domain.name }}</strong> as the address when you deploy, or in a site's Settings.</li>
           </ol>
         </details>
+        {% endif %}
+        {% if domain.verified_at %}
         {% if domain.sites %}<p class="hint">Used by: {% for site in domain.sites %}<a href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ site.name }}</a>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
-        {% if cloudflare_on and domain.verified_at %}
+        {% if cloudflare_on %}
         {% if domain.routes %}<p class="faint">Routing through Cloudflare:</p>{{ ui.cloudflare_routes(domain.routes) }}{% elif domain.sites %}<p class="hint">Routing through Cloudflare starts within a minute.</p>{% endif %}
         {% endif %}
         {% endif %}

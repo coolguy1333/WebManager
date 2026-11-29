@@ -936,7 +936,9 @@ def account():
         {**dict(row), "record": own_domains.record(row), "verify_by": own_domains.verify_deadline(row),
          "removal_warning": own_domains.removal_warning(database, row["id"]),
          "sites": own_domains.affected_sites(database, row["id"]),
-         "routes": cloudflare.routes_for_domain(database, row["id"]) if cloudflare_on else []}
+         "routes": cloudflare.routes_for_domain(database, row["id"]) if cloudflare_on else [],
+         # In WebManager's own Cloudflare account: it makes the DNS records itself.
+         "same_account": cloudflare.domain_zone(database, row["name"]) if cloudflare_on else None}
         for row in database.execute(
             "SELECT * FROM domains WHERE owner_user_id = ? ORDER BY name COLLATE NOCASE", (user["id"],)
         ).fetchall()
@@ -946,6 +948,7 @@ def account():
         github=github.connection(database, user["id"]),
         github_install_url=github.install_url(database),
         cloudflare_on=cloudflare_on,
+        saas_target=cloudflare.cname_target(database) if cloudflare_on else None,
         notify_url=notifications.user_url(database, user["id"]),
         github_ready=github.connect_ready(database),
         has_password=accounts.has_password(user),
@@ -1920,6 +1923,7 @@ def docs():
         examples=doc_examples(),
         github=github.connection(database, user["id"]),
         cloudflare_on=cloudflare.enabled(database),
+        saas_target=cloudflare.cname_target(database) if cloudflare.enabled(database) else None,
         github_install_url=github.install_url(database),
         github_ready=github.connect_ready(database),
         quota=quotas.summary(database, user["id"]),

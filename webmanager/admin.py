@@ -456,6 +456,7 @@ def domains_dashboard():
             "chosen_group_names": chosen.get(domain["id"], {}).get("group_names", []),
             "chosen_people": chosen.get(domain["id"], {}).get("people", []),
             "routes": cloudflare.routes_for_domain(database, domain["id"]) if cloudflare_on else [],
+            "zone": cloudflare.domain_zone(database, domain["name"]) if cloudflare_on else None,
         }
         for domain in domain_rows
     ]
@@ -466,6 +467,7 @@ def domains_dashboard():
         domains=domains,
         access_choices=ACCESS_CHOICES,
         cloudflare_on=cloudflare_on,
+        cloudflare_service=cloudflare.settings(database)["service"] if cloudflare_on else "http://localhost:8080",
         groups=database.execute("SELECT id, name FROM groups ORDER BY name COLLATE NOCASE").fetchall(),
         dashboard_domains=dashboard_domain_rows,
         blocked_domains=sorted(blocked),

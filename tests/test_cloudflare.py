@@ -22,6 +22,8 @@ ACCOUNT = "a" * 32
 ZONE = "b" * 32
 OWN_ZONE = "c" * 32
 TUNNEL = "6ff42ae2-765d-4adf-8112-31c55c1551ef"
+TARGET = f"{TUNNEL}.cfargotunnel.com"
+DASHBOARD = "webmanager.example"  # the test app's dashboard address (and default domain)
 
 
 def answer(status=200, result=None, success=True, errors=None):
@@ -43,6 +45,8 @@ class FakeCloudflare:
         self.down = False
         self.remote = True
         self.next_id = 1
+        self.dns_denied = set()
+        self.fallback = {"origin": "fallback.webmanager.example", "status": "active"}
 
     def __call__(self, method, url, params=None, json=None, headers=None, timeout=None):
         self.calls.append((method, url, params, json, headers))
@@ -50,19 +54,27 @@ class FakeCloudflare:
             raise requests.ConnectionError("down")
         path = url.removeprefix(cloudflare.API)
         if path == "/zones" and method == "GET":
-            zone = self.zones.get(params["name"])
-            return answer(result=[{"id": zone, "name": params["name"]}] if zone else [])
+            assert params["account.id"] == ACCOUNT
+            return answer(result=[{"id": zone, "name": name} for name, zone in self.zones.items()])
         match = re.fullmatch(r"/zones/(\w+)/dns_records(?:/(\w+))?", path)
         if match:
             zone, record_id = match.groups()
+            if zone in self.dns_denied:
+                return answer(403, success=False, errors=[{"code": 10000, "message": "Authentication error"}])
             records = self.dns.setdefault(zone, [])
             if method == "GET":
-                return answer(result=[r for r in records if r["name"] == params["name"]])
+                return answer(result=[dict(r) for r in records])
             if method == "POST":
                 record = {**json, "id": f"rec{self.next_id}"}
                 self.next_id += 1
                 records.append(record)
                 return answer(result=record)
+            if method == "PATCH":
+                for record in records:
+                    if record["id"] == record_id:
+                        record.update(json)
+                        return answer(result=dict(record))
+                return answer(404, success=False, errors=[{"code": 81044, "message": "Record not found"}])
             if method == "DELETE":
                 self.dns[zone] = [r for r in records if r["id"] != record_id]
                 return answer(result={"id": record_id})
@@ -70,7 +82,9 @@ class FakeCloudflare:
         if match:
             _zone, custom_id = match.groups()
             if custom_id == "fallback_origin":
-                return answer(result={"origin": "fallback.webmanager.example", "status": "active"})
+                return answer(result=self.fallback)
+            if method == "GET" and custom_id is None:
+                return answer(result=[dict(r) for r in self.custom.values()])
             if method == "POST":
                 record = {"id": f"ch{self.next_id}", "hostname": json["hostname"], "status": "pending",
                           "ssl": {"status": "pending_validation"},
@@ -98,8 +112,9 @@ class FakeCloudflare:
                 return answer(result={})
         return answer(404, success=False, errors=[{"code": 7003, "message": f"no route {method} {path}"}])
 
-    def hostnames(self):
-        return [rule.get("hostname") for rule in self.ingress]
+    def hostnames(self, dashboard=False):
+        """The rules' hostnames in order (without the dashboard's own rule)."""
+        return [rule.get("hostname") for rule in self.ingress if dashboard or rule.get("hostname") != DASHBOARD]
 
 
 class CloudflareBase(OwnDomainsBase):
@@ -110,12 +125,32 @@ class CloudflareBase(OwnDomainsBase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def configure(self, cap=100):
+    def configure(self, cap=100, service="http://localhost:80"):
         self.login_user(self.admin)
         return self.client.post("/admin/cloudflare", data={
             "_csrf_token": self.csrf(), "api_token": TOKEN, "account_id": ACCOUNT, "tunnel_id": TUNNEL,
-            "zone_id": ZONE, "service": "http://localhost:80", "max_custom_hostnames": str(cap)},
+            "zone_id": ZONE, "service": service, "max_custom_hostnames": str(cap)},
             follow_redirects=True)
+
+    def own_zone_site(self, slug="shop"):
+        """alice-shop.test in this Cloudflare account, verified, with a site."""
+        self.fake.zones["alice-shop.test"] = OWN_ZONE
+        row = self.domain("alice-shop.test") or self.verified_domain()
+        self.site_on(row["id"], slug)
+        return row
+
+    def rule(self, hostname):
+        return next((rule for rule in self.fake.ingress if rule.get("hostname") == hostname), None)
+
+    def record(self, zone, name):
+        return next((r for r in self.fake.dns.get(zone, []) if r["name"] == name), None)
+
+    def report(self):
+        with self.app.app_context():
+            return cloudflare.report(get_db())
+
+    def writes(self):
+        return [call for call in self.fake.calls if call[0] != "GET"]
 
     def site_on(self, domain_id, slug="shop", owner=None):
         root = Path(self.temp_directory.name) / f"repo-{slug}" / "public"
@@ -134,9 +169,11 @@ class CloudflareBase(OwnDomainsBase):
     def sync(self):
         return cloudflare.sync(self.app)
 
-    def routes(self):
+    def routes(self, dashboard=False):
+        """cloudflare_routes by hostname (without the dashboard's own route)."""
         with self.app.app_context():
-            return {row["hostname"]: dict(row) for row in get_db().execute("SELECT * FROM cloudflare_routes")}
+            return {row["hostname"]: dict(row) for row in get_db().execute("SELECT * FROM cloudflare_routes")
+                    if dashboard or row["hostname"] != DASHBOARD}
 
 
 class OffTests(CloudflareBase):
@@ -196,10 +233,10 @@ class SameAccountTests(CloudflareBase):
         self.assertFalse(any(call[1].endswith("/custom_hostnames") for call in self.fake.calls))
         self.assertIn("shop.alice-shop.test", self.fake.hostnames())
 
-    def test_an_identical_record_is_reused_and_a_different_one_is_left_alone(self):
+    def test_a_tunnel_cname_is_adopted_and_an_a_record_is_left_alone(self):
         self.fake.zones["alice-shop.test"] = OWN_ZONE
         self.fake.dns[OWN_ZONE] = [{"id": "theirs", "type": "CNAME", "name": "shop.alice-shop.test",
-                                    "content": f"{TUNNEL}.cfargotunnel.com", "proxied": True},
+                                    "content": f"{TUNNEL.upper()}.cfargotunnel.com.", "proxied": True},
                                    {"id": "other", "type": "A", "name": "blog.alice-shop.test", "content": "192.0.2.1"}]
         self.configure()
         row = self.verified_domain()
@@ -207,16 +244,21 @@ class SameAccountTests(CloudflareBase):
         self.site_on(row["id"], "blog")
         self.sync()
         routes = self.routes()
-        self.assertIsNone(routes["shop.alice-shop.test"]["dns_record_id"])
-        self.assertEqual(routes["blog.alice-shop.test"]["status"], "error")
-        self.assertIn("didn't make", routes["blog.alice-shop.test"]["last_error"])
+        self.assertEqual((routes["shop.alice-shop.test"]["dns_record_id"], routes["shop.alice-shop.test"]["dns_made"],
+                          routes["shop.alice-shop.test"]["status"]), ("theirs", 0, "live"))
+        blog = routes["blog.alice-shop.test"]
+        self.assertEqual(blog["status"], "error")
+        self.assertIn("won't replace (A record → 192.0.2.1)", blog["last_error"])
         self.assertEqual(len(self.fake.dns[OWN_ZONE]), 2, "nothing created or changed")
-        # Removing the site never deletes the record WebManager didn't make.
+        # Same account: the tunnel rule is added even though the DNS step failed.
+        self.assertIn("blog.alice-shop.test", self.fake.hostnames())
+        self.assertEqual(blog["rule_ok"], 1)
+        # An adopted record is WebManager's: it goes when the site does. The A record stays.
         with self.app.app_context():
             get_db().execute("DELETE FROM sites WHERE slug = 'shop'")
             get_db().commit()
         self.sync()
-        self.assertEqual({r["id"] for r in self.fake.dns[OWN_ZONE]}, {"theirs", "other"})
+        self.assertEqual({r["id"] for r in self.fake.dns[OWN_ZONE]}, {"other"})
 
 
 class RemovalTests(CloudflareBase):
@@ -246,7 +288,7 @@ class RemovalTests(CloudflareBase):
         self.assertEqual(self.fake.custom, {})
         # The site moved to the shared default domain, which is routed instead.
         self.assertEqual(set(self.routes()), {"again.webmanager.example"})
-        self.assertEqual(self.fake.hostnames(), ["keep.example.org", "again.webmanager.example", None])
+        self.assertEqual(self.fake.hostnames(), ["again.webmanager.example", "keep.example.org", None])
 
     def test_other_rules_and_the_catch_all_are_kept_catch_all_last(self):
         self.fake.ingress = [{"hostname": "keep.example.org", "service": "http://localhost:3000"},
@@ -257,21 +299,32 @@ class RemovalTests(CloudflareBase):
         row = self.verified_domain()
         self.site_on(row["id"])
         self.sync()
-        self.assertEqual(self.fake.ingress[0], {"hostname": "keep.example.org", "service": "http://localhost:3000"})
-        self.assertEqual(self.fake.ingress[1]["originRequest"], {"noTLSVerify": True})
-        self.assertEqual(self.fake.ingress[2]["hostname"], "shop.alice-shop.test")
-        self.assertEqual(self.fake.ingress[-1], {"service": "http_status:418"})
+        others = [rule for rule in self.fake.ingress if rule.get("hostname") not in (DASHBOARD, "shop.alice-shop.test")]
+        self.assertEqual(others, [{"hostname": "keep.example.org", "service": "http://localhost:3000"},
+                                  {"hostname": "*.wild.example.org", "service": "http://localhost:4000",
+                                   "originRequest": {"noTLSVerify": True}},
+                                  {"service": "http_status:418"}])
+        self.assertEqual(self.fake.hostnames(), ["shop.alice-shop.test", "keep.example.org", "*.wild.example.org",
+                                                 None])
         self.assertEqual(self.fake.config_extra, {"warp-routing": {"enabled": False}})
-        # A rule someone else made for the same hostname is never removed.
-        self.fake.ingress.insert(0, {"hostname": "manual.alice-shop.test", "service": "http://x:1"})
+
+    def test_an_exact_rule_for_a_wanted_hostname_is_adopted_and_removed_with_it(self):
+        self.configure()
+        row = self.verified_domain()
+        self.fake.ingress.insert(0, {"hostname": "Manual.alice-shop.test", "service": "http://localhost:80/",
+                                     "originRequest": {"httpHostHeader": "manual.alice-shop.test"}})
         self.site_on(row["id"], "manual")
         self.sync()
-        self.assertEqual(self.routes()["manual.alice-shop.test"]["ingress_added"], 0)
+        route = self.routes()["manual.alice-shop.test"]
+        self.assertEqual((route["ingress_added"], route["rule_made"]), (1, 0))
+        adopted = [rule for rule in self.fake.ingress if rule.get("hostname") == "manual.alice-shop.test"]
+        self.assertEqual(adopted, [{"hostname": "manual.alice-shop.test", "service": "http://localhost:80",
+                                    "originRequest": {"httpHostHeader": "manual.alice-shop.test"}}])
         with self.app.app_context():
             get_db().execute("DELETE FROM sites WHERE slug = 'manual'")
             get_db().commit()
         self.sync()
-        self.assertIn("manual.alice-shop.test", self.fake.hostnames())
+        self.assertNotIn("manual.alice-shop.test", self.fake.hostnames())
 
 
 class TunnelFailureTests(CloudflareBase):
@@ -423,6 +476,397 @@ class SettingsAndSecrecyTests(CloudflareBase):
         self.site_on(self.domain("team.test")["id"], "teamsite", owner=self.bob)
         self.sync()
         self.assertIn("teamsite.team.test", self.routes())
+
+
+class SelfHealingTests(CloudflareBase):
+    def test_a_deleted_rule_and_record_are_put_back_and_live_means_both_exist(self):
+        self.configure()
+        self.own_zone_site()
+        self.sync()
+        self.assertEqual(self.routes()["shop.alice-shop.test"]["status"], "live")
+        # Someone deletes the tunnel rule and the DNS record by hand.
+        self.fake.ingress = [rule for rule in self.fake.ingress if rule.get("hostname") != "shop.alice-shop.test"]
+        self.fake.dns[OWN_ZONE] = []
+        self.sync()
+        route = self.routes()["shop.alice-shop.test"]
+        self.assertEqual(route["status"], "live")
+        self.assertIsNotNone(self.rule("shop.alice-shop.test"))
+        self.assertEqual(self.record(OWN_ZONE, "shop.alice-shop.test")["content"], TARGET)
+        self.assertEqual((route["rule_ok"], route["dns_ok"], route["dns_made"]), (1, 1, 1))
+        # The record can't be made again: the route isn't Live, though its rule is there.
+        self.fake.dns[OWN_ZONE] = []
+        self.fake.dns_denied.add(OWN_ZONE)
+        self.sync()
+        route = self.routes()["shop.alice-shop.test"]
+        self.assertEqual(route["status"], "error")
+        self.assertIn("couldn't be read", route["last_error"])
+        self.assertIsNotNone(self.rule("shop.alice-shop.test"))
+
+    def test_changing_the_service_fixes_only_webmanagers_rules(self):
+        self.configure()
+        self.own_zone_site()
+        self.sync()
+        self.assertEqual(self.rule("shop.alice-shop.test")["service"], "http://localhost:80")
+        self.configure(service="http://localhost:8081")
+        self.sync()
+        self.assertEqual(self.rule("shop.alice-shop.test")["service"], "http://localhost:8081")
+        self.assertEqual(self.rule(DASHBOARD)["service"], "http://localhost:8081")
+        self.assertEqual(self.rule("keep.example.org")["service"], "http://localhost:3000")
+        self.assertEqual(self.routes()["shop.alice-shop.test"]["service"], "http://localhost:8081")
+
+    def test_webmanagers_rules_go_above_wildcards_and_keep_path_rules_above_them(self):
+        self.fake.ingress = [{"hostname": "*.alice-shop.test", "service": "http://localhost:80"},
+                             {"hostname": "shop.alice-shop.test", "path": "^/api", "service": "http://localhost:9000"},
+                             {"hostname": "keep.example.org", "service": "http://localhost:3000"},
+                             {"service": "http_status:404"}]
+        self.configure()
+        self.own_zone_site()
+        self.sync()
+        order = self.fake.hostnames(dashboard=True)
+        self.assertLess(order.index("shop.alice-shop.test", 1), order.index("*.alice-shop.test"))
+        self.assertEqual(self.fake.ingress[0]["path"], "^/api", "the more specific path rule stays first")
+        self.assertLess(order.index(DASHBOARD), order.index("*.alice-shop.test"))
+        self.assertEqual(order[-1], None)
+        # Everyone else's rules keep their order.
+        self.assertLess(order.index("*.alice-shop.test"), order.index("keep.example.org"))
+        # Nothing changes on the next sync: no write at all.
+        self.fake.calls.clear()
+        self.sync()
+        self.assertEqual(self.writes(), [])
+
+    def test_api_calls_stay_low(self):
+        self.configure()
+        self.own_zone_site("one")
+        self.own_zone_site("two")
+        self.sync()
+        self.fake.calls.clear()
+        self.sync()
+        paths = [call[1].removeprefix(cloudflare.API) for call in self.fake.calls]
+        self.assertEqual(paths.count(f"/accounts/{ACCOUNT}/cfd_tunnel/{TUNNEL}/configurations"), 1)
+        self.assertEqual(paths.count(f"/zones/{OWN_ZONE}/dns_records"), 1)
+        self.assertEqual(paths.count(f"/zones/{ZONE}/dns_records"), 1)
+        self.assertEqual(self.writes(), [])
+
+
+class ServiceGuardTests(CloudflareBase):
+    def test_a_different_service_on_the_persons_routes_pauses_changes_until_they_agree(self):
+        self.fake.ingress = [{"hostname": "*.alice-shop.test", "service": "http://localhost:8081"},
+                             {"service": "http_status:404"}]
+        self.configure()
+        self.own_zone_site()
+        self.fake.calls.clear()
+        self.sync()
+        self.assertEqual(self.writes(), [], "nothing is changed while the services disagree")
+        self.assertEqual(self.report()["paused"], "http://localhost:8081")
+        self.login_user(self.admin)
+        page = self.client.get("/admin/?section=updates").get_data(as_text=True)
+        self.assertIn("data-cloudflare-paused", page)
+        self.assertIn("http://localhost:8081", page)
+        page = self.client.post("/admin/cloudflare/test", data={"_csrf_token": self.csrf()},
+                                follow_redirects=True).get_data(as_text=True)
+        self.assertIn("use http://localhost:8081, but the Service setting is http://localhost:80", page)
+        # Set the Service to what the working routes use: WebManager takes over.
+        self.configure(service="http://localhost:8081")
+        self.sync()
+        self.assertIsNone(self.report()["paused"])
+        order = self.fake.hostnames()
+        self.assertLess(order.index("shop.alice-shop.test"), order.index("*.alice-shop.test"))
+        self.assertEqual(self.routes()["shop.alice-shop.test"]["status"], "live")
+
+    def test_default_service_matches_the_gateway(self):
+        self.assertEqual(cloudflare.DEFAULT_SERVICE, "http://localhost:8080")
+        sites_conf = (Path(__file__).resolve().parents[1] / "deploy" / "debian" / "nginx-sites.conf").read_text()
+        self.assertIn("listen 8080 default_server;", sites_conf)
+        readme = (Path(__file__).resolve().parents[1] / "README.md").read_text()
+        self.assertIn("(default\n`http://localhost:8080`", readme)
+        self.assertNotIn("(default\n`http://localhost:80`)", readme)
+        self.login_user(self.admin)
+        page = self.client.get("/admin/?section=updates").get_data(as_text=True)
+        self.assertIn("WebManager's address as seen from the machine running cloudflared", page)
+
+
+class AdoptAndReplaceTests(CloudflareBase):
+    def test_records_pointing_at_webmanager_another_way_become_the_tunnel_cname(self):
+        self.fake.dns[OWN_ZONE] = [
+            {"id": "d1", "type": "CNAME", "name": "shop.alice-shop.test", "content": "WebManager.example.",
+             "proxied": True},
+            {"id": "d2", "type": "CNAME", "name": "blog.alice-shop.test", "content": "fallback.webmanager.example",
+             "proxied": False},
+            {"id": "d3", "type": "CNAME", "name": "elsewhere.alice-shop.test", "content": "other.example.net",
+             "proxied": True},
+            {"id": "d4", "type": "TXT", "name": "shop.alice-shop.test", "content": "v=spf1 -all"},
+        ]
+        self.configure()
+        for slug in ("shop", "blog", "elsewhere"):
+            self.own_zone_site(slug)
+        self.sync()
+        routes = self.routes()
+        for name, record_id in (("shop.alice-shop.test", "d1"), ("blog.alice-shop.test", "d2")):
+            record = self.record(OWN_ZONE, name)
+            self.assertEqual((record["id"], record["content"], record["proxied"]), (record_id, TARGET, True))
+            self.assertEqual((routes[name]["status"], routes[name]["dns_record_id"], routes[name]["dns_made"]),
+                             ("live", record_id, 0))
+        self.assertEqual(self.record(OWN_ZONE, "elsewhere.alice-shop.test")["content"], "other.example.net")
+        self.assertIn("CNAME record → other.example.net", routes["elsewhere.alice-shop.test"]["last_error"])
+        manual = {item["hostname"]: item for item in self.report()["manual"]}
+        self.assertIn(f"CNAME elsewhere.alice-shop.test → {TARGET} (proxied), replacing the CNAME record → "
+                      "other.example.net", manual["elsewhere.alice-shop.test"]["dns"])
+        self.assertIsNone(manual["elsewhere.alice-shop.test"]["route"], "its tunnel rule is already there")
+
+    def test_a_domain_root_gets_a_proxied_cname_at_the_apex(self):
+        self.configure()
+        site = self.site_on(self.own_zone_site("other") and self.domain("alice-shop.test")["id"], "rootsite")
+        with self.app.app_context():
+            get_db().execute("UPDATE sites SET use_domain_root = 1 WHERE id = ?", (site,))
+            get_db().commit()
+        self.sync()
+        record = self.record(OWN_ZONE, "alice-shop.test")
+        self.assertEqual((record["type"], record["content"], record["proxied"]), ("CNAME", TARGET, True))
+        self.assertIsNotNone(self.rule("alice-shop.test"))
+        self.assertEqual(self.routes()["alice-shop.test"]["status"], "live")
+
+
+class DashboardTests(CloudflareBase):
+    def test_dashboard_addresses_are_routed_and_hand_made_ones_never_deleted(self):
+        self.fake.ingress.insert(0, {"hostname": "panel.webmanager.example", "service": "http://localhost:80"})
+        self.fake.dns[ZONE] = [{"id": "p1", "type": "CNAME", "name": "panel.webmanager.example", "content": TARGET,
+                                "proxied": True}]
+        with self.app.app_context():
+            get_db().execute("INSERT INTO dashboard_domains (name, is_primary) VALUES ('panel.webmanager.example', 0)")
+            get_db().commit()
+        self.configure()
+        self.sync()
+        routes = self.routes(dashboard=True)
+        self.assertEqual((routes[DASHBOARD]["status"], routes[DASHBOARD]["dashboard"], routes[DASHBOARD]["rule_made"],
+                          routes[DASHBOARD]["dns_made"]), ("live", 1, 1, 1))
+        self.assertEqual(self.record(ZONE, DASHBOARD)["content"], TARGET)
+        panel = routes["panel.webmanager.example"]
+        self.assertEqual((panel["status"], panel["ingress_added"], panel["rule_made"], panel["dns_made"]),
+                         ("live", 1, 0, 0))
+        # Both dashboard addresses go away: only what WebManager made is removed.
+        with self.app.app_context():
+            get_db().execute("DELETE FROM dashboard_domains")
+            get_db().commit()
+        self.sync()
+        self.assertEqual(self.routes(dashboard=True), {})
+        self.assertIsNotNone(self.rule("panel.webmanager.example"))
+        self.assertIsNotNone(self.record(ZONE, "panel.webmanager.example"))
+        self.assertIsNone(self.rule(DASHBOARD))
+        self.assertIsNone(self.record(ZONE, DASHBOARD))
+
+
+class ReportTests(CloudflareBase):
+    def test_wildcards_are_safe_to_delete_only_when_webmanager_covers_every_name(self):
+        self.fake.ingress = [{"hostname": "*.alice-shop.test", "service": "http://localhost:80"},
+                             {"hostname": "*.elsewhere.test", "service": "http://localhost:80"},
+                             {"hostname": "pve.alice-shop.test", "service": "https://10.0.0.5:8006"},
+                             {"service": "http_status:404"}]
+        self.fake.dns[OWN_ZONE] = [
+            {"id": "w", "type": "CNAME", "name": "*.alice-shop.test", "content": TARGET, "proxied": True},
+            {"id": "pve", "type": "CNAME", "name": "pve.alice-shop.test", "content": TARGET, "proxied": True},
+            {"id": "mx", "type": "A", "name": "mail.alice-shop.test", "content": "192.0.2.9"},
+        ]
+        self.configure()
+        self.own_zone_site()
+        self.sync()
+        others = {item["hostname"]: item for item in self.report()["others"]}
+        self.assertEqual(others["*.alice-shop.test"]["verdict"], "keep")
+        self.assertEqual(others["*.alice-shop.test"]["names"], ["pve.alice-shop.test"])
+        self.assertIn("only matters for names", others["*.alice-shop.test"]["wildcard_dns"])
+        self.assertEqual(others["*.elsewhere.test"]["verdict"], "unknown")
+        self.assertIn("can't read the zone for elsewhere.test", others["*.elsewhere.test"]["reason"])
+        self.assertEqual(others["pve.alice-shop.test"]["verdict"], "keep")
+        managed = {item["hostname"]: item for item in self.report()["managed"]}
+        self.assertEqual(managed["shop.alice-shop.test"]["label"], "Live")
+        self.assertIn("DNS record: yes", managed["shop.alice-shop.test"]["dns"])
+        # The Proxmox route and record go: the wildcard now only carries WebManager's addresses.
+        self.fake.ingress = [rule for rule in self.fake.ingress if rule.get("hostname") != "pve.alice-shop.test"]
+        self.fake.dns[OWN_ZONE] = [r for r in self.fake.dns[OWN_ZONE] if r["id"] != "pve"]
+        self.sync()
+        others = {item["hostname"]: item for item in self.report()["others"]}
+        self.assertEqual(others["*.alice-shop.test"]["verdict"], "safe")
+        self.assertIn("isn't needed by WebManager any more", others["*.alice-shop.test"]["wildcard_dns"])
+        self.login_user(self.admin)
+        page = self.client.get("/admin/?section=updates").get_data(as_text=True)
+        self.assertIn('data-hostname="*.alice-shop.test" data-verdict="safe"', page)
+        self.assertIn("Safe to delete", page)
+        self.assertIn("Routes you must add yourself", page)
+
+    def test_a_duplicate_exact_route_is_safe_and_unrouted_addresses_are_explained(self):
+        self.fake.ingress.insert(0, {"hostname": "shop.alice-shop.test", "service": "http://localhost:80"})
+        self.fake.ingress.insert(1, {"hostname": "shop.alice-shop.test", "service": "http://localhost:80"})
+        self.configure()
+        self.own_zone_site()
+        self.allow_domains(self.bob)
+        self.add_domain(self.bob, "bob-unproved.test")
+        self.site_on(self.domain("bob-unproved.test")["id"], "bobsite", owner=self.bob)
+        self.sync()
+        others = {item["hostname"]: item for item in self.report()["others"]}
+        self.assertEqual(others["shop.alice-shop.test"]["verdict"], "safe")
+        unrouted = {item["hostname"]: item for item in self.report()["not_routed"]}
+        self.assertIn("isn't verified yet", unrouted["bobsite.bob-unproved.test"]["reason"])
+
+    def test_test_button_reports_token_scope_and_changes_nothing(self):
+        self.configure()
+        self.own_zone_site()
+        self.login_user(self.admin)
+        self.client.post("/admin/domains", data={"_csrf_token": self.csrf(), "name": "team.test"})
+        self.fake.calls.clear()
+        page = self.client.post("/admin/cloudflare/test", data={"_csrf_token": self.csrf()},
+                                follow_redirects=True).get_data(as_text=True)
+        self.assertEqual(self.writes(), [], "Test only reads")
+        self.assertIn("Treated as your Cloudflare account", page)
+        self.assertIn("alice-shop.test (zone alice-shop.test)", page)
+        self.assertIn("Treated as other people&#39;s (Cloudflare for SaaS custom hostnames): team.test", page)
+        self.assertIn("can&#39;t see a zone for team.test", page)
+        self.assertIn("Routes report:", page)
+        self.assertEqual(self.report()["source"], "test")
+        managed = {item["hostname"]: item for item in self.report()["managed"]}
+        self.assertEqual(managed["shop.alice-shop.test"]["label"], "Waiting for the next sync")
+
+
+class SaasTargetTests(CloudflareBase):
+    def test_owners_are_told_the_fallback_origin_or_nothing_to_add(self):
+        self.configure()
+        row = self.verified_domain()
+        self.site_on(row["id"])
+        self.sync()
+        route = self.routes()["shop.alice-shop.test"]
+        self.assertIn({"type": "CNAME", "name": "shop.alice-shop.test", "value": "fallback.webmanager.example"},
+                      json.loads(route["dns_needed"]))
+        self.login_user(self.alice)
+        page = self.client.get("/account").get_data(as_text=True)
+        self.assertIn('<code data-cname-target>fallback.webmanager.example</code>', page)
+        self.assertNotIn("data-same-account", page)
+        # The same domain in this Cloudflare account: nothing to add.
+        self.fake.zones["alice-shop.test"] = OWN_ZONE
+        self.sync()
+        page = self.client.get("/account").get_data(as_text=True)
+        self.assertIn("data-same-account", page)
+        self.assertIn("Nothing to add at your DNS", page)
+        self.assertNotIn("data-saas-steps", page)
+        self.assertEqual(self.fake.custom, {}, "the custom hostname it no longer needs is removed")
+
+    def test_without_a_fallback_origin_no_wrong_target_is_given(self):
+        self.fake.fallback = {"origin": "", "status": "pending"}
+        self.configure()
+        row = self.verified_domain()
+        self.site_on(row["id"])
+        self.sync()
+        route = self.routes()["shop.alice-shop.test"]
+        self.assertNotIn("CNAME", route["dns_needed"])
+        self.assertIn("no active fallback origin", route["last_error"])
+        self.login_user(self.alice)
+        page = self.client.get("/account").get_data(as_text=True)
+        self.assertIn("data-no-cname-target", page)
+        self.assertNotIn(DASHBOARD + "</code>", page.split('id="domains"')[1].split("</section>")[0])
+
+    def test_sites_on_the_configured_base_domain_without_a_domain_row_are_routed(self):
+        self.app.config["SITE_BASE_DOMAIN"] = "legacy.test"
+        self.configure()
+        site = self.site_on(None, "old")
+        with self.app.app_context():
+            get_db().execute("UPDATE sites SET domain_id = NULL WHERE id = ?", (site,))
+            get_db().commit()
+        self.sync()
+        self.assertIn("old.legacy.test", self.routes())
+
+
+class SyncButtonTests(CloudflareBase):
+    def test_sync_now_needs_a_super_admin_and_the_form_token_and_is_forwarded_from_replicas(self):
+        from webmanager import replication
+
+        self.configure()
+        worker = self.app.extensions["cloudflare_worker"]
+        self.login_user(self.alice)
+        self.assertEqual(self.client.post("/admin/cloudflare/sync", data={"_csrf_token": self.csrf()}).status_code,
+                         403)
+        self.login_user(self.admin)
+        self.assertIn(self.client.post("/admin/cloudflare/sync", data={}).status_code, (400, 403))
+        with patch.object(worker, "request") as wake:
+            response = self.client.post("/admin/cloudflare/sync", data={"_csrf_token": self.csrf()})
+        self.assertIn(response.status_code, (302, 303))
+        wake.assert_called()
+        self.assertNotIn("admin.cloudflare_sync", replication._LOCAL_ONLY_ENDPOINTS)
+        page = self.client.get("/admin/?section=updates").get_data(as_text=True)
+        self.assertIn('formaction="/admin/cloudflare/sync"', page)
+
+
+class MaintainerSetupTests(CloudflareBase):
+    """A setup like the one that asked for this: one dashboard-managed tunnel,
+    hand-made wildcard and domain-root routes to http://localhost:8081, the
+    Service setting still on the old default, WebManager's own earlier rules on
+    port 80 below the wildcards, and a test account's verified domain whose
+    owner added the CNAME to the dashboard they were told to."""
+
+    def test_nothing_breaks_then_everything_heals_once_the_service_agrees(self):
+        self.fake.zones.update({"club.test": "d" * 32, "team.test": "e" * 32, "mine.test": "f" * 32})
+        club, team, mine = "d" * 32, "e" * 32, "f" * 32
+        self.fake.ingress = [
+            {"hostname": "*.club.test", "service": "http://localhost:8081"},
+            {"hostname": "club.test", "service": "http://localhost:8081"},
+            {"hostname": "*.team.test", "service": "http://localhost:8081"},
+            {"hostname": "cards.team.test", "service": "http://localhost:80", "originRequest": {}},
+            {"service": "http_status:404"},
+        ]
+        self.fake.dns[club] = [
+            {"id": "c0", "type": "CNAME", "name": "club.test", "content": TARGET, "proxied": True},
+            {"id": "c1", "type": "CNAME", "name": "*.club.test", "content": TARGET, "proxied": True},
+            {"id": "c2", "type": "CNAME", "name": "pve.club.test", "content": TARGET, "proxied": True},
+        ]
+        self.fake.dns[team] = [
+            {"id": "t1", "type": "CNAME", "name": "*.team.test", "content": TARGET, "proxied": True},
+            {"id": "t2", "type": "CNAME", "name": "cards.team.test", "content": TARGET, "proxied": True},
+        ]
+        self.fake.dns[mine] = [{"id": "m1", "type": "CNAME", "name": "mine.test", "content": DASHBOARD,
+                                "proxied": False}]
+        self.configure()
+        self.login_user(self.admin)
+        for name in ("club.test", "team.test"):
+            self.client.post("/admin/domains", data={"_csrf_token": self.csrf(), "name": name})
+        root = self.site_on(self.domain("club.test")["id"], "clubroot")
+        with self.app.app_context():
+            get_db().execute("UPDATE sites SET use_domain_root = 1 WHERE id = ?", (root,))
+            get_db().commit()
+        self.site_on(self.domain("club.test")["id"], "games")
+        self.site_on(self.domain("team.test")["id"], "cards")
+        with self.app.app_context():
+            # WebManager's own earlier rule (made by the version before this one).
+            get_db().execute("INSERT INTO cloudflare_routes (hostname, domain_id, kind, zone_id, ingress_added, "
+                             "rule_made, status) VALUES ('cards.team.test', ?, 'tunnel_dns', ?, 1, 1, 'live')",
+                             (self.domain("team.test")["id"], team))
+            get_db().commit()
+        tester = self.verified_domain(self.bob, "mine.test")
+        mine_site = self.site_on(tester["id"], "home", owner=self.bob)
+        with self.app.app_context():
+            get_db().execute("UPDATE sites SET use_domain_root = 1 WHERE id = ?", (mine_site,))
+            get_db().commit()
+
+        before = [dict(rule) for rule in self.fake.ingress]
+        self.fake.calls.clear()
+        self.sync()
+        self.assertEqual(self.writes(), [], "a Service setting that disagrees changes nothing")
+        self.assertEqual(self.fake.ingress, before)
+        self.assertEqual(self.report()["paused"], "http://localhost:8081")
+
+        self.configure(service="http://localhost:8081")
+        self.sync()
+        routes = self.routes()
+        for name in ("club.test", "games.club.test", "cards.team.test", "mine.test"):
+            self.assertEqual(routes[name]["status"], "live", name)
+            self.assertEqual(self.rule(name)["service"], "http://localhost:8081", name)
+        self.assertEqual((routes["club.test"]["rule_made"], routes["club.test"]["dns_record_id"]), (0, "c0"))
+        self.assertEqual(self.record(mine, "mine.test")["content"], TARGET, "the CNAME to the dashboard is replaced")
+        order = self.fake.hostnames()
+        for name in ("club.test", "games.club.test"):
+            self.assertLess(order.index(name), order.index("*.club.test"))
+        self.assertLess(order.index("cards.team.test"), order.index("*.team.test"))
+        others = {item["hostname"]: item for item in self.report()["others"]}
+        self.assertEqual(set(others), {"*.club.test", "*.team.test"})
+        self.assertEqual((others["*.club.test"]["verdict"], others["*.club.test"]["names"]),
+                         ("keep", ["pve.club.test"]))
+        self.assertEqual(others["*.team.test"]["verdict"], "safe")
+        self.assertEqual(self.report()["manual"], [])
 
 
 if __name__ == "__main__":
