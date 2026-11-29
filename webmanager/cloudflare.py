@@ -70,6 +70,11 @@ REPORT_SETTING = "cloudflare_report"
 ZONES_SETTING = "cloudflare_zones"
 FALLBACK_SETTING = "cloudflare_fallback_origin"
 TUNNEL_INFO_SETTING = "cloudflare_tunnel_info"
+# Other tunnels in the account and their exact hostnames (read every few minutes).
+OTHER_TUNNELS_SETTING = "cloudflare_other_tunnels"
+# DNS records WebManager made for exact rules in its tunnel that aren't its own
+# addresses (someone's hand-made route with no record): {hostname: {zone, id}}.
+EXTRA_RECORDS_SETTING = "cloudflare_extra_records"
 # The gateway (deploy/debian/nginx-sites.conf) listens on 80 and 8080; 8080 is
 # also where the dashboard's exact server_name answers, so that's the default.
 DEFAULT_SERVICE = "http://localhost:8080"
@@ -84,7 +89,7 @@ MANAGED_COMMENT = "Managed by WebManager"
 BLOCKING_TYPES = {"A", "AAAA", "CNAME"}
 
 SETTINGS_KEYS = (TOKEN_SETTING, ACCOUNT_SETTING, TUNNEL_SETTING, ZONE_SETTING, SERVICE_SETTING, CAP_SETTING)
-CACHE_KEYS = (REPORT_SETTING, ZONES_SETTING, FALLBACK_SETTING, TUNNEL_INFO_SETTING)
+CACHE_KEYS = (REPORT_SETTING, ZONES_SETTING, FALLBACK_SETTING, TUNNEL_INFO_SETTING, OTHER_TUNNELS_SETTING)
 
 STATUS_LABELS = {
     "live": "Live",
@@ -466,10 +471,18 @@ def addresses(database) -> tuple[dict[str, dict], list[dict]]:
                                 "shared": domain["owner_user_id"] is None, "domain": _name(domain["name"])}
     shared = sorted((_name(row["name"]) for row in domains.values() if row["owner_user_id"] is None),
                     key=len, reverse=True)
-    for name in sorted(dashboards):
+    from . import server_aliases
+
+    # The dashboard's addresses, and each replica's (replica1.<dashboard
+    # domain>…, which the primary passes on to it): routed like the
+    # dashboard, and only removed when WebManager made them.
+    for name, role in [(name, "dashboard") for name in sorted(dashboards)] + [
+            (_name(name), "replica") for name in server_aliases.hostnames(database)]:
+        if not name or name in wanted:
+            continue
         parent = next((domain for domain in shared if _under(name, domain)), None)
         wanted[name] = {"domain_id": by_name[parent]["id"] if parent else None, "dashboard": True,
-                        "shared": True, "domain": parent or name}
+                        "shared": True, "domain": parent or name, "role": role}
     return wanted, skipped
 
 
@@ -600,6 +613,7 @@ class Syncer:
         self.fallback: dict = {}
         self.tunnel: dict = {}
         self._targets: set | None = None
+        self.other_tunnels: list[dict] = []
 
     # -- reading -----------------------------------------------------------
     def read_zones(self):
@@ -619,6 +633,49 @@ class Syncer:
             self.dns[zone_id] = self.api.pages(f"/zones/{zone_id}/dns_records", per_page=1000, max_pages=20)
         except CloudflareError as exc:
             self.dns_errors[zone_id] = str(exc)
+
+    def read_other_tunnels(self, refresh=False) -> list[dict]:
+        """The account's other tunnels: [{"id", "name", "local", "hosts",
+        "error"}], their exact hostnames read from their configuration
+        (remotely managed ones). Kept for CACHE_SECONDS."""
+        cached = _json_setting(self.database, OTHER_TUNNELS_SETTING) or {}
+        if not refresh and time.time() - float(cached.get("checked") or 0) < CACHE_SECONDS \
+                and isinstance(cached.get("tunnels"), list):
+            return cached["tunnels"]
+        account = self.values["account_id"]
+        tunnels = []
+        try:
+            found = self.api.pages(f"/accounts/{account}/cfd_tunnel", {"is_deleted": "false"}, per_page=50,
+                                   max_pages=10)
+        except CloudflareError as exc:
+            return [{"id": "", "name": "", "local": False, "hosts": [], "error": f"Tunnels couldn't be listed: {exc}"}]
+        for tunnel in found:
+            tunnel_id = str(tunnel.get("id") or "").lower()
+            if not tunnel_id or tunnel_id == self.values["tunnel_id"]:
+                continue
+            entry = {"id": tunnel_id, "name": str(tunnel.get("name") or tunnel_id[:8]), "hosts": [], "error": None,
+                     "local": tunnel.get("remote_config") is False or tunnel.get("config_src") == "local"}
+            if not entry["local"]:
+                try:
+                    config = _mapping(_mapping(self.api.call(
+                        "GET", f"/accounts/{account}/cfd_tunnel/{tunnel_id}/configurations")).get("config"))
+                    entry["hosts"] = sorted({_host(rule) for rule in (config.get("ingress") or [])
+                                             if isinstance(rule, dict) and _host(rule)
+                                             and not _host(rule).startswith("*") and not rule.get("path")})
+                except CloudflareError as exc:
+                    entry["error"] = str(exc)
+            tunnels.append(entry)
+        if not self.dry_run or refresh:
+            _set_json(self.database, OTHER_TUNNELS_SETTING, {"checked": time.time(), "tunnels": tunnels})
+        return tunnels
+
+    def has_record(self, hostname: str) -> bool | None:
+        """Whether a name has a DNS record of its own (A, AAAA or CNAME);
+        None when its zone can't be read."""
+        zone_id, _ = self.zone_for(hostname)
+        if not zone_id or zone_id in self.dns_errors or zone_id not in self.dns:
+            return None
+        return any(record.get("type") in BLOCKING_TYPES for record in self.records(zone_id, hostname))
 
     def read_custom(self):
         try:
@@ -702,12 +759,18 @@ class Syncer:
         for hostname, row in rows.items():
             if hostname not in wanted and row["kind"] == "tunnel_dns" and row["zone_id"] and row["dns_record_id"]:
                 zones_needed.add(row["zone_id"])
-        for rule in self.rules:
-            host = _host(rule)
-            if host.startswith("*."):
-                zone_id, _ = self.zone_for(host[2:])
+        # Every exact name in every tunnel (does it have a DNS record?), and
+        # every wildcard rule's domain (for the report).
+        self.other_tunnels = self.read_other_tunnels(refresh=self.dry_run)
+        names = [_host(rule) for rule in self.rules] + [
+            host for tunnel in self.other_tunnels for host in tunnel["hosts"]]
+        for host in names:
+            if host:
+                zone_id, _ = self.zone_for(host[2:] if host.startswith("*.") else host)
                 if zone_id:
                     zones_needed.add(zone_id)
+        extras = _json_setting(database, EXTRA_RECORDS_SETTING) or {}
+        zones_needed.update(item.get("zone") for item in extras.values() if item.get("zone"))
         for zone_id in sorted(zones_needed):
             self.read_dns(zone_id)
         plans = {hostname: self._plan(hostname, info, rows.get(hostname), now)
@@ -784,6 +847,8 @@ class Syncer:
             self._finish(plan, tunnel_error=tunnel_error if plan["rule"] and not plan["rule_ok"] else None,
                          held=hold, local=local)
 
+        no_dns = self._tunnel_names_without_dns(final_rules, wanted, extras, hold, result)
+
         if not self.dry_run:
             for plan in plans.values():
                 self._store(plan)
@@ -796,11 +861,79 @@ class Syncer:
                 result["removed"] += 1
             set_setting(database, LAST_SYNC_SETTING, _now_text())
 
-        made = self.build_report(plans, wanted, skipped, final_rules, conflict, local)
+        made = self.build_report(plans, wanted, skipped, final_rules, conflict, local, no_dns)
         _set_json(database, REPORT_SETTING, made)
         database.commit()
         result["report"] = made
         return result
+
+    # -- exact tunnel names with no DNS record -------------------------------------
+    def _tunnel_names_without_dns(self, final_rules, wanted, extras, hold, result) -> list[dict]:
+        """Every exact hostname in a tunnel that has no DNS record of its own
+        (without a wildcard record nobody can reach it). In WebManager's own
+        tunnel, WebManager adds the proxied CNAME (and removes it once that
+        rule is gone); for other tunnels it's reported, with a button."""
+        database = self.database
+        found = []
+        ours = sorted({_host(rule) for rule in final_rules
+                       if _host(rule) and not _host(rule).startswith("*") and not rule.get("path")})
+        for hostname in ours:
+            if hostname in wanted:
+                continue  # WebManager's own addresses are planned above
+            has = self.has_record(hostname)
+            entry = {"hostname": hostname, "tunnel_id": self.values["tunnel_id"], "tunnel": "this tunnel",
+                     "ours": True, "record": f"CNAME {hostname} → {self.target} (proxied)", "state": "missing"}
+            if has is None:
+                entry["state"] = "unknown"
+            elif has:
+                if hostname in extras:
+                    entry["state"] = "added"
+                    found.append(entry)
+                continue
+            elif not hold:
+                zone_id, _ = self.zone_for(hostname)
+                try:
+                    record = _mapping(self.api.call("POST", f"/zones/{zone_id}/dns_records", json={
+                        "type": "CNAME", "name": hostname, "content": self.target, "proxied": True,
+                        "comment": MANAGED_COMMENT}))
+                except CloudflareError as exc:
+                    entry["error"] = str(exc)
+                else:
+                    extras[hostname] = {"zone": zone_id, "id": record.get("id")}
+                    entry["state"] = "added"
+                    result["added"] += 1
+            found.append(entry)
+        # A record WebManager added for a rule that's gone: remove it again
+        # (only while it still points at this tunnel). One a site now uses is
+        # looked after with that site's route instead.
+        for hostname, item in list(extras.items()):
+            if hold or (hostname in ours and hostname not in wanted):
+                continue
+            if hostname in wanted:
+                extras.pop(hostname, None)
+                continue
+            records = self.dns.get(item.get("zone"))
+            if records is None:
+                continue  # its zone wasn't read: try again next time
+            mine = [record for record in records if record.get("id") == item.get("id")]
+            if mine and _name(mine[0].get("content")) == self.target:
+                try:
+                    self.api.call("DELETE", f"/zones/{item['zone']}/dns_records/{item['id']}")
+                except CloudflareError:
+                    continue
+                result["removed"] += 1
+            extras.pop(hostname, None)
+        if not self.dry_run and not hold:
+            _set_json(database, EXTRA_RECORDS_SETTING, extras)
+        for tunnel in self.other_tunnels:
+            for hostname in tunnel["hosts"]:
+                has = self.has_record(hostname)
+                if has:
+                    continue
+                found.append({"hostname": hostname, "tunnel_id": tunnel["id"], "tunnel": tunnel["name"],
+                              "ours": False, "state": "unknown" if has is None else "missing",
+                              "record": f"CNAME {hostname} → {tunnel['id']}.cfargotunnel.com (proxied)"})
+        return found
 
     # -- planning one hostname -------------------------------------------------
     def _plan(self, hostname: str, info: dict, row, now: float) -> dict:
@@ -1055,10 +1188,11 @@ class Syncer:
             self._failed_row(row, exc)
 
     # -- the routes report ---------------------------------------------------
-    def build_report(self, plans, wanted, skipped, final_rules, conflict, local) -> dict:
+    def build_report(self, plans, wanted, skipped, final_rules, conflict, local, no_dns=()) -> dict:
         service = self.values["service"]
         managed = []
         for hostname, plan in sorted(plans.items()):
+            warning = None
             if plan["kind"] == "tunnel_dns":
                 if plan["dns_ok"]:
                     dns = f"DNS record: yes (proxied CNAME to the tunnel{', made by WebManager' if plan['dns_made'] else ''})"
@@ -1067,6 +1201,10 @@ class Syncer:
                 else:
                     dns = "DNS record: no"
                 where = f"Your account (zone {plan['zone_name']})" if plan["zone_name"] else "Zone not visible to the token"
+                if plan["zone_name"] and hostname.count(".") - plan["zone_name"].count(".") >= 2:
+                    warning = (f"Cloudflare's free certificate covers {plan['zone_name']} and *.{plan['zone_name']} "
+                               f"only, so https://{hostname} needs an Advanced Certificate (or Total TLS) for "
+                               "browsers to accept it.")
             else:
                 custom = plan["custom"]
                 dns = (f"Custom hostname: {custom.get('status') or 'pending'}" if custom is not None
@@ -1076,11 +1214,18 @@ class Syncer:
                 "hostname": hostname, "status": plan["status"],
                 "label": REPORT_LABELS.get(plan["status"], plan["status"]), "error": plan["error"],
                 "service": plan["service"] or service, "dns": dns, "where": where,
-                "dashboard": bool(plan["info"]["dashboard"]), "rule": plan["rule_ok"],
+                "dashboard": bool(plan["info"]["dashboard"]), "role": plan["info"].get("role", "site"),
+                "rule": plan["rule_ok"], "warning": warning,
             })
 
         live = {hostname for hostname, plan in plans.items() if plan["status"] == "live"}
         ours = {hostname for hostname, plan in plans.items() if plan["rule_ok"] and plan["ingress_added"]}
+        exact = {_host(rule) for rule in final_rules
+                 if _host(rule) and not _host(rule).startswith("*") and not rule.get("path")}
+        all_exact = exact | {host for tunnel in self.other_tunnels for host in tunnel["hosts"]}
+        no_record = {item["hostname"] for item in no_dns if item["state"] != "added"}
+        wildcard_records = self._judge_wildcard_records(plans, wanted, all_exact, no_record)
+        records_by_name = {item["hostname"]: item for item in wildcard_records}
         others = []
         for rule in final_rules:
             if _is_catch_all(rule):
@@ -1089,7 +1234,10 @@ class Syncer:
             if host in ours and not rule.get("path") and rule is next(
                     (item for item in final_rules if _host(item) == host and not item.get("path")), None):
                 continue
-            others.append(self._judge(rule, plans, live, wanted))
+            entry = self._judge(rule, plans, live, wanted, exact)
+            if host.startswith("*.") and host in records_by_name:
+                entry["wildcard_dns"] = records_by_name[host]["summary"]
+            others.append(entry)
 
         manual = []
         for hostname, plan in sorted(plans.items()):
@@ -1112,21 +1260,66 @@ class Syncer:
             elif local and not plan["rule_ok"]:
                 manual.append({"hostname": hostname, "service": service, "route": route, "dns": None,
                                "why": "The tunnel is managed locally."})
+        for item in no_dns:
+            if item["state"] == "added":
+                continue
+            manual.append({"hostname": item["hostname"], "service": None, "route": None, "dns": item["record"],
+                           "tunnel_id": item["tunnel_id"],
+                           "can_add": item["state"] == "missing" and not item["ours"],
+                           "why": (f"An exact route in {'this' if item['ours'] else 'the'} tunnel "
+                                   f"{'' if item['ours'] else item['tunnel'] + ' '}has no DNS record, so without a "
+                                   "wildcard nobody can reach it."
+                                   + (" The token can't read its zone." if item["state"] == "unknown" else "")
+                                   + (f" Adding it failed: {item['error']}" if item.get("error") else ""))})
 
+        verdicts = [item["verdict"] for item in others] + [item["verdict"] for item in wildcard_records
+                                                            if item["hostname"] not in {o["hostname"] for o in others}]
         return {
             "at": _now_text(), "source": "test" if self.dry_run else "sync", "service": service,
             "target": self.target, "paused": conflict, "local": local,
             "managed": managed, "others": others, "manual": manual, "not_routed": skipped,
+            "no_dns": list(no_dns), "wildcard_records": wildcard_records,
+            "tunnels": [{"id": tunnel["id"], "name": tunnel["name"], "local": tunnel["local"],
+                         "hosts": len(tunnel["hosts"]), "error": tunnel["error"]} for tunnel in self.other_tunnels],
             "counts": {
                 "managed": len(managed), "live": len(live), "others": len(others),
-                "safe": sum(item["verdict"] == "safe" for item in others),
-                "keep": sum(item["verdict"] == "keep" for item in others),
-                "unknown": sum(item["verdict"] == "unknown" for item in others),
-                "manual": len(manual),
+                "not_needed": verdicts.count("not_needed"), "keep": verdicts.count("keep"),
+                "unknown": verdicts.count("unknown"), "manual": len(manual),
+                "no_dns": sum(item["state"] != "added" for item in no_dns),
+                "wildcards": sum(1 for item in others if item["hostname"].startswith("*."))
+                + sum(1 for item in wildcard_records if item["hostname"] not in {o["hostname"] for o in others}),
             },
         }
 
-    def _judge(self, rule, plans, live, wanted) -> dict:
+    def _covered(self, domain: str, names) -> list[str]:
+        return sorted(name for name in names if name.endswith(f".{domain}"))
+
+    def _judge_wildcard_records(self, plans, wanted, all_exact, no_record) -> list[dict]:
+        """Each *.domain DNS record in the zones read: still needed while a
+        name under it (a WebManager address, or an exact route in any tunnel)
+        has no record of its own."""
+        found = []
+        for zone_id, records in sorted(self.dns.items()):
+            for record in records:
+                name = _name(record.get("name"))
+                if not name.startswith("*."):
+                    continue
+                domain = name[2:]
+                waiting = [host for host, plan in plans.items() if host.endswith(f".{domain}")
+                           and plan["kind"] == "tunnel_dns" and not plan["dns_ok"]]
+                relies = sorted(set(waiting) | set(self._covered(domain, no_record)))
+                entry = {"hostname": name, "record": _record_text(record), "names": relies,
+                         "verdict": "keep" if relies else "not_needed"}
+                entry["summary"] = (
+                    f"The {name} DNS record is still needed by: {', '.join(relies[:10])}"
+                    + (f" and {len(relies) - 10} more" if len(relies) > 10 else "")
+                    + " (no record of their own)." if relies else
+                    f"The {name} DNS record isn't needed: every WebManager address and every tunnel route under "
+                    f"{domain} has its own record.")
+                found.append(entry)
+        return found
+
+    def _judge(self, rule, plans, live, wanted, exact) -> dict:
         """Whether one of the person's own tunnel rules is still needed."""
         host = _host(rule)
         entry = {"hostname": host or "(any hostname)", "path": rule.get("path") or None,
@@ -1140,8 +1333,8 @@ class Syncer:
         if not host.startswith("*."):
             if host in wanted:
                 if plans[host]["rule_ok"] and plans[host]["ingress_added"]:
-                    entry.update(verdict="safe", reason=f"WebManager's own route for {host} comes first, so this "
-                                                        "one is never used.")
+                    entry.update(verdict="not_needed", reason=f"WebManager's own route for {host} comes first, so "
+                                                              "this one is never used.")
                 else:
                     entry.update(verdict="adopt", reason=f"WebManager manages {host} and takes this route over at "
                                                          "the next sync that can change the tunnel.")
@@ -1150,45 +1343,26 @@ class Syncer:
             return entry
         domain = host[2:]
         zone_id, zone_name = self.zone_for(domain)
-        if not zone_id:
-            entry.update(verdict="unknown", reason=f"The API token can't read the zone for {domain}, so WebManager "
-                                                   "can't see which names use this route.")
+        # WebManager addresses under it that don't have their own route yet.
+        waiting = [name for name, plan in plans.items() if _wildcard_covers(host, name) and not plan["rule_ok"]]
+        if not zone_id or zone_id in self.dns_errors:
+            reason = (f"The API token can't read the zone for {domain}" if not zone_id
+                      else f"{zone_name}'s DNS records couldn't be read ({self.dns_errors[zone_id]})")
+            entry.update(verdict="unknown", names=waiting,
+                         reason=reason + ", so WebManager can't see which names rely on this route.")
             return entry
-        if zone_id in self.dns_errors:
-            entry.update(verdict="unknown", reason=f"{zone_name}'s DNS records couldn't be read: "
-                                                   f"{self.dns_errors[zone_id]}")
-            return entry
-        names = sorted({_name(record.get("name")) for record in self.dns.get(zone_id, [])
-                        if _name(record.get("name")).endswith(f".{domain}")
-                        and not _name(record.get("name")).startswith("*.") and self.uses_tunnel(record)})
-        other = [name for name in names if name not in wanted]
-        waiting = [name for name in names if name in wanted and name not in live]
-        if not other and not waiting:
-            entry.update(verdict="safe", reason=(
-                f"Every name under {domain} that uses the tunnel ({len(names)}) is a Live WebManager address with "
-                "its own route." if names else f"No name under {domain} uses the tunnel through its own DNS record."))
-        elif other:
-            entry.update(reason=f"Still carries names under {domain} that aren't WebManager addresses.",
-                         names=other + waiting)
+        # Names whose DNS points at this tunnel but that have no exact route.
+        pointed = {_name(record.get("name")) for record in self.dns.get(zone_id, [])
+                   if _name(record.get("name")).endswith(f".{domain}")
+                   and not _name(record.get("name")).startswith("*.") and self.uses_tunnel(record)}
+        relies = sorted({name for name in pointed if name not in exact} | set(waiting))
+        if not relies:
+            entry.update(verdict="not_needed", reason=(
+                f"Every name under {domain} that uses the tunnel has its own exact route and DNS record "
+                f"({len(pointed)} name{'' if len(pointed) == 1 else 's'})."))
         else:
-            entry.update(reason="Still carries WebManager addresses that aren't Live yet.", names=waiting)
-        wildcard = [record for record in self.dns.get(zone_id, []) if _name(record.get("name")) == f"*.{domain}"]
-        if not wildcard:
-            entry["wildcard_dns"] = f"There's no *.{domain} DNS record."
-        else:
-            missing = [hostname for hostname, plan in plans.items()
-                       if _wildcard_covers(host, hostname) and plan["kind"] == "tunnel_dns" and not plan["dns_ok"]]
-            if missing:
-                entry["wildcard_dns"] = (f"The *.{domain} DNS record is still needed: {', '.join(missing[:5])} "
-                                         "has no record of its own yet.")
-            elif entry["verdict"] == "safe":
-                entry["wildcard_dns"] = (f"The *.{domain} DNS record isn't needed by WebManager any more: every "
-                                         "WebManager address under it has its own record. Delete it once nothing "
-                                         "else relies on names without a record of their own.")
-            else:
-                entry["wildcard_dns"] = (f"The *.{domain} DNS record only matters for names under {domain} with no "
-                                         "record of their own (WebManager can't see those); the names listed have "
-                                         "their own records.")
+            entry.update(reason=f"These names under {domain} rely on it: they have no exact route of their own.",
+                         names=relies)
         return entry
 
 
@@ -1246,12 +1420,59 @@ def test(database) -> list[tuple[str, str]]:
     results.extend(_token_scope(database, syncer))
     made = outcome["report"]
     counts = made["counts"]
+    for item in made["no_dns"]:
+        if item["state"] == "added":
+            continue
+        where = "this tunnel" if item["ours"] else f"the tunnel {item['tunnel']}"
+        results.append(("warning", f"{item['hostname']} has a route in {where} but no DNS record, so it can't be "
+                                   f"reached without a wildcard. "
+                                   + ("WebManager adds it at the next sync." if item["ours"] and item["state"] == "missing"
+                                      else f"Add: {item['record']}" + (" (there's a button for it in the routes "
+                                                                       "report)." if item["state"] == "missing"
+                                                                       else "; the token can't read its zone."))))
     results.append(("ok" if not made["manual"] and counts["live"] == counts["managed"] else "warning",
                     f"Routes report: WebManager manages {counts['managed']} address(es), {counts['live']} Live; "
-                    f"{counts['others']} other route(s) in the tunnel ({counts['safe']} safe to delete, "
-                    f"{counts['keep']} to keep, {counts['unknown']} can't tell); {counts['manual']} you must add "
-                    "yourself. The full report is under System → Settings → Cloudflare."))
+                    f"{counts['others']} other route(s) in the tunnel; wildcards: {counts['not_needed']} not "
+                    f"needed, {counts['keep']} to keep, {counts['unknown']} can't tell; {counts['manual']} you must "
+                    "add yourself. The full report is under System → Settings → Cloudflare."))
     return results
+
+
+def add_tunnel_record(database, tunnel_id: str, hostname: str) -> tuple[bool, str]:
+    """Add a proxied CNAME to <tunnel_id>.cfargotunnel.com for an exact route
+    in one of the account's tunnels that has no DNS record. Read again first:
+    only a hostname that really is an exact route in that tunnel, in a zone
+    the token can see, with no A, AAAA or CNAME record yet."""
+    api = client(database)
+    if api is None or not enabled(database):
+        return False, "Set up Cloudflare first."
+    tunnel_id = (tunnel_id or "").strip().lower()
+    hostname = _name(hostname)
+    if not _TUNNEL_RE.fullmatch(tunnel_id) or not hostname or hostname.startswith("*"):
+        return False, "That isn't a tunnel route."
+    account = settings(database)["account_id"]
+    try:
+        config = _mapping(_mapping(api.call("GET", f"/accounts/{account}/cfd_tunnel/{tunnel_id}/configurations"))
+                          .get("config"))
+        hosts = {_host(rule) for rule in (config.get("ingress") or [])
+                 if isinstance(rule, dict) and not rule.get("path")}
+        if hostname not in hosts:
+            return False, f"{hostname} isn't a route in that tunnel (any more)."
+        zones = {_name(zone.get("name")): str(zone.get("id")) for zone in
+                 api.pages("/zones", {"account.id": account}, per_page=50) if zone.get("name")}
+        zone_id, zone_name = zone_of(zones, hostname)
+        if not zone_id:
+            return False, f"The API token can't see a zone for {hostname}."
+        existing = [record for record in api.pages(f"/zones/{zone_id}/dns_records", {"name": hostname},
+                                                   per_page=100) if _name(record.get("name")) == hostname]
+        if any(record.get("type") in BLOCKING_TYPES for record in existing):
+            return False, f"{hostname} already has a DNS record."
+        api.call("POST", f"/zones/{zone_id}/dns_records", json={
+            "type": "CNAME", "name": hostname, "content": f"{tunnel_id}.cfargotunnel.com", "proxied": True,
+            "comment": "Added from WebManager"})
+    except CloudflareError as exc:
+        return False, str(exc)
+    return True, f"Added a proxied CNAME for {hostname} in zone {zone_name}."
 
 
 def _service_check(database, syncer: Syncer) -> list[tuple[str, str]]:
@@ -1367,8 +1588,12 @@ class Worker:
             return sync(self.app)
 
     def _run(self):
+        # First sync soon after starting, then every minute and soon after
+        # any change (a new site, address, domain, dashboard address or replica).
+        first = True
         while not self._stop.is_set():
-            self._wake.wait(SYNC_SECONDS)
+            self._wake.wait(5 if first else SYNC_SECONDS)
+            first = False
             self._wake.clear()
             if self._stop.is_set():
                 break

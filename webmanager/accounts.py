@@ -74,6 +74,36 @@ def ensure_columns(database):
         "CREATE UNIQUE INDEX IF NOT EXISTS users_github_login_uq ON users(github_login_id) "
         "WHERE github_login_id IS NOT NULL"
     )
+    # Emailed links that sign someone in, once used: they never work again,
+    # whatever else changes (see use_link).
+    database.execute("CREATE TABLE IF NOT EXISTS used_links (digest TEXT PRIMARY KEY, expires_at REAL NOT NULL)")
+
+
+def link_used(database, token: str) -> bool:
+    import hashlib
+
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    return database.execute("SELECT 1 FROM used_links WHERE digest = ?", (digest,)).fetchone() is not None
+
+
+def use_link(database, token: str, max_age: int) -> bool:
+    """Mark an emailed sign-in link used; False if it already was. Done
+    before signing in, in the primary's database (a replica forwards these
+    POSTs, and refuses them if it can't), so a link works exactly once even
+    when nothing else about the account changes."""
+    import hashlib
+
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    database.execute("DELETE FROM used_links WHERE expires_at < ?", (time.time(),))
+    import sqlite3
+
+    try:
+        database.execute("INSERT INTO used_links (digest, expires_at) VALUES (?, ?)",
+                         (digest, time.time() + max_age + 60))
+    except sqlite3.IntegrityError:
+        return False  # used before
+    database.commit()
+    return True
 
 
 def _flag(database, key) -> bool:
@@ -368,8 +398,17 @@ def verify():
     if user is None or (user["email"] or "").lower() != str(data.get("e", "")).lower() or not user["is_active"]:
         flash("That link isn't valid any more.", "error")
         return redirect(url_for("auth.login"))
+    if link_used(database, token):
+        flash("That link was already used. Sign in instead.", "error")
+        return redirect(url_for("auth.login"))
     if request.method == "POST":
         validate_csrf()
+        from .auth import on_replica
+
+        # It signs in, so it works once (see email_link for the replica).
+        if on_replica() or not use_link(database, token, VERIFY_MAX_AGE):
+            flash("That link was already used, or only works on the main server. Sign in instead.", "error")
+            return redirect(url_for("auth.login"))
         if not user["email_verified_at"]:
             database.execute("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = ?", (user["id"],))
             database.commit()
@@ -462,25 +501,28 @@ def email_link():
                  and _login_fingerprint(user) == data.get("f"))
     else:
         valid = user is None and may_create(database, email)
-    if not valid:
+    if not valid or link_used(database, token):
         flash("That sign-in link was already used or isn't valid any more. Ask for a new one.", "error")
         return invalid
     if request.method == "GET":
         return render_template("auth/email_link.html", title="Sign in", token=token, email=email, new=user is None)
     validate_csrf()
-    from .auth import on_replica, replica_refusal
+    from .auth import on_replica
 
+    if on_replica():
+        # This POST is normally forwarded to the primary, which records the
+        # link as used. A replica can't record that itself, so it never signs
+        # anyone in with a link (or it could be used again here).
+        flash("Sign-in links work on the main server only. Ask for a new link there.", "error")
+        return invalid
+    if not use_link(database, token, LINK_MAX_AGE):
+        flash("That sign-in link was already used or isn't valid any more. Ask for a new one.", "error")
+        return invalid
     if user is None:
-        if on_replica():
-            flash(replica_refusal(), "error")
-            return invalid
         user_id = _create_user(database, email, "", "email", "email-link-only", verified=True)
         database.commit()
         return _sign_in(user_id)
-    if on_replica() and not user["is_admin"]:
-        flash(replica_refusal(), "error")
-        return invalid
-    if not user["email_verified_at"] and not on_replica():
+    if not user["email_verified_at"]:
         # Following the emailed link proves the address.
         database.execute("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = ?", (user["id"],))
         database.commit()
@@ -520,6 +562,9 @@ def reset():
     if user is None or not user["is_active"] or _password_fingerprint(user) != data.get("f"):
         flash("That link has expired or was already used. Ask for a new one.", "error")
         return redirect(url_for("auth.login"))
+    if link_used(database, token):
+        flash("That link has expired or was already used. Ask for a new one.", "error")
+        return redirect(url_for("auth.login"))
     if request.method == "POST":
         validate_csrf()
         password = request.form.get("password") or ""
@@ -528,6 +573,12 @@ def reset():
         if problem:
             flash(problem, "error")
             return render_template("auth/reset.html", title="Choose a new password", token=token), 422
+        from .auth import on_replica
+
+        if on_replica() or not use_link(database, token, RESET_MAX_AGE):
+            flash("That link has expired or was already used, or only works on the main server. "
+                  "Ask for a new one.", "error")
+            return redirect(url_for("auth.login"))
         # Following the emailed link proves the address too.
         database.execute(
             "UPDATE users SET password_hash = ?, email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP) "

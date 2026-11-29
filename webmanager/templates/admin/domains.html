@@ -43,7 +43,7 @@
     <details class="record">
       <summary>
         <span class="record-icon">{{ ui.icon('link', 18) }}</span>
-        <span class="record-title"><strong>{{ domain.name }}</strong><small>*.{{ domain.name }}</small></span>
+        <span class="record-title"><strong>{{ domain.name }}</strong><small>and its subdomains</small></span>
         <span class="record-tags">
           {% if domain.owner_user_id %}<span class="badge" title="Only its owner and super admins can use it">Own domain of {{ domain.owner_email or domain.owner_username or "account #" ~ domain.owner_user_id }}</span>{% if not domain.verified_at %}<span class="badge badge-warning">Not verified</span>{% endif %}{% endif %}
           {% if domain.is_default %}<span class="badge badge-accent">Default</span>{% endif %}
@@ -91,10 +91,10 @@
           {% if domain.is_dashboard %}
           <h3>Dashboard owns the domain root</h3>
           <p><code>https://{{ domain.name }}</code> opens WebManager, so a hosted site cannot use this exact root address. Subdomain deployments such as <code>project.{{ domain.name }}</code> remain available.</p>
-          <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">Keep the exact Cloudflare route for <code>{{ domain.name }}</code> pointed at WebManager. Add <code>*.{{ domain.name }}</code> for hosted sites.</div></div>
+          <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">Keep the exact Cloudflare route for <code>{{ domain.name }}</code> pointed at WebManager. Each hosted site under it gets its own exact route too.</div></div>
           {% else %}
           <h3>Host a site at the domain root</h3>
-          <p>Serves one site directly at <code>https://{{ domain.name }}</code>. A wildcard entry does not cover this address.</p>
+          <p>Serves one site directly at <code>https://{{ domain.name }}</code>, with its own exact route and DNS record.</p>
           <ol>
             <li>Open Cloudflare Zero Trust → Networks → Tunnels → your tunnel → Public Hostnames.</li>
             <li>Add hostname <code>{{ domain.name }}</code> with no subdomain or path.</li>
@@ -107,13 +107,13 @@
           {% endif %}
 
           <h3>Host sites on subdomains</h3>
-          <p>Serves addresses such as <code>project.{{ domain.name }}</code> and supports multiple sites.</p>
+          <p>Serves addresses such as <code>project.{{ domain.name }}</code> and supports multiple sites. Each address gets its own exact route and DNS record (no wildcard).</p>
           <ol>
-            <li>Add a second Tunnel public hostname <code>*.{{ domain.name }}</code>.</li>
+            <li>For each site address, add a Tunnel public hostname such as <code>project.{{ domain.name }}</code>.</li>
             <li>Use the same service, <code>http://localhost:8080</code>, or <code>http://WEBMANAGER-LAN-IP:8080</code> for a remote connector.</li>
-            <li>Confirm the proxied wildcard DNS record exists.</li>
-            <li>Test DNS with <code>nslookup test.{{ domain.name }} 1.1.1.1</code>.</li>
-            <li>Test routing with <code>curl -I -H 'Host: test.{{ domain.name }}' http://127.0.0.1:8080/</code>.</li>
+            <li>Confirm each address has its own proxied DNS record.</li>
+            <li>Test DNS with <code>nslookup project.{{ domain.name }} 1.1.1.1</code>.</li>
+            <li>Test routing with <code>curl -I -H 'Host: project.{{ domain.name }}' http://127.0.0.1:8080/</code>.</li>
           </ol>
           <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">Always include <code>:8080</code>. A target such as <code>http://192.168.10.20</code> uses port 80 and may reach Debian's default Nginx site instead of WebManager.</div></div>
         </div>
@@ -206,7 +206,7 @@
 <details class="card disclosure">
   <summary>{{ ui.icon('info') }}Cloudflare Tunnel reference<small>· one origin, multiple domains</small><span class="chev">{{ ui.icon('chevron') }}</span></summary>
   <div class="card-body stack">
-    <p class="muted">Publish every deployment domain's wildcard to the same WebManager origin. Keep each dashboard hostname as a separate exact route.</p>
+    <p class="muted">Every address (the dashboard's, each site's, each replica's) gets its own exact route to the same WebManager origin and its own DNS record; no wildcard is needed. With System → Settings → Cloudflare set up, WebManager makes them by itself.</p>
     <div class="code-lines">
       {% if dashboard_host %}<div><span>Dashboard route</span><code>{{ dashboard_host }} -> http://localhost:8080</code></div>{% endif %}
       <div><span>Tunnel service</span><code>http://localhost:8080</code></div>

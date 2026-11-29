@@ -119,6 +119,63 @@ class SignInLinkTests(SignInLinkBase):
         self.assertIn('name="signin_email_link" value="1" checked', page)
 
 
+class SingleUseLinkTests(SignInLinkBase):
+    def sign_out(self):
+        with self.client.session_transaction() as session:
+            session.clear()
+
+    def test_a_link_works_once_even_when_the_last_sign_in_time_doesnt_change(self):
+        self.configure_links()
+        with self.app.app_context():
+            before = get_db().execute("SELECT last_login_at FROM users WHERE id = ?", (self.admin,)).fetchone()[0]
+        self.ask("root@example.com")
+        path = self.link("/auth/email-link?token=")
+        self.use(path)
+        self.assertEqual(self.signed_in(), self.admin)
+        # As if signing in had written nothing (what a replica does).
+        with self.app.app_context():
+            get_db().execute("UPDATE users SET last_login_at = ? WHERE id = ?", (before, self.admin))
+            get_db().commit()
+        self.sign_out()
+        self.assertIn("already used", self.client.get(path, follow_redirects=True).get_data(as_text=True))
+        self.assertIn("already used", self.use(path))
+        self.assertIsNone(self.signed_in())
+
+    def test_a_replica_never_signs_anyone_in_with_a_link(self):
+        self.configure_links()
+        self.ask("root@example.com")
+        path = self.link("/auth/email-link?token=")
+        with patch("webmanager.auth.on_replica", return_value=True):
+            page = self.use(path)
+        self.assertIn("work on the main server only", page)
+        self.assertIsNone(self.signed_in())
+        self.use(path)
+        self.assertEqual(self.signed_in(), self.admin, "still usable once on the main server")
+
+    def test_the_confirmation_and_reset_links_sign_in_once_too(self):
+        self.configure(password=True)
+        self.client.post("/auth/signup", data={"_csrf_token": self.csrf(), "email": "dana@example.com",
+                                               "password": "correct horse battery",
+                                               "password_again": "correct horse battery"})
+        token = self.link("/auth/verify").split("token=", 1)[1]
+        self.client.post("/auth/verify", data={"_csrf_token": self.csrf(), "token": token})
+        dana = self.user("dana@example.com")["id"]
+        self.assertEqual(self.signed_in(), dana)
+        self.sign_out()
+        page = self.client.post("/auth/verify", data={"_csrf_token": self.csrf(), "token": token},
+                                follow_redirects=True).get_data(as_text=True)
+        self.assertIn("already used", page)
+        self.assertIsNone(self.signed_in())
+        self.client.post("/auth/forgot", data={"_csrf_token": self.csrf(), "email": "dana@example.com"})
+        token = self.link("/auth/reset").split("token=", 1)[1]
+        with patch("webmanager.auth.on_replica", return_value=True):
+            page = self.client.post("/auth/reset", data={
+                "_csrf_token": self.csrf(), "token": token, "password": "another fine password",
+                "password_again": "another fine password"}, follow_redirects=True).get_data(as_text=True)
+        self.assertIn("only works on the main server", page)
+        self.assertIsNone(self.signed_in())
+
+
 class AlertChoiceTests(AccountsBase):
     def setUp(self):
         super().setUp()
