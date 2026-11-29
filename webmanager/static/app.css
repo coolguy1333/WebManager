@@ -1186,3 +1186,16 @@ fieldset.field legend { margin-bottom: 6px; }
 .feedback-thread > li { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
 .feedback-thread > li.staff { border-color: color-mix(in srgb, var(--info) 45%, transparent); }
 .feedback-body { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }
+
+/* Footer on every page: Feedback, Docs, contact, license, version. */
+.page-footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: 0.82rem; text-align: center; }
+.page-footer nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-bottom: 6px; }
+.page-footer a { color: var(--text-muted); overflow-wrap: anywhere; }
+.page-footer p { margin: 0; }
+.license-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.85rem; }
+
+/* Phones: the menu is as tall as the part of the screen you can see (100vh
+   includes the area behind the browser's toolbars, which hid Sign out). */
+@media (max-width: 860px) {
+  .sidebar { height: 100vh; height: 100dvh; bottom: 0; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+}

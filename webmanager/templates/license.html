@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="card license-card">
+  <div class="card-header"><div><h2>License</h2>{% if footer.copyright %}<p>{{ footer.copyright }}</p>{% endif %}</div></div>
+  <div class="card-body"><pre class="license-text">{{ text }}</pre></div>
+</section>
+{% endblock %}

@@ -32,6 +32,25 @@ def _env_flag(name: str, default: str = "") -> bool:
     return os.environ.get(name, default).lower() in {"1", "true", "yes", "on"}
 
 
+_LICENSE = Path(__file__).resolve().parent.parent / "LICENSE"
+
+
+def license_text() -> str:
+    try:
+        return _LICENSE.read_text(encoding="utf-8")
+    except OSError:
+        return "The license file isn't included in this installation."
+
+
+def license_notice() -> str:
+    """"© 2026 Name" from the LICENSE's copyright line (without its contact
+    details), or ""."""
+    import re
+
+    match = re.search(r"Copyright \(c\)\s*(\d{4}(?:\s*[-–]\s*\d{4})?)\s+([^<(\n]+)", license_text())
+    return f"© {match.group(1)} {match.group(2).strip()}" if match else ""
+
+
 def _load_or_create_secret(instance_path: Path) -> str:
     secret_path = instance_path / "secret.key"
     if secret_path.exists():
@@ -329,6 +348,28 @@ def create_app(test_config=None):
         from .version import VERSION
 
         return {"static_asset": static_asset, "webmanager_version": VERSION}
+
+    @app.context_processor
+    def page_footer():
+        """The footer on every page: Feedback, Docs, the version, a contact
+        address (System → Settings → Email; else the address email comes from)
+        and the copyright notice from LICENSE."""
+        from .version import VERSION
+
+        contact = ""
+        try:
+            database = db.get_db()
+            contact = (db.get_setting(database, "contact_email") or db.get_setting(database, "smtp_from") or "")
+        except Exception:  # noqa: BLE001 - never break a page over the footer
+            contact = ""
+        return {"footer": {"version": VERSION, "contact": contact, "copyright": license_notice()}}
+
+    @app.get("/license")
+    def license_page():
+        """The license, readable by anyone (linked from every page's footer)."""
+        from flask import render_template
+
+        return render_template("license.html", title="License", text=license_text())
 
     @app.context_processor
     def replication_role():
