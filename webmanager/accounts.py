@@ -199,6 +199,19 @@ def send_already_registered(database, email):
 # ---------------------------------------------------------------------------
 # Signing someone in
 # ---------------------------------------------------------------------------
+def landing(user_id, next_url=None) -> str:
+    """Where someone goes right after signing in, whichever way: the page
+    they asked for, else the getting-started guide the first time, else the
+    dashboard."""
+    wanted = safe_local_path(next_url)
+    if wanted:
+        return wanted
+    row = get_db().execute("SELECT welcomed_at FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is not None and not row["welcomed_at"]:
+        return url_for("deployments.welcome")
+    return url_for("deployments.dashboard")
+
+
 def _sign_in(user_id, next_url=None):
     from .auth import on_replica
 
@@ -210,7 +223,7 @@ def _sign_in(user_id, next_url=None):
     session["user_id"] = user_id
     session.permanent = True
     activity.record_sign_in(current_app, user_id)
-    return redirect(safe_local_path(next_url) or url_for("deployments.dashboard"))
+    return redirect(landing(user_id, next_url))
 
 
 def _new_username(database, email):

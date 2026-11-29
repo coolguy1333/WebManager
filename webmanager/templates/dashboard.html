@@ -16,6 +16,9 @@
     {% endif %}
   </div>
 </header>
+{% if not g.user.welcomed_at %}
+<div class="alert info mb-16" data-welcome-note>{{ ui.icon('info') }}<div class="alert-body">New here? <a href="{{ url_for('deployments.welcome') }}">See the getting-started guide</a>.</div></div>
+{% endif %}
 
 <section class="stats" aria-label="Site summary">
   <div class="stat"><span>Total sites</span><strong>{{ sites|length }}</strong></div>
@@ -99,7 +102,7 @@
   <span class="record-icon">{{ ui.icon('globe', 22) }}</span>
   <h2>No sites yet</h2>
   <p>Connect a Git repository, pick the folder that contains your <code>index.html</code>, and WebManager will host it.</p>
-  <div class="actions"><a class="btn btn-primary" href="{{ url_for('deployments.new_site') }}">{{ ui.icon('plus') }}Deploy your first site</a></div>
+  <div class="actions"><a class="btn btn-primary" href="{{ url_for('deployments.new_site') }}">{{ ui.icon('plus') }}Deploy your first site</a><a class="btn btn-ghost" href="{{ url_for('deployments.welcome') }}">Getting started guide</a></div>
 </section>
 {% endif %}
 

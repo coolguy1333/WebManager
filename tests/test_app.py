@@ -99,15 +99,19 @@ class WebManagerTestCase(unittest.TestCase):
         *,
         is_admin=False,
         is_active=True,
+        welcomed=True,
     ):
+        # An established account; welcomed=False is someone who hasn't seen
+        # the getting-started guide yet.
         with self.app.app_context():
             database = get_db()
             cursor = database.execute(
                 """
                 INSERT INTO users (
                     username, password_hash, email, google_sub, auth_provider,
-                    is_admin, is_active
-                ) VALUES (?, 'legacy-password-hash', ?, ?, ?, ?, ?)
+                    is_admin, is_active, welcomed_at
+                ) VALUES (?, 'legacy-password-hash', ?, ?, ?, ?, ?,
+                          CASE WHEN ? THEN CURRENT_TIMESTAMP END)
                 """,
                 (
                     username,
@@ -116,6 +120,7 @@ class WebManagerTestCase(unittest.TestCase):
                     "google" if google_sub else "legacy",
                     int(is_admin),
                     int(is_active),
+                    int(welcomed),
                 ),
             )
             database.commit()
@@ -295,7 +300,7 @@ class WebManagerTestCase(unittest.TestCase):
     def test_google_callback_creates_user_and_signs_in(self):
         response = self.google_callback()
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.headers["Location"], "/")
+        self.assertEqual(response.headers["Location"], "/welcome")  # a new account sees the guide
 
         with self.app.app_context():
             user = get_db().execute("SELECT * FROM users").fetchone()
