@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
@@ -12,6 +12,17 @@
   <link rel="stylesheet" href="{{ static_asset('app.css') }}">
 </head>
 <body class="{{ 'authenticated' if g.user else 'signed-out' }}">
+{% macro page_footer() %}
+<footer class="page-footer" data-page-footer>
+  <nav aria-label="About WebManager">
+    {% if g.user %}<a href="{{ url_for('feedback.index') }}">Feedback</a>
+    <a href="{{ url_for('deployments.docs') }}">Docs</a>{% endif %}
+    {% if footer.contact %}<a href="mailto:{{ footer.contact }}">Contact: {{ footer.contact }}</a>{% endif %}
+    <a href="{{ url_for('license_page') }}">License</a>
+  </nav>
+  <p>WebManager {{ footer.version }}{% if footer.copyright %} · {{ footer.copyright }}{% endif %}</p>
+</footer>
+{% endmacro %}
 {% macro flashes(dismissible=True) %}
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
@@ -109,6 +120,7 @@
         {% include "_failover.html" %}
         {{ flashes() }}
         {% block content %}{% endblock %}
+        {{ page_footer() }}
       </main>
     </div>
   </div>
@@ -117,6 +129,7 @@
     <div class="auth-wrap">
       {{ flashes(dismissible=False) }}
       {{ self.content() }}
+      {{ page_footer() }}
     </div>
   </main>
 {% endif %}

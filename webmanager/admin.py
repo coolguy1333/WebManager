@@ -1502,7 +1502,8 @@ def _signin_view(database):
         "port": mailserver.SMTP_PORT,
     }
     return {**rules, "github_on": get_setting(database, "signin_github") == "1",
-            "email_link_on": get_setting(database, "signin_email_link") == "1", "smtp": smtp}
+            "email_link_on": get_setting(database, "signin_email_link") == "1", "smtp": smtp,
+            "contact_email": get_setting(database, "contact_email") or ""}
 
 
 def _settings_back(anchor):
@@ -1534,7 +1535,12 @@ def mail_settings():
 
     database = get_db()
     try:
+        contact = (request.form.get("contact_email") or "").strip()
+        if contact and not mailer.EMAIL_RE.fullmatch(contact):
+            raise ValueError("The contact address must be an email address, like help@example.com.")
         mailer.save(database, request.form)
+        if "contact_email" in request.form:
+            set_setting(database, "contact_email", contact or None)
     except ValueError as exc:
         database.rollback()
         flash(str(exc), "error")

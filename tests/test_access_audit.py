@@ -36,7 +36,7 @@ PUBLIC_OR_TOKEN = {
     "mesh.mesh_control", "mesh.mesh_join_info", "mesh.mesh_register", "mesh.mesh_secret_key",
     "mesh.mesh_status", "mesh.mesh_update",
     "replication.db_snapshot", "replication.find_or_create_user", "data_replication.data_snapshot",
-    "config_sync.config_sync_endpoint",
+    "config_sync.config_sync_endpoint", "license_page",
 }
 TABLES = ("users", "plans", "groups", "user_groups", "group_permissions", "sites", "repositories", "domains",
           "dashboard_domains", "pools", "pool_sites", "pool_acl", "site_acl", "app_settings", "blocked_domains",
