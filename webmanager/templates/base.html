@@ -61,6 +61,9 @@
         <a class="{{ 'active' if ep == 'deployments.docs' }}" href="{{ url_for('deployments.docs') }}" {% if ep == 'deployments.docs' %}aria-current="page"{% endif %}>
           {{ ui.icon('code') }}<span>Docs</span>
         </a>
+        <a class="{{ 'active' if ep and ep.startswith('feedback.') }}" href="{{ url_for('feedback.index') }}" {% if ep and ep.startswith('feedback.') %}aria-current="page"{% endif %}>
+          {{ ui.icon('mail') }}<span>Feedback</span>
+        </a>
 
         {% if g.user.is_admin or has_permission("users.manage") or has_permission("groups.manage") or has_permission("access.manage") %}
         <p class="nav-label">Administration</p>

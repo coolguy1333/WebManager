@@ -1176,3 +1176,13 @@ fieldset.field legend { margin-bottom: 6px; }
 .notify-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .notify-row:last-of-type { border-bottom: 0; }
 .notify-boxes { display: flex; gap: 16px; flex-wrap: wrap; }
+
+/* Feedback */
+.feedback-kinds { border: 0; padding: 0; margin: 0; }
+.feedback-list { gap: 10px; }
+.feedback-list > li { padding: 8px 0; border-bottom: 1px solid var(--border); min-width: 0; overflow-wrap: anywhere; }
+.feedback-list > li:last-child { border-bottom: 0; }
+.feedback-thread { gap: 14px; }
+.feedback-thread > li { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
+.feedback-thread > li.staff { border-color: color-mix(in srgb, var(--info) 45%, transparent); }
+.feedback-body { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; }

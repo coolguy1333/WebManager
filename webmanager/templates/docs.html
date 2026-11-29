@@ -52,7 +52,7 @@
         <div><span class="faint">Websites</span><ul><li><a href="#static-folders">How the folder is found</a></li><li><a href="#static-serving">How files are served</a></li><li><a href="#example-static">Example website</a></li></ul></div>
         {% if apps_enabled %}<div><span class="faint">Apps</span><ul><li><a href="#apps">What an app needs</a></li><li><a href="#manifest">webmanager.json</a></li><li><a href="#app-env">Variables and secrets</a></li><li><a href="#app-data">The /data folder</a></li><li><a href="#app-running">How apps run and update</a></li><li><a href="#app-logs">Logs</a></li><li><a href="#app-limits">Memory, CPU and limits</a></li><li><a href="#example-node">Example Node app</a></li><li><a href="#example-python">Example Python app</a></li></ul></div>{% endif %}
         <div><span class="faint">Updates and addresses</span><ul><li><a href="#updates">New commits and auto-deploy</a></li><li><a href="#deploy-hooks">Deploy on push</a></li><li><a href="#sites">Addresses</a></li><li><a href="#own-domains">Your own domains</a></li></ul></div>
-        <div><span class="faint">More</span><ul><li><a href="#analytics">Visitors</a></li><li><a href="#notifications">Notifications</a></li><li><a href="#sharing">Sharing and teams</a></li><li><a href="#troubleshooting">Troubleshooting</a></li>{% if super_admin %}<li><a href="#people">Running the server</a></li>{% endif %}</ul></div>
+        <div><span class="faint">More</span><ul><li><a href="#analytics">Visitors</a></li><li><a href="#notifications">Notifications</a></li><li><a href="#feedback">Feedback</a></li><li><a href="#sharing">Sharing and teams</a></li><li><a href="#troubleshooting">Troubleshooting</a></li>{% if super_admin %}<li><a href="#people">Running the server</a></li>{% endif %}</ul></div>
       </div>
     </div>
   </nav>
@@ -372,6 +372,10 @@
       <li>Anything else gets JSON with <code>title</code>, <code>text</code>, <code>level</code>, <code>event</code>, <code>details</code> and <code>link</code>.</li>
     </ul>
     <p>The webhook address must be public (not one on this server's own network). Untick everything to stop the messages.</p>
+  {% endcall %}
+
+  {% call topic("feedback", "Send feedback", "mail") %}
+    <p>Open <a href="{{ url_for('feedback.index') }}"><strong>Feedback</strong></a> in the sidebar, say what kind it is, give it a subject and write what happened or what you'd like. You can say which of your sites it's about and how easy WebManager is to use. You get a copy by email (when email is set up here), and an email whenever someone replies or changes its status. Reply on the same page, or mark it solved.</p>
   {% endcall %}
 
   {% call topic("sharing", "Share a site, and teams", "users") %}
