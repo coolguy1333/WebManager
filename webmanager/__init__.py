@@ -33,6 +33,8 @@ def _env_flag(name: str, default: str = "") -> bool:
 
 
 _LICENSE = Path(__file__).resolve().parent.parent / "LICENSE"
+# Where the footer's version links to.
+PROJECT_URL = "https://github.com/coolguy1333/WebManager"
 
 
 def license_text() -> str:
@@ -351,9 +353,10 @@ def create_app(test_config=None):
 
     @app.context_processor
     def page_footer():
-        """The footer on every page: Feedback, Docs, the version, a contact
-        address (System → Settings → Email; else the address email comes from)
-        and the copyright notice from LICENSE."""
+        """The footer on every page: Feedback, Docs, a contact address
+        (System → Settings → Email; else the address email comes from), the
+        version (linking to the project on GitHub) and the copyright notice
+        from LICENSE."""
         from .version import VERSION
 
         contact = ""
@@ -362,11 +365,12 @@ def create_app(test_config=None):
             contact = (db.get_setting(database, "contact_email") or db.get_setting(database, "smtp_from") or "")
         except Exception:  # noqa: BLE001 - never break a page over the footer
             contact = ""
-        return {"footer": {"version": VERSION, "contact": contact, "copyright": license_notice()}}
+        return {"footer": {"version": VERSION, "contact": contact, "copyright": license_notice(),
+                           "project_url": PROJECT_URL}}
 
     @app.get("/license")
     def license_page():
-        """The license, readable by anyone (linked from every page's footer)."""
+        """The license, readable by anyone at /license."""
         from flask import render_template
 
         return render_template("license.html", title="License", text=license_text())

@@ -626,6 +626,7 @@ class Syncer:
         self.tunnel: dict = {}
         self._targets: set | None = None
         self.other_tunnels: list[dict] = []
+        self._kept: set = set()
 
     # -- reading -----------------------------------------------------------
     def read_zones(self):
@@ -802,7 +803,14 @@ class Syncer:
         # nothing that's routed today changes (no adopting, re-ordering or
         # service fixes). Addresses nothing routes yet still get their route
         # and DNS record: that can't break anything that works.
-        fresh = unrouted(self.rules, rule_wanted) if conflict else set(rule_wanted)
+        # A replica's address the person routes straight to that replica
+        # (their own exact rule with another service) stays as it is.
+        setting = _service(self.values["service"])
+        self._kept = {host for host in replicas & rule_wanted if host not in owned and any(
+            _host(rule) == host and not rule.get("path") and _service(rule.get("service")) != setting
+            and _service(rule.get("service")).startswith(("http://", "https://")) for rule in self.rules)}
+        routable = rule_wanted - self._kept
+        fresh = unrouted(self.rules, routable) if conflict else set(routable)
         result = {"added": 0, "removed": 0, "errors": 0, "paused": conflict}
 
         # DNS records and custom hostnames for wanted hostnames.
@@ -825,9 +833,15 @@ class Syncer:
                     if rule_ours:
                         remove.add(hostname)
                     forget.append(row)
+            # A route WebManager made for a name whose DNS now points at
+            # another tunnel is never used: take it out.
+            for hostname, plan in plans.items():
+                row = plan["row"]
+                if plan["elsewhere"] and row is not None and row["ingress_added"] and row["rule_made"]:
+                    remove.add(hostname)
 
         # The tunnel: at most one write for everything.
-        new_rules, taken = plan_ingress(self.rules, rule_wanted if not conflict else fresh, remove,
+        new_rules, taken = plan_ingress(self.rules, routable if not conflict else fresh, remove,
                                         self.values["service"])
         final_rules, tunnel_error = self.rules, None
         if not hold and not local and new_rules != self.rules:
@@ -851,10 +865,16 @@ class Syncer:
                 services[host] = rule.get("service")
 
         for hostname, plan in plans.items():
-            plan["rule_ok"] = hostname in present
-            plan["service"] = services.get(hostname)
+            plan["rule_ok"] = hostname in present or bool(plan["elsewhere"])
+            plan["service"] = services.get(hostname) if not plan["elsewhere"] else f"tunnel {plan['elsewhere']}"
             row = plan["row"]
-            if applied and plan["rule"] and hostname in fresh:
+            if plan["elsewhere"]:
+                # Routed by the other tunnel. WebManager's own rule here (if
+                # any) is gone once the tunnel change went through.
+                keep_flags = row is not None and hostname in present and hostname in remove
+                plan["ingress_added"] = row["ingress_added"] if keep_flags else 0
+                plan["rule_made"] = row["rule_made"] if keep_flags else 0
+            elif applied and plan["rule"] and hostname in fresh:
                 # The rule is WebManager's now: made by it, or adopted.
                 plan["ingress_added"] = 1
                 if hostname in taken:
@@ -966,7 +986,7 @@ class Syncer:
             "backoff": row is not None and row["status"] == "error" and row["next_attempt_at"] > now,
             "rule": True, "dns_ok": False, "dns_record_id": None, "dns_made": 0, "dns_action": None,
             "blocker": None, "problem": None, "failed": None, "custom": None, "custom_action": None,
-            "custom_hostname_id": None, "cap": False, "dns_needed": [],
+            "custom_hostname_id": None, "cap": False, "dns_needed": [], "elsewhere": None,
         }
         if plan["kind"] != "tunnel_dns":
             return plan
@@ -984,6 +1004,16 @@ class Syncer:
                 plan["dns_ok"] = True
                 plan["dns_record_id"] = record.get("id")
                 plan["dns_made"] = row["dns_made"] if row is not None and mine == record.get("id") else 0
+                return plan
+        # A proxied CNAME to another of the account's tunnels that routes the
+        # name (or is managed locally, so its routes can't be read): the
+        # person routes it there. WebManager leaves the record alone and
+        # needs no route of its own in this tunnel.
+        others = {f"{tunnel['id']}.cfargotunnel.com": tunnel for tunnel in self.other_tunnels if tunnel.get("id")}
+        for record in found:
+            tunnel = others.get(_name(record.get("content"))) if record.get("type") == "CNAME" else None
+            if tunnel and record.get("proxied") and (tunnel["local"] or hostname in tunnel["hosts"]):
+                plan.update(elsewhere=tunnel["name"], rule=False, dns_ok=True)
                 return plan
         blockers = [record for record in found if record.get("type") in BLOCKING_TYPES
                     or (record.get("type") == "NS" and hostname != zone_name)]
@@ -1216,7 +1246,9 @@ class Syncer:
         for hostname, plan in sorted(plans.items()):
             warning = None
             if plan["kind"] == "tunnel_dns":
-                if plan["dns_ok"]:
+                if plan["elsewhere"]:
+                    dns = f"DNS record: yes (proxied CNAME to tunnel {plan['elsewhere']}, which routes it)"
+                elif plan["dns_ok"]:
                     dns = f"DNS record: yes (proxied CNAME to the tunnel{', made by WebManager' if plan['dns_made'] else ''})"
                 elif plan["blocker"]:
                     dns = f"DNS record: no ({_record_text(plan['blocker'])} is in the way)"
@@ -1354,7 +1386,12 @@ class Syncer:
             return entry
         if not host.startswith("*."):
             if host in wanted:
-                if plans[host]["rule_ok"] and plans[host]["ingress_added"]:
+                if plans[host]["elsewhere"]:
+                    entry.update(verdict="not_needed", reason=f"{host}'s DNS record points at tunnel "
+                                                              f"{plans[host]['elsewhere']}, so this route is never used.")
+                elif host in self._kept:
+                    entry.update(reason=f"Sends {host} straight to that replica; WebManager leaves it as it is.")
+                elif plans[host]["rule_ok"] and plans[host]["ingress_added"]:
                     entry.update(verdict="not_needed", reason=f"WebManager's own route for {host} comes first, so "
                                                               "this one is never used.")
                 else:
