@@ -545,8 +545,12 @@ those are removed, when a site or alias stops using a hostname or the domain
 goes; a dashboard route only when WebManager made it. If your own routes for
 WebManager's addresses use a different service than the Service setting (say
 `http://localhost:8081` while Service is still `http://localhost:80`),
-WebManager changes nothing and says so until they agree, so a wrong setting
-can't take working addresses down. A background worker on the primary does
+WebManager changes nothing that's routed today (no taking over, re-ordering
+or service changes) and says so in the routes report and the health check
+until they agree, so a wrong setting can't take working addresses down.
+Addresses nothing routes yet still get their route and DNS record, and a
+replica address routed straight to its replica doesn't count as a
+disagreement. A background worker on the primary does
 all of this with retries and backoff; saving a site never waits for Cloudflare,
 and replicas never call it (Sync now on a replica is forwarded to the primary).
 Your account and System > Domains show each hostname's state: Live, Waiting
@@ -1202,6 +1206,15 @@ WEBMANAGER_REPLICA_OF=https://primary.example.com   # this server's primary; bla
   otherwise add a DNS record (and tunnel route) for it pointing at the
   primary. **Sign in through the primary** then goes via the primary's
   public address. A site already named `replica1` keeps that name.
+  **System → Servers** shows each name next to its server, with when it last
+  reported as a replica. A number belongs to a replica only while it is one:
+  the primary releases it (and stops answering, passing on, routing and
+  health-checking the name, and removes the Cloudflare route and DNS record
+  WebManager made for it) once its address is the primary itself (a replica
+  that was promoted keeps the number its old primary gave it), reports as a
+  primary, or hasn't reported as a replica for **7 days** (its address
+  changed, or the server is gone). A server that becomes a replica again gets
+  the next free number. **Remove** in the Servers list releases it at once.
 - **Managing another server.** Each row in **System → Servers** has a
   **Manage** panel: turn app hosting on or off there (it installs Docker if
   needed and restarts WebManager on that server), switch its automatic

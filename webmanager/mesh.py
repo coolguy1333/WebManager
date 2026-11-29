@@ -454,6 +454,7 @@ class MeshHub:
                 }
             if body.get("role") == "replica":
                 self._name_replica(url)
+                self._note_replica(url)
             if was_reachable is False:
                 self.app.logger.info("Mesh peer %s is reachable again.", url)
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ValueError, OSError) as exc:
@@ -472,6 +473,28 @@ class MeshHub:
                 }
             if was_reachable is not False:
                 self.app.logger.warning("Mesh peer %s is unreachable: %s (%s)", url, message, hint)
+
+    def _note_replica(self, url):
+        """Remember that this address still reports as a replica (so its
+        name isn't released as stale); primary only, written hourly."""
+        manager = self.app.extensions.get("replication_manager") if self.app is not None else None
+        if self.app is None or (manager is not None and manager.is_replica):
+            return
+        from . import server_aliases
+
+        try:
+            with self.app.app_context():
+                database = get_db()
+                if url in server_aliases.load(database).values():
+                    server_aliases.mark_seen(database, url)
+        except Exception:  # noqa: BLE001 - never break polling
+            self.app.logger.exception("Could not note that %s is still a replica", url)
+
+    def roles(self) -> dict[str, str]:
+        """{address: "primary" | "replica"} for the servers that answered."""
+        with self._lock:
+            return {url: (value.get("data") or {}).get("role") for url, value in self._remote.items()
+                    if value.get("reachable") and (value.get("data") or {}).get("role")}
 
     def _name_replica(self, url):
         """Give a replica its public name (replicaN.<dashboard domain>) the

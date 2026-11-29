@@ -107,14 +107,20 @@ class ReplicaNameTests(unittest.TestCase):
         self.assertIn("server_name webmanager.example replica1.webmanager.example;", conf)
         self.assertNotIn(f"proxy_pass {REPLICA}", conf)
 
-    def test_a_name_that_points_at_this_server_is_answered_here(self):
-        # A promoted replica keeps its old number: never pass it to itself.
+    def test_a_promoted_servers_old_number_is_not_used_and_is_released(self):
+        # A promoted replica's old number points at itself: it isn't a
+        # replica any more, so the name isn't answered, passed on or routed.
         self.assertTrue(server_aliases.is_this_server("http://127.0.0.1:8080"))
         self.assertFalse(server_aliases.is_this_server("http://203.0.113.9:8080"))
         with self.app.app_context():
             server_aliases.assign(self.db(), "http://127.0.0.1:8080")
             own, passed_on = server_aliases.nginx_plan(self.db(), is_replica=False)
-        self.assertEqual((own, passed_on), (["replica1.webmanager.example"], []))
+            self.assertEqual((own, passed_on), ([], []))
+            self.assertEqual(server_aliases.hostnames(self.db()), [])
+            released = server_aliases.prune(self.db(), {})
+            self.assertEqual([(number, url) for number, url, _reason in released], [(1, "http://127.0.0.1:8080")])
+            self.assertIn("this server", released[0][2])
+            self.assertEqual(server_aliases.load(self.db()), {})
 
     def test_the_primary_names_a_server_when_it_reports_being_a_replica(self):
         hub = self.app.extensions["mesh_hub"]
@@ -197,6 +203,110 @@ class SignInAtReplicaNameTests(unittest.TestCase):
         bad = client.get("/auth/handoff", query_string={
             "return": "https://replica9.webmanager.example", "state": "x" * 32})
         self.assertEqual(bad.status_code, 400)
+
+
+class StaleReplicaNameTests(ReplicaNameTests):
+    """A replica name outlives its server no longer: released once its
+    address is this server, reports as a primary, or has been silent for
+    STALE_DAYS days."""
+
+    def test_released_for_a_primary_or_a_long_silence_and_kept_otherwise(self):
+        now = 1_800_000_000.0
+        with self.app.app_context():
+            server_aliases.assign(self.db(), REPLICA)
+            server_aliases.assign(self.db(), OTHER)
+            gone = "http://192.168.10.118:8080"
+            server_aliases.assign(self.db(), gone)
+            seen = server_aliases.load_seen(self.db())
+            seen.update({REPLICA: now - 3600, OTHER: now - 60, gone: now - server_aliases.STALE_SECONDS - 1})
+            server_aliases._save_seen(self.db(), seen)
+            self.db().commit()
+            with patch.object(server_aliases, "is_this_server", return_value=False):
+                released = server_aliases.prune(self.db(), {OTHER: "primary", REPLICA: "replica"}, now=now)
+            reasons = {url: reason for _number, url, reason in released}
+            self.assertEqual(set(reasons), {OTHER, gone})
+            self.assertIn("reports as a primary", reasons[OTHER])
+            self.assertIn("7 days", reasons[gone])
+            self.assertEqual(server_aliases.load(self.db()), {1: REPLICA})
+            self.assertEqual(set(server_aliases.load_seen(self.db())), {REPLICA})
+
+    def test_a_name_from_before_this_version_gets_a_grace_period(self):
+        with self.app.app_context():
+            database = self.db()
+            database.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('server_aliases', ?)",
+                             (json.dumps({"2": OTHER}),))
+            database.commit()
+            with patch.object(server_aliases, "is_this_server", return_value=False):
+                self.assertEqual(server_aliases.prune(database, {}), [])
+                self.assertIn(OTHER, server_aliases.load_seen(database))
+                self.assertEqual(server_aliases.hostnames(database), ["replica2.webmanager.example"])
+
+    def test_a_silent_name_is_not_used_even_before_it_is_released(self):
+        with self.app.app_context():
+            server_aliases.assign(self.db(), REPLICA)
+            server_aliases._save_seen(self.db(), {REPLICA: 1000.0})
+            self.db().commit()
+            with patch.object(server_aliases, "is_this_server", return_value=False):
+                self.assertEqual(server_aliases.hostnames(self.db()), [])
+
+    def test_polling_a_replica_records_that_it_still_is_one_at_most_hourly(self):
+        hub = self.app.extensions["mesh_hub"]
+        hub.set_token(TOKEN)
+        with self.app.app_context():
+            server_aliases.assign(self.db(), REPLICA)
+            server_aliases._save_seen(self.db(), {REPLICA: 1000.0})
+            self.db().commit()
+        with patch.object(peer_http, "open_peer", return_value=_Answer({"role": "replica", "sites": {}})):
+            hub._poll(REPLICA)
+        with self.app.app_context():
+            first = server_aliases.load_seen(self.db())[REPLICA]
+        self.assertGreater(first, 1000.0)
+        with self.app.app_context():
+            self.assertFalse(server_aliases.mark_seen(self.db(), REPLICA, now=first + 60), "not again within the hour")
+            self.assertTrue(server_aliases.mark_seen(self.db(), REPLICA, now=first + 3601))
+        self.assertEqual(hub.roles(), {REPLICA: "replica"})
+
+    def test_the_watchdog_releases_them_and_tells_cloudflare_and_the_web_server(self):
+        from webmanager import cloudflare
+
+        hub = self.app.extensions["mesh_hub"]
+        dog = self.app.extensions["watchdog"]
+        runtime = self.app.extensions["runtime_manager"]
+        with self.app.app_context():
+            server_aliases.assign(self.db(), REPLICA)
+            hub._named.add(REPLICA)
+            with hub._lock:
+                hub._remote[REPLICA] = {"reachable": True, "data": {"role": "primary"}}
+            with patch.object(cloudflare, "request_sync") as wake, \
+                    patch.object(runtime, "apply_nginx_configs") as apply, \
+                    patch.object(type(runtime), "nginx_binary", "/bin/true"), \
+                    patch.object(server_aliases, "is_this_server", return_value=False):
+                dog._release_replica_names(self.db())
+            wake.assert_called_once()
+            apply.assert_called_once()
+            self.assertEqual(server_aliases.load(self.db()), {})
+            self.assertNotIn(REPLICA, hub._named, "it gets a number again if it becomes a replica again")
+            logged = self.db().execute("SELECT action, detail FROM activity ORDER BY id DESC").fetchone()
+        self.assertEqual(logged["action"], "Released a replica name")
+        self.assertIn("replica1.webmanager.example", logged["detail"])
+        self.assertIn("reports as a primary", logged["detail"])
+
+    def test_the_servers_list_shows_each_name_with_its_server(self):
+        hub = self.app.extensions["mesh_hub"]
+        hub.urls.append(REPLICA)
+        self.addCleanup(hub.urls.remove, REPLICA)
+        with hub._lock:
+            hub._remote[REPLICA] = {"reachable": True, "checked_at": 1, "last_ok_at": 1,
+                                    "data": {"hostname": "WebManager2", "role": "replica", "sites": {}}}
+        with self.app.app_context():
+            server_aliases.assign(self.db(), REPLICA)
+        self.login_user(self.add_user("root", is_admin=True))
+        with patch.object(server_aliases, "is_this_server", return_value=False):
+            page = self.client.get("/admin/?section=updates").get_data(as_text=True)
+        self.assertIn("data-replica-names", page)
+        self.assertRegex(page, r"<code>replica1\.webmanager\.example</code> <span class=\"faint\">→</span> "
+                               r"<strong>WebManager2</strong>")
+        self.assertIn('data-replica-name title="Its replica name">replica1.webmanager.example</span>', page)
 
 
 if __name__ == "__main__":

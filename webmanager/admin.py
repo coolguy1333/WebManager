@@ -357,6 +357,15 @@ def dashboard():
             if active_section == "updates"
             else {}
         ),
+        # Every replica name and which server it belongs to.
+        replica_names=(
+            server_aliases.overview(
+                database, current_app.extensions["mesh_hub"].roles(),
+                {entry["url"]: entry["hostname"] for entry in current_app.extensions["mesh_hub"].entries()},
+            )
+            if active_section == "updates"
+            else []
+        ),
         backup_list=(backups.list_backups(current_app) if active_section == "updates" and super_admin else None),
         backup_keep=current_app.config.get("BACKUP_KEEP", 14),
         backups_enabled=bool(current_app.config.get("BACKUPS_ENABLED", True)),
