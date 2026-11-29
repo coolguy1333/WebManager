@@ -72,16 +72,19 @@ def validate_url(value: str) -> str:
     return url
 
 
-def check_public(url: str):
+def check_public(url: str) -> str:
     """Refuse a webhook address that points at this server or a private
-    network (for people who aren't super admins). Raises ValueError."""
+    network (for people who aren't super admins). Returns one checked public
+    IP address to connect to. Raises ValueError."""
     host = (urlsplit(url).hostname or "").strip("[]").lower()
     if not host or host == "localhost" or host.endswith(".localhost"):
         raise ValueError("Use a public webhook address, not this server.")
     try:
-        addresses = {info[4][0] for info in socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)}
+        addresses = [info[4][0] for info in socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)]
     except (socket.gaierror, UnicodeError, OSError):
         raise ValueError("That webhook's host name could not be found.") from None
+    if not addresses:
+        raise ValueError("That webhook's host name could not be found.")
     for address in addresses:
         ip = ipaddress.ip_address(address.split("%", 1)[0])
         if ip.version == 6 and ip.ipv4_mapped:
@@ -89,6 +92,47 @@ def check_public(url: str):
         if not ip.is_global:
             raise ValueError("That webhook address is on a private network. Use a public address "
                              "(like a Discord, Slack or ntfy.sh webhook).")
+    return addresses[0].split("%", 1)[0]
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """Connects to an address checked beforehand, so a name whose DNS answer
+    changes between the check and the connection (DNS rebinding) can't send
+    the request into this server's own network."""
+
+    pinned_ip = None
+
+    def connect(self):
+        self.sock = socket.create_connection((self.pinned_ip, self.port), self.timeout)
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    pinned_ip = None
+
+    def connect(self):
+        sock = socket.create_connection((self.pinned_ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def _pinned_opener(ip: str):
+    def connection(cls):
+        def make(host, **kwargs):
+            conn = cls(host, **kwargs)
+            conn.pinned_ip = ip
+            return conn
+        return make
+
+    class HTTPHandler(urllib.request.HTTPHandler):
+        def http_open(self, req):
+            return self.do_open(connection(_PinnedHTTPConnection), req)
+
+    class HTTPSHandler(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return self.do_open(connection(_PinnedHTTPSConnection), req, context=self._context)
+
+    return urllib.request.build_opener(
+        peer_http._NoRedirect, urllib.request.ProxyHandler({}), HTTPHandler, HTTPSHandler,
+    )
 
 
 def user_url(database, user_id) -> str:
@@ -251,16 +295,19 @@ def _slack(title, text, level, details, link, footer, line) -> dict:
     return {"text": fallback[:3000], "blocks": blocks}
 
 
-def deliver(url: str, *args, app=None, **kwargs) -> tuple[bool, str]:
+def deliver(url: str, *args, app=None, pinned_ip: str | None = None, **kwargs) -> tuple[bool, str]:
     """Send one message now: deliver(url, event, title, text, level, details,
-    link), or the old deliver(url, title, text, level). Returns (delivered,
-    what happened)."""
+    link), or the old deliver(url, title, text, level). With ``pinned_ip``
+    (from check_public) it connects to exactly that address. Returns
+    (delivered, what happened)."""
     message = _normalize(args, kwargs)
     body, headers = build_request(url, message, _context(app))
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         # Redirects are not followed: the address is used exactly as entered.
-        with peer_http.open_peer(request, timeout=TIMEOUT_SECONDS) as response:
+        opened = (_pinned_opener(pinned_ip).open(request, timeout=TIMEOUT_SECONDS) if pinned_ip
+                  else peer_http.open_peer(request, timeout=TIMEOUT_SECONDS))
+        with opened as response:
             return True, f"Delivered (HTTP {response.status})."
     except urllib.error.HTTPError as exc:
         return False, f"The webhook answered HTTP {exc.code}. Check that the address is complete and still valid."
@@ -337,14 +384,17 @@ class Notifier:
 
         def worker():
             for url, must_be_public in targets:
+                pinned = None
                 if must_be_public:
                     try:
-                        check_public(url)  # again: its DNS may point somewhere else now
+                        # Again, and connect to exactly the address checked:
+                        # its DNS may point somewhere else now.
+                        pinned = check_public(url)
                     except ValueError as exc:
                         self.app.logger.warning("Notification %r not sent to a person's webhook: %s",
                                                 message["title"], exc)
                         continue
-                delivered, outcome = deliver(url, app=self.app, **message)
+                delivered, outcome = deliver(url, app=self.app, pinned_ip=pinned, **message)
                 if not delivered:
                     self.app.logger.warning("Notification %r was not delivered: %s", message["title"], outcome)
 

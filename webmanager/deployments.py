@@ -1037,13 +1037,15 @@ def test_own_notification():
     if not url:
         flash("Save a webhook address first.", "error")
         return redirect(url_for("deployments.account") + "#notifications")
+    pinned = None
     try:
         if not g.user["is_admin"]:
-            notifications.check_public(url)
+            pinned = notifications.check_public(url)
     except ValueError as exc:
         flash(str(exc), "error")
         return redirect(url_for("deployments.account") + "#notifications")
-    delivered, outcome = notifications.deliver(url, app=current_app, **notifications.sample_site_down(database))
+    delivered, outcome = notifications.deliver(url, app=current_app, pinned_ip=pinned,
+                                               **notifications.sample_site_down(database))
     flash(f"Test sent. {outcome}" if delivered else outcome, "success" if delivered else "error")
     return redirect(url_for("deployments.account") + "#notifications")
 
