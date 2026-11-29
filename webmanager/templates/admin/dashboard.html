@@ -919,6 +919,71 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
 </section>
 {% endif %}
 
+{% macro cloudflare_report(report) -%}
+<div class="cf-report stack" id="cloudflare-report" data-cloudflare-report>
+  <h3>Routes report</h3>
+  {% if not report %}
+  <p class="hint">No report yet: it's written by each sync and by Test.</p>
+  {% else %}
+  <p class="hint">From the {{ "Test" if report.source == "test" else "sync" }} {{ report.at|ago }}. Service: <code>{{ report.service }}</code>. Tunnel CNAME target: <code>{{ report.target }}</code>.</p>
+  {% if report.paused %}
+  <div class="alert warning" data-cloudflare-paused>{{ ui.icon('alert') }}<div class="alert-body"><strong>WebManager isn't changing the tunnel or DNS yet.</strong> Your own routes for WebManager's addresses use <code>{{ report.paused }}</code>, but the Service setting is <code>{{ report.service }}</code>. Changing WebManager's routes to the setting could take working addresses down, so it waits. If <code>{{ report.paused }}</code> is how cloudflared reaches WebManager, set Service to it and press Sync now.</div></div>
+  {% endif %}
+  {% if report.local %}
+  <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">The tunnel is managed locally (a config file), so WebManager can't change its routes. Add the routes listed under "Routes you must add yourself", or migrate the tunnel to the dashboard.</div></div>
+  {% endif %}
+
+  <details class="inline-disclosure" open>
+    <summary>{{ ui.icon('check', 14) }}Made by WebManager <span class="badge">{{ report.counts.live }} of {{ report.counts.managed }} Live</span></summary>
+    <ul class="plain-list cf-list" data-report-managed>
+      {% for item in report.managed %}
+      <li data-hostname="{{ item.hostname }}" data-status="{{ item.status }}">
+        <div class="cf-head"><code>{{ item.hostname }}</code> <span class="badge {{ {'live': 'badge-success', 'needs_dns': 'badge-warning', 'waiting_cap': 'badge-warning', 'error': 'badge-danger'}.get(item.status, '') }}">{{ item.label }}</span>{% if item.dashboard %} <span class="badge badge-info">Dashboard</span>{% endif %}</div>
+        <div class="hint">{{ item.where }} · Service <code>{{ item.service }}</code> · {{ item.dns }}{% if not item.rule %} · Tunnel route: not yet{% endif %}</div>
+        {% if item.error %}<div class="hint cf-error">{{ item.error }}</div>{% endif %}
+      </li>
+      {% else %}<li class="hint">No address to route yet.</li>{% endfor %}
+    </ul>
+    {% if report.not_routed %}
+    <p class="hint mt-16">Site addresses WebManager doesn't route:</p>
+    <ul class="plain-list cf-list" data-report-unrouted>
+      {% for item in report.not_routed %}<li><code>{{ item.hostname }}</code> <span class="hint">({{ item.site }}): {{ item.reason }}</span></li>{% endfor %}
+    </ul>
+    {% endif %}
+  </details>
+
+  <details class="inline-disclosure" open>
+    <summary>{{ ui.icon('link', 14) }}Other routes in the tunnel <span class="badge">{{ report.counts.safe }} safe to delete · {{ report.counts.keep }} keep{% if report.counts.unknown %} · {{ report.counts.unknown }} can't tell{% endif %}</span></summary>
+    <p class="hint">Routes you made yourself. "Safe to delete" means WebManager now covers everything the route carries. Names that only exist through a <code>*.domain</code> DNS record (no record of their own) can't be seen, so keep a wildcard if you use any.</p>
+    <ul class="plain-list cf-list" data-report-others>
+      {% for item in report.others %}
+      <li data-hostname="{{ item.hostname }}" data-verdict="{{ item.verdict }}">
+        <div class="cf-head"><code>{{ item.hostname }}{% if item.path %} {{ item.path }}{% endif %}</code> <span class="badge {{ {'safe': 'badge-success', 'keep': '', 'unknown': 'badge-warning', 'adopt': 'badge-info'}.get(item.verdict, '') }}">{{ {'safe': 'Safe to delete', 'keep': 'Keep', 'unknown': "Can't tell", 'adopt': 'WebManager takes it over'}.get(item.verdict, item.verdict) }}</span></div>
+        <div class="hint">→ <code>{{ item.service }}</code>. {{ item.reason }}</div>
+        {% if item.names %}<div class="hint">Still carries: {% for name in item.names[:20] %}<code>{{ name }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if item.names|length > 20 %} and {{ item.names|length - 20 }} more{% endif %}</div>{% endif %}
+        {% if item.wildcard_dns %}<div class="hint">{{ item.wildcard_dns }}</div>{% endif %}
+      </li>
+      {% else %}<li class="hint">None: every route in the tunnel is WebManager's (plus the catch-all).</li>{% endfor %}
+    </ul>
+  </details>
+
+  <details class="inline-disclosure" {% if report.manual %}open{% endif %}>
+    <summary>{{ ui.icon('alert', 14) }}Routes you must add yourself <span class="badge {{ 'badge-warning' if report.manual else '' }}">{{ report.counts.manual }}</span></summary>
+    <ul class="plain-list cf-list" data-report-manual>
+      {% for item in report.manual %}
+      <li data-hostname="{{ item.hostname }}">
+        <div class="cf-head"><code>{{ item.hostname }}</code></div>
+        <div class="hint">{{ item.why }}</div>
+        <div class="hint">Tunnel route: {% if item.route %}add <code>{{ item.route }}</code>{% else %}WebManager has added it (<code>{{ item.service }}</code>){% endif %}</div>
+        {% if item.dns %}<div class="copy-row"><code data-copy-source>{{ item.dns }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>{% endif %}
+      </li>
+      {% else %}<li class="hint">Nothing: WebManager can make every route its addresses need.</li>{% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</div>
+{%- endmacro %}
+
 {# ---------- Cloudflare (routing domains through the tunnel) ---------- #}
 {% if cloudflare_view %}
 {% set cf = cloudflare_view.settings %}
@@ -932,9 +997,11 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
     <p class="hint" data-cloudflare-summary>{{ cloudflare_view.summary.live }} of {{ cloudflare_view.summary.total }} routes live{% if cloudflare_view.summary.problems %}, {{ cloudflare_view.summary.problems }} need attention (see System → Domains){% endif %}. Custom hostnames: {{ cloudflare_view.summary.custom_hostnames }} of {{ cloudflare_view.summary.cap }}.{% if cloudflare_view.summary.last_sync %} Last sync {{ cloudflare_view.summary.last_sync|ago }}.{% endif %}</p>
     {% endif %}
     <ul class="plain-list hint">
-      <li>Domains whose zone is in this Cloudflare account get a tunnel route and a proxied CNAME to the tunnel (WebManager never changes a DNS record it didn't make).</li>
-      <li>Domains elsewhere get a Cloudflare for SaaS custom hostname on the dashboard's zone (one per address in use; wildcards need Enterprise). The zone needs an active fallback origin: a proxied record pointing at the tunnel, set under SSL/TLS → Custom Hostnames.</li>
-      <li>The tunnel must be managed from the dashboard: its routes are read and written back as a whole, keeping your other routes and the catch-all last.</li>
+      <li>Every address WebManager answers on is routed: the dashboard's addresses and every address sites use on shared and verified own domains, domain roots included.</li>
+      <li>Domains whose zone is in this Cloudflare account get an exact tunnel route (above any wildcard) and a proxied CNAME to the tunnel. An exact route or tunnel CNAME that's already there is taken over; a record pointing at the dashboard or the fallback origin is changed to the tunnel CNAME; any other record is left alone and reported.</li>
+      <li>Domains elsewhere get a Cloudflare for SaaS custom hostname on the dashboard's zone (one per address in use; wildcards need Enterprise), and their owners CNAME to the zone's fallback origin (a proxied record pointing at the tunnel, set under SSL/TLS → Custom Hostnames).</li>
+      <li>Every sync (each minute) re-adds a route or record that went missing and keeps WebManager's routes on the Service below. Your other routes keep their order and the catch-all stays last; WebManager only removes routes and records it made or took over.</li>
+      <li>The tunnel must be managed from the dashboard: its routes are read and written back as a whole.</li>
     </ul>
     <p class="hint"><strong>API token permissions</strong> (My Profile → API Tokens → Create Token → Custom): Account → Cloudflare Tunnel → Edit, plus Zone → Zone → Read, Zone → DNS → Edit and Zone → SSL and Certificates → Edit, for all zones in the account.</p>
     <form class="stack" method="post" action="{{ url_for('admin.cloudflare_settings') }}" data-loading>
@@ -948,7 +1015,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
         <label class="field grow"><span>Zone ID of the dashboard's zone</span><input name="zone_id" value="{{ cf.zone_id }}" maxlength="32" autocomplete="off" spellcheck="false"></label>
       </div>
       <div class="form-row">
-        <label class="field grow"><span>Service the tunnel sends traffic to</span><input name="service" value="{{ cf.service }}" maxlength="200" autocomplete="off" spellcheck="false"><small class="hint">WebManager's site web server, as cloudflared reaches it.</small></label>
+        <label class="field grow"><span>Service the tunnel sends traffic to</span><input name="service" value="{{ cf.service }}" maxlength="200" placeholder="http://localhost:8080" autocomplete="off" spellcheck="false"><small class="hint">WebManager's address as seen from the machine running cloudflared: <code>http://localhost:8080</code> when cloudflared runs on this server (its web server answers the dashboard and every site there), otherwise this server's address and port as that machine reaches it. Use the same value your working tunnel routes use.</small></label>
         <label class="field"><span>Most custom hostnames</span><input type="number" name="max_custom_hostnames" value="{{ cf.max_custom_hostnames }}" min="0" max="50000"><small class="hint">The first 100 are included; each one after that costs money every month.</small></label>
       </div>
       <p class="hint">Clearing the account ID turns this off (routes already made stay in Cloudflare).</p>
@@ -960,6 +1027,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
         {% endif %}
       </div>
     </form>
+    {% if cloudflare_view.enabled %}{{ cloudflare_report(cloudflare_view.summary.report) }}{% endif %}
   </div>
 </section>
 {% endif %}
