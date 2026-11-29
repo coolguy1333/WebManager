@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.16.2](https://github.com/coolguy1333/WebManager/compare/v2.16.1...v2.16.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* keep Feedback and Docs in the footer only and link the version to GitHub ([72ca3a0](https://github.com/coolguy1333/WebManager/commit/72ca3a023874b3b8f67f292a2e8c2250dd7f9825))
+* leave Cloudflare routes that send an address elsewhere as they are ([6acc3b3](https://github.com/coolguy1333/WebManager/commit/6acc3b37f109e9a31ae8a4f00da880c14773f9e7))
+
 ## [2.16.1](https://github.com/coolguy1333/WebManager/compare/v2.16.0...v2.16.1) (2026-11-29)
 
 
