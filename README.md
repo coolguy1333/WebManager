@@ -104,9 +104,11 @@ Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
 - Start commit messages and PR titles with `fix:` (a bug fix, raises PATCH) or
   `feat:` (a new feature, raises MINOR); use `feat!:` or a `BREAKING CHANGE:`
   footer for breaking changes (raises MAJOR). Other types (`docs:`, `chore:`,
-  `refactor:`, `test:`, `ci:`, `perf:`, `build:`) don't make a release. PRs are
-  squash-merged, so the PR title is the commit message; a check enforces the
-  format.
+  `refactor:`, `test:`, `ci:`, `perf:`, `build:`) don't make a release.
+- PRs are merged with a merge commit, so every commit message on the branch
+  must start with `fix:`, `feat:` (or `feat!:` for breaking) or another listed
+  type; a check enforces it. Commits without `fix:` or `feat:` don't show up in
+  a release.
 - After each merge to main, release-please opens or updates one release PR with
   the next version and its changelog. Merge that PR when you want to ship: it
   updates `webmanager/version.py` and `CHANGELOG.md`, tags `vX.Y.Z` and
