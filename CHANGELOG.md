@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.11.2](https://github.com/coolguy1333/WebManager/compare/v2.11.1...v2.11.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* leave merge commits out of the update notification's change list ([6c28aa0](https://github.com/coolguy1333/WebManager/commit/6c28aa040c09872f71c1241c6e904076cdc07437))
+* use merge commits instead of squash merging ([605b1e8](https://github.com/coolguy1333/WebManager/commit/605b1e8dcae7cc28a73a919a676c1388af2a4068))
+
 ## [2.11.1](https://github.com/coolguy1333/WebManager/compare/v2.11.0...v2.11.1) (2026-11-29)
 
 
