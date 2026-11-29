@@ -472,7 +472,7 @@ class Watchdog:
         previous = self._state.get("installed")
         if installed and previous and installed != previous:
             activity.record_system(self.app, "WebManager was updated", f"Now running {installed[:12]}.")
-            subjects = _git(update_status.APP_DIR, "log", "--format=%s", "-n", "5", f"{previous}..{installed}")
+            subjects = _git(update_status.APP_DIR, "log", "--no-merges", "--format=%s", "-n", "5", f"{previous}..{installed}")
             self._notify(
                 "program_updated", "WebManager was updated", f"Now running {installed[:12]}.", "ok",
                 details=[("Old commit", previous[:12]), ("New commit", installed[:12]),
