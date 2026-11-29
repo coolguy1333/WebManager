@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.12.0](https://github.com/coolguy1333/WebManager/compare/v2.11.2...v2.12.0) (2026-11-29)
+
+
+### Features
+
+* let Cloudflare routing manage itself ([6527493](https://github.com/coolguy1333/WebManager/commit/65274938c741eefe73f4b50c1884cdfad179474c))
+
+
+### Bug Fixes
+
+* verify own domains at their own nameservers and show what the DNS said ([c4294e0](https://github.com/coolguy1333/WebManager/commit/c4294e046e3c074cbe7657e1441b4ed78860cfdb))
+
 ## [2.11.2](https://github.com/coolguy1333/WebManager/compare/v2.11.1...v2.11.2) (2026-11-29)
 
 
