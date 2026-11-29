@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.16.1](https://github.com/coolguy1333/WebManager/compare/v2.16.0...v2.16.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* let new addresses get Cloudflare routes while existing ones are held ([d7978eb](https://github.com/coolguy1333/WebManager/commit/d7978ebc9c183ad55ee5c8cb5f22bfbc2ca74792))
+* release replica names that outlive their server ([70c23b9](https://github.com/coolguy1333/WebManager/commit/70c23b98c658b08a76f60887053eb4f543ed1599))
+
 ## [2.16.0](https://github.com/coolguy1333/WebManager/compare/v2.15.0...v2.16.0) (2026-11-29)
 
 
