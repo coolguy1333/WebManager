@@ -156,7 +156,8 @@ class FailoverNotificationTests(unittest.TestCase):
             self.watchdog._watch_failover()
             self.watchdog._watch_failover()
             self.assertEqual(notify.call_count, 1)
-            self.assertIn("Failed over", notify.call_args[0][0])
+            self.assertEqual(notify.call_args[0][0], "failover_promoted")
+            self.assertIn("Failed over", notify.call_args[0][1])
 
     def test_promoting_from_the_system_page_notifies_at_once(self):
         manager = self.app.extensions["replication_manager"]
@@ -174,7 +175,8 @@ class FailoverNotificationTests(unittest.TestCase):
                 token = session["_csrf_token"]
         with patch.object(self.app.extensions["watchdog"], "_notify") as notify:
             client.post("/admin/replication/promote", data={"_csrf_token": token})
-        self.assertIn("Failed over", notify.call_args[0][0])
+        self.assertEqual(notify.call_args[0][0], "failover_promoted")
+        self.assertIn("Failed over", notify.call_args[0][1])
 
     def test_the_primary_coming_back_is_announced(self):
         manager = self.app.extensions["replication_manager"]
@@ -184,10 +186,10 @@ class FailoverNotificationTests(unittest.TestCase):
         manager.last_error = "Connection refused."
         with patch.object(self.watchdog, "_notify") as notify:
             self.watchdog._watch_failover()
-            self.assertIn("isn't answering", notify.call_args[0][0])
+            self.assertIn("isn't answering", notify.call_args[0][1])
             manager.last_error, manager.last_sync_at = None, time.time()
             self.watchdog._watch_failover()
-            self.assertIn("answering again", notify.call_args[0][0])
+            self.assertIn("answering again", notify.call_args[0][1])
             self.assertEqual(notify.call_count, 2)
 
 
