@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.9.0](https://github.com/coolguy1333/WebManager/compare/v2.8.0...v2.9.0) (2026-11-29)
+
+
+### Features
+
+* welcome and getting-started guide ([#48](https://github.com/coolguy1333/WebManager/issues/48)) ([3bc732c](https://github.com/coolguy1333/WebManager/commit/3bc732c6d9720f05ca56aa5b652c5ae244f759a2))
+
 ## [2.8.0](https://github.com/coolguy1333/WebManager/compare/v2.7.0...v2.8.0) (2026-11-29)
 
 
