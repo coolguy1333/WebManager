@@ -12,8 +12,10 @@ folder, so a restart doesn't repeat old news.
 """
 
 import json
+import os
 import shutil
 import socket
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -21,6 +23,7 @@ from pathlib import Path
 from . import activity, failover, health, update_status
 from .db import get_db
 from .domains import site_hostnames
+from .redact import scrub
 
 INTERVAL_SECONDS = 60
 FAILURES_BEFORE_DOWN = 2
@@ -31,6 +34,44 @@ APP_RETRY_FIRST_SECONDS = 120
 APP_RETRY_MAX_SECONDS = 3600
 DISK_WARN_PERCENT = 10
 DISK_REMIND_SECONDS = 24 * 3600
+MANY_SITES_LISTED = 20
+FAILOVER_CHECKLIST = (
+    ("1. Keep the old primary off", "If it comes back it also takes changes. Leave it off, or join it to this "
+                                    "server as a replica."),
+    ("2. Check DNS points here", "The dashboard and site addresses (or the tunnel) must reach this server now."),
+    ("3. Check apps started", "Apps were stopped on the replica; make sure each one is running."),
+    ("4. Recent changes may be missing", "Anything saved on the old primary after the last sync isn't here."),
+)
+
+
+def _iso(moment) -> str | None:
+    if not moment:
+        return None
+    return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(float(moment)))
+
+
+def duration(seconds) -> str:
+    """A human length of time: "45 seconds", "12 minutes", "3 hours 5 minutes", "2 days 4 hours"."""
+    seconds = max(0, int(seconds or 0))
+    if seconds < 60:
+        return f"{seconds} second{'' if seconds == 1 else 's'}"
+    parts = []
+    for size, unit in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        amount, seconds = divmod(seconds, size)
+        if amount:
+            parts.append(f"{amount} {unit}{'' if amount == 1 else 's'}")
+        if len(parts) == 2:
+            break
+    return " ".join(parts)
+
+
+def _git(folder, *arguments) -> str:
+    try:
+        result = subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, text=True,
+                                timeout=10, check=False, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
 
 
 def _port_open(port: int) -> bool:
@@ -106,10 +147,14 @@ class Watchdog:
         except OSError:
             pass
 
-    def _notify(self, title, text, level="info"):
+    def _notify(self, event, title, text, level="info", details=None, link=None):
         notifier = self.app.extensions.get("notifier")
         if notifier is not None:
-            notifier.send(title, text, level)
+            notifier.send(event, title, text, level, details=details, link=link)
+
+    def _link(self, path):
+        notifier = self.app.extensions.get("notifier")
+        return notifier.link(path) if notifier is not None else None
 
     @property
     def _is_replica(self) -> bool:
@@ -210,17 +255,23 @@ class Watchdog:
                 self.app, "Restarted the site web server",
                 "It had stopped answering." + ("" if back else " It is still down."), ok=back,
             )
+            details = [("Came back", "yes" if back else "no"), ("Port", str(gateway_port))]
+            if not back:
+                details.append(("Nginx check", self._nginx_check(runtime)))
             self._notify(
+                "gateway_restarted" if back else "gateway_down",
                 "Site web server restarted" if back else "Site web server is down",
-                "The web server in front of your sites had stopped. "
-                + ("WebManager started it again." if back else "Starting it again did not work; run sudo webmanager-doctor on the server."),
+                "The web server in front of your sites had stopped answering. "
+                + ("WebManager started it again." if back else "Starting it again did not work."),
                 "warning" if back else "error",
+                details=details,
             )
             if not back:
                 return
         day = time.strftime("%Y-%m-%d", time.gmtime())
         tallies = []
         seen = set()
+        went_down = []
         for row, names in sites:
             seen.add(row["id"])
             code = health.probe_site(gateway_port, names[0])
@@ -231,23 +282,43 @@ class Watchdog:
             if answered:
                 if state["down"]:
                     activity.record_system(self.app, "Site is answering again", row["name"])
-                    self._notify(f"{row['name']} is back", f"{names[0]} is answering again.", "ok")
+                    since = state.get("down_since")
+                    self._notify(
+                        "site_back", f"{row['name']} is back", f"{names[0]} is answering again.", "ok",
+                        details=[("Site", row["name"]), ("Address", names[0]),
+                                 ("Down for", duration(time.time() - since) if since else None)],
+                        link=self._link(f"/sites/{row['id']}"),
+                    )
                 state.update(fails=0, down=False, down_since=None)
                 continue
             state["fails"] += 1
             if state["fails"] >= FAILURES_BEFORE_DOWN and not state["down"]:
                 state["down"] = True
                 state["down_since"] = time.time()
-                problem = "no answer" if code is None else f"error {code}"
+                problem = "no answer" if code is None else f"HTTP {code}"
                 activity.record_system(self.app, "Site stopped answering", f"{row['name']} ({problem})", ok=False)
-                self._notify(
-                    f"{row['name']} is down",
-                    f"{names[0]} is not answering ({problem}). Open its page in WebManager for the reason.",
-                    "error",
-                )
+                restarted = False
                 if row["kind"] == "app" and not self._is_replica:
                     # Starts the container again if it is gone; a no-op if it runs.
-                    runtime.start_app_async(row["id"])
+                    restarted = bool(runtime.start_app_async(row["id"]))
+                went_down.append((row, names, problem, dict(state), restarted))
+        if len(went_down) == 1:
+            row, names, problem, state, restarted = went_down[0]
+            self._notify(
+                "site_down", f"{row['name']} is down", f"{names[0]} is not answering ({problem}).", "error",
+                details=self._site_down_details(database, runtime, row, names, problem, state, restarted),
+                link=self._link(f"/sites/{row['id']}"),
+            )
+        elif went_down:
+            listed = [f"{row['name']} ({names[0]}): {problem}" for row, names, problem, _state, _r in went_down]
+            more = len(listed) - MANY_SITES_LISTED
+            text = "\n".join(listed[:MANY_SITES_LISTED]) + (f"\nand {more} more" if more > 0 else "")
+            self._notify(
+                "site_down_many", f"{len(went_down)} sites are down",
+                f"These stopped answering in the same check:\n{text}", "error",
+                details=[("Sites down", str(len(went_down))), ("Since", _iso(time.time()))],
+                link=self._link("/?view=sites"),
+            )
         for site_id in list(self._sites):
             if site_id not in seen:
                 del self._sites[site_id]
@@ -265,42 +336,130 @@ class Watchdog:
             )
             database.commit()
 
+    def _nginx_check(self, runtime) -> str:
+        """The first line of `nginx -t`'s complaint, or that it passed."""
+        try:
+            runtime._run_nginx(("-t",))
+        except Exception as exc:  # noqa: BLE001 - RuntimeErrorDetail and anything else
+            return (str(exc).strip().splitlines() or ["nginx -t failed"])[0]
+        return "nginx -t passed"
+
+    def _site_down_details(self, database, runtime, row, names, problem, state, restarted) -> list:
+        details = [
+            ("Site", row["name"]), ("Address", names[0]), ("Kind", "app" if row["kind"] == "app" else "website"),
+            ("Problem", problem), ("Down since", _iso(state.get("down_since"))),
+            ("Failed checks", str(state.get("fails"))),
+        ]
+        if row["kind"] == "app":
+            info = None
+            container_runtime = getattr(runtime, "container_runtime", None)
+            if container_runtime is not None:
+                try:
+                    info = container_runtime.inspect(container_runtime.container_name(row["id"]), timeout=10)
+                except Exception:  # noqa: BLE001 - the message still goes out
+                    info = None
+            container = (info or {}).get("State") or {}
+            memory = ((info or {}).get("HostConfig") or {}).get("Memory")
+            memory_mb = round(memory / 1048576) if memory else row["app_memory_mb"]
+            details += [
+                ("Container", container.get("Status") or ("not found" if container_runtime else None)),
+                ("Exit code", str(container["ExitCode"]) if container.get("ExitCode") is not None else None),
+                ("Out of memory", ("yes" if container.get("OOMKilled") else "no") if container else None),
+                ("Restarts", str(info["RestartCount"]) if info and info.get("RestartCount") is not None else None),
+                ("Memory limit", f"{memory_mb} MB" if memory_mb else None),
+                ("Restart started", "yes" if restarted else "no"),
+            ]
+        details.append(("Last error", scrub(row["last_error"], 500)))
+        commit = database.execute(
+            "SELECT current_commit FROM repositories WHERE id = ?", (row["repository_id"],)
+        ).fetchone() if row["repository_id"] else None
+        details.append(("Deployed commit", (commit["current_commit"] or "")[:12] if commit else None))
+        return details
+
     def _watch_sources(self, database):
         current = {}
         for row in database.execute(
-            "SELECT id, name, update_state, update_error, pending_commit FROM repositories"
+            "SELECT id, name, url, branch, local_path, update_state, update_error, pending_commit FROM repositories"
         ).fetchall():
             if row["update_state"] == "failed":
-                current[f"{row['id']}:failed:{row['update_error']}"] = (
-                    f"Update check failed for {row['name']}", row["update_error"] or "No details were recorded.", "error",
-                )
+                current[f"{row['id']}:failed:{row['update_error']}"] = row
             elif row["pending_commit"]:
-                current[f"{row['id']}:pending:{row['pending_commit']}"] = (
-                    f"An update for {row['name']} is waiting",
-                    f"Revision {row['pending_commit'][:12]} passed its checks. Approve it under Sources.", "info",
-                )
+                current[f"{row['id']}:pending:{row['pending_commit']}"] = row
         known = set(self._state.get("sources", []))
         if self._primed or "sources" in self._state:
-            for key, (title, text, level) in current.items():
+            for key, row in current.items():
                 if key not in known:
-                    self._notify(title, text, level)
+                    self._notify_source(database, row, failed=":failed:" in key)
         self._state["sources"] = sorted(current)
 
+    def _notify_source(self, database, row, failed: bool):
+        sites = ", ".join(
+            site["name"] for site in database.execute(
+                "SELECT name FROM sites WHERE repository_id = ? ORDER BY name COLLATE NOCASE", (row["id"],)
+            ).fetchall()
+        ) or "none"
+        link = self._link("/?view=sources")
+        hide = (row["url"], row["local_path"])
+        if failed:
+            self._notify(
+                "source_update_failed", f"Update check failed for {row['name']}",
+                scrub(row["update_error"] or "No details were recorded.", 500, hide=hide), "error",
+                details=[("Source", row["name"]), ("Branch", row["branch"] or "default"),
+                         ("Commit tried", (row["pending_commit"] or "")[:12] or "the newest"),
+                         ("Error", scrub(row["update_error"], 500, hide=hide)), ("Sites using it", sites)],
+                link=link,
+            )
+            return
+        commit = row["pending_commit"]
+        subject = author = ""
+        local = Path(row["local_path"] or "")
+        for folder in (local.parent / f".{local.name}.pending", local):
+            if row["local_path"] and folder.is_dir():
+                found = _git(folder, "log", "-1", "--format=%s%x1f%an", commit)
+                if found:
+                    subject, _, author = found.partition("\x1f")
+                    break
+        self._notify(
+            "source_update_waiting", f"An update for {row['name']} is waiting",
+            f"Revision {commit[:12]} passed its checks and waits for approval.", "info",
+            details=[("Source", row["name"]), ("Commit", commit[:12]), ("Subject", scrub(subject, 300)),
+                     ("Author", scrub(author, 100)), ("Sites using it", sites)],
+            link=link,
+        )
+
     def _watch_program_update(self):
+        from . import version
+
         status = update_status.read_update_status()
         state = status.get("state")
         installed = status.get("installed_commit")
         key = f"{state}:{status.get('available_commit')}" if state == "error" else ""
         if key and key != self._state.get("update_error"):
             if "update_error" in self._state:
-                self._notify("WebManager update failed", status.get("message") or "See System in WebManager.", "error")
+                self._notify(
+                    "program_update_failed", "WebManager update failed",
+                    scrub(status.get("message") or "The update didn't install.", 500), "error",
+                    details=[("From", (installed or "")[:12] or None),
+                             ("To", (status.get("available_commit") or "")[:12] or None),
+                             ("State", state), ("Detail", scrub(status.get("detail"), 500)),
+                             ("Message", scrub(status.get("message"), 500))],
+                    link=self._link("/admin/?section=updates"),
+                )
         self._state["update_error"] = key
         previous = self._state.get("installed")
         if installed and previous and installed != previous:
             activity.record_system(self.app, "WebManager was updated", f"Now running {installed[:12]}.")
-            self._notify("WebManager was updated", f"Now running {installed[:12]}.", "ok")
+            subjects = _git(update_status.APP_DIR, "log", "--format=%s", "-n", "5", f"{previous}..{installed}")
+            self._notify(
+                "program_updated", "WebManager was updated", f"Now running {installed[:12]}.", "ok",
+                details=[("Old commit", previous[:12]), ("New commit", installed[:12]),
+                         ("Old version", self._state.get("version")), ("New version", version.VERSION),
+                         ("Changes", scrub(subjects, 900) if subjects else None)],
+                link=self._link("/admin/?section=updates"),
+            )
         if installed:
             self._state["installed"] = installed
+        self._state["version"] = version.VERSION
 
     def _watch_failover(self):
         """Tell people when the group fails over (same as the page warning)."""
@@ -311,35 +470,49 @@ class Watchdog:
         if current == previous or not current and not previous:
             return
         host = socket.gethostname()
+        link = self._link("/admin/?section=updates")
+        now = _iso(time.time())
         if not situation:
             if previous.startswith("primary_down:"):
-                self._notify("The primary is answering again", f"{host} is syncing from it again.", "ok")
+                self._notify("primary_back", "The primary is answering again", f"{host} is syncing from it again.",
+                             "ok", details=[("This server", host), ("Time", now)], link=link)
             return
         if situation["kind"] == "promoted":
             self._notify(
-                f"Failed over: {host} is now the primary",
-                f"It took over from {situation['from'] or 'the previous primary'}. Open WebManager on {host}: "
-                "the warning there lists what to check (keep the old primary off, DNS, apps, recent changes).",
-                "error",
+                "failover_promoted", f"Failed over: {host} is now the primary",
+                f"It took over from {situation.get('from') or 'the previous primary'}.", "error",
+                details=[("This server", host), ("Took over from", situation.get("from")),
+                         ("Promoted at", situation.get("at") or now), ("By", situation.get("by")),
+                         ("Last database sync", situation.get("config_synced_at")),
+                         ("Last data sync", situation.get("data_synced_at")), *FAILOVER_CHECKLIST],
+                link=link,
             )
         elif situation["kind"] == "primary_down":
             self._notify(
-                "The primary server isn't answering",
-                f"{host} can't reach {situation['primary']}: {situation['error']} It keeps serving sites, "
-                "but changes can't be saved. If the primary is gone for good, promote this server.",
-                "error",
+                "primary_down", "The primary server isn't answering",
+                f"{host} can't reach the primary. It keeps serving sites, but changes can't be saved.", "error",
+                details=[("This server", host), ("Primary", situation.get("primary")),
+                         ("Last sync", situation.get("since")), ("Time", now),
+                         ("Error", scrub(situation.get("error"), 500)),
+                         ("What to do", "If the primary is gone for good, promote this server "
+                                        "(System → Servers, or sudo webmanager-promote).")],
+                link=link,
             )
         else:
             self._notify(
-                "Two servers are acting as the primary",
-                f"{host} and {situation['other_name']} ({situation['other']}) both accept changes. "
-                "Join one to the other as a replica.",
-                "error",
+                "two_primaries", "Two servers are acting as the primary",
+                f"{host} and {situation['other_name']} both accept changes.", "error",
+                details=[("This server", host), ("Other primary", f"{situation['other_name']} ({situation['other']})"),
+                         ("Newer", host if situation.get("this_is_newer") else situation["other_name"]),
+                         ("Time", now),
+                         ("What to do", "Join the older one to the newer one as a replica."), *FAILOVER_CHECKLIST],
+                link=link,
             )
 
     def _watch_disk(self):
+        path = self.app.instance_path
         try:
-            usage = shutil.disk_usage(self.app.instance_path)
+            usage = shutil.disk_usage(path)
         except OSError:
             return
         free_percent = 100 * usage.free / usage.total if usage.total else 100
@@ -350,11 +523,23 @@ class Watchdog:
         if now - float(self._state.get("disk_warned_at", 0)) < DISK_REMIND_SECONDS:
             return
         self._state["disk_warned_at"] = now
+        from .backups import backup_dir
+        from .system_metrics import directory_size
+
+        folders = []
+        for label, folder in (("Sources", self.app.config.get("REPOSITORY_ROOT")),
+                              ("Logs", self.app.config.get("LOG_ROOT")), ("Backups", backup_dir(self.app))):
+            size = directory_size(folder) if folder else None
+            if size is not None:
+                folders.append((label, size))
+        folders.sort(key=lambda item: item[1], reverse=True)
         self._notify(
-            "Disk is almost full",
-            f"Only {free_percent:.0f}% ({usage.free // (1024 * 1024)} MB) is free where WebManager keeps its data. "
-            "Updates, backups and deploys will start failing.",
-            "warning",
+            "disk_low", "Disk is almost full",
+            "Updates, backups and deploys will start failing.", "warning",
+            details=[("Where", "WebManager's data folder"), ("Free", f"{usage.free // (1024 * 1024)} MB"),
+                     ("Free %", f"{free_percent:.0f}%"),
+                     *[(f"{label} use", f"{size // (1024 * 1024)} MB") for label, size in folders[:3]]],
+            link=self._link("/admin/?section=updates"),
         )
 
 

@@ -976,11 +976,16 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
       <label class="field">
         <span>Webhook address</span>
         <input type="url" name="webhook_url" value="{{ notify_url or '' }}" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" spellcheck="false">
-        <small class="hint">A Discord or Slack webhook address works as it is (in Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL). Any other address gets a small JSON message. Leave empty to turn notifications off.</small>
+        <small class="hint">A Discord or Slack webhook address works as it is (in Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL); an ntfy topic address gets a plain message with a title and priority. Any other address gets JSON. Each message carries the details (which site, what failed, since when). Leave empty to turn notifications off.</small>
+      </label>
+      <label class="field">
+        <span>WebManager's address <span class="hint">optional</span></span>
+        <input type="url" name="public_url" value="{{ notify_public_url or '' }}" placeholder="https://webmanager.example.com" autocomplete="off" spellcheck="false">
+        <small class="hint">The address people open WebManager at. When set, messages link straight to the site, Sources or System section they're about.</small>
       </label>
     </div>
     <div class="card-footer end">
-      {% if notify_url %}<button class="btn" type="submit" formaction="{{ url_for('admin.test_notification') }}" formnovalidate>Send a test</button>{% endif %}
+      {% if notify_url %}<button class="btn" type="submit" formaction="{{ url_for('admin.test_notification') }}" formnovalidate title="Sends a made-up site-down message marked TEST">Send a test</button>{% endif %}
       <button class="btn btn-primary" type="submit">Save</button>
     </div>
   </form>

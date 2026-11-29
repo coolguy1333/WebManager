@@ -364,6 +364,11 @@ def dashboard():
             if active_section == "updates" and super_admin
             else None
         ),
+        notify_public_url=(
+            get_setting(database, notifications.PUBLIC_URL_SETTING, "")
+            if active_section == "updates" and super_admin
+            else None
+        ),
         mesh_token_configured=bool(current_app.config.get("MESH_TOKEN")),
         mesh_token=(
             current_app.extensions["mesh_hub"].token
@@ -1755,8 +1760,14 @@ def save_notifications():
     except ValueError as exc:
         flash(str(exc), "error")
         return _system_page("#notifications")
+    try:
+        public_url = notifications.validate_url(request.form.get("public_url", "")).rstrip("/")
+    except ValueError as exc:
+        flash(f"WebManager's address: {exc}", "error")
+        return _system_page("#notifications")
     database = get_db()
     set_setting(database, notifications.SETTING, url or None)
+    set_setting(database, notifications.PUBLIC_URL_SETTING, public_url or None)
     database.commit()
     flash(
         "Notifications are on. Press Send a test to check the address." if url
@@ -1777,7 +1788,7 @@ def test_notification():
         flash("Save a webhook address first.", "error")
         return _system_page("#notifications")
     delivered, outcome = notifications.deliver(
-        url, "Test from WebManager", "If you can read this, notifications work.", "ok"
+        url, app=current_app, **notifications.sample_site_down(get_db())
     )
     flash(f"Test sent. {outcome}" if delivered else outcome, "success" if delivered else "error")
     return _system_page("#notifications")
