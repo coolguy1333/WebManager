@@ -38,12 +38,43 @@ def _current_user():
     return g.get("user") if has_request_context() else None
 
 
+ACCESS_CHOICES = {
+    "everyone": "Everyone",
+    "admins": "Super admins only",
+    "chosen": "Chosen teams and people",
+}
+
+
 def domain_usable_by(domain, user) -> bool:
-    """Shared domains (no owner): everyone. A domain someone added to their
-    own account: only them and super admins, and only once it is verified."""
+    """Who may put new sites and aliases on a domain.
+
+    Shared domains (no owner) follow their access setting: everyone (the
+    default), super admins only, or the chosen administrators' teams and
+    people; super admins can always use every one. A domain someone added to
+    their own account: only them and super admins, once it is verified."""
     keys = domain.keys()
     if "owner_user_id" not in keys or domain["owner_user_id"] is None:
-        return True
+        access = domain["access"] if "access" in keys and domain["access"] else "everyone"
+        if access == "everyone":
+            return True
+        if user is None:
+            return False
+        if user["is_admin"]:
+            return True
+        if access != "chosen":
+            return False
+        from .db import get_db
+
+        return get_db().execute(
+            """
+            SELECT 1 FROM domain_access
+            WHERE domain_id = :domain
+              AND (user_id = :user
+                   OR group_id IN (SELECT group_id FROM user_groups WHERE user_id = :user))
+            LIMIT 1
+            """,
+            {"domain": domain["id"], "user": user["id"]},
+        ).fetchone() is not None
     if not domain["verified_at"] or user is None:
         return False
     return bool(user["is_admin"]) or domain["owner_user_id"] == user["id"]

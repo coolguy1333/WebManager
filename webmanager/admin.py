@@ -29,6 +29,7 @@ from .access_control import (
 )
 from .db import get_db, get_setting, set_setting
 from .domains import (
+    ACCESS_CHOICES,
     blocked_domain_names,
     dashboard_hostname,
     domain_is_dashboard,
@@ -424,6 +425,22 @@ def domains_dashboard():
         ORDER BY is_primary DESC, name COLLATE NOCASE
         """
     ).fetchall()
+    chosen = {}
+    for row in database.execute(
+        """
+        SELECT domain_access.domain_id, domain_access.group_id, groups.name AS group_name, users.email
+        FROM domain_access
+        LEFT JOIN groups ON groups.id = domain_access.group_id
+        LEFT JOIN users ON users.id = domain_access.user_id
+        ORDER BY groups.name COLLATE NOCASE, users.email COLLATE NOCASE
+        """
+    ):
+        entry = chosen.setdefault(row["domain_id"], {"group_ids": set(), "group_names": [], "people": []})
+        if row["group_id"] is not None:
+            entry["group_ids"].add(row["group_id"])
+            entry["group_names"].append(row["group_name"])
+        elif row["email"]:
+            entry["people"].append(row["email"])
     domains = [
         {
             **dict(domain),
@@ -431,6 +448,9 @@ def domains_dashboard():
             "is_dashboard": domain_is_dashboard(database, domain["name"]),
             "removal_warning": own_domains.removal_warning(database, domain["id"])
             if domain["owner_user_id"] is not None else "",
+            "chosen_group_ids": chosen.get(domain["id"], {}).get("group_ids", set()),
+            "chosen_group_names": chosen.get(domain["id"], {}).get("group_names", []),
+            "chosen_people": chosen.get(domain["id"], {}).get("people", []),
         }
         for domain in domain_rows
     ]
@@ -439,6 +459,8 @@ def domains_dashboard():
         title="Domains",
         active_section="domains",
         domains=domains,
+        access_choices=ACCESS_CHOICES,
+        groups=database.execute("SELECT id, name FROM groups ORDER BY name COLLATE NOCASE").fetchall(),
         dashboard_domains=dashboard_domain_rows,
         blocked_domains=sorted(blocked),
         dashboard_host=dashboard_hostname(),
@@ -627,6 +649,10 @@ def set_default_domain(domain_id):
     if domain["owner_user_id"] is not None:
         flash("A domain someone added to their own account can't be the default.", "error")
         return redirect(url_for("admin.domains_dashboard"))
+    if (domain["access"] or "everyone") != "everyone":
+        flash(f"{domain['name']} isn't open to everyone, so it can't be the default: everyone's sites fall back "
+              "to the default domain. Set its access to Everyone first.", "error")
+        return redirect(url_for("admin.domains_dashboard"))
     database.execute("UPDATE domains SET is_default = 0")
     database.execute(
         "UPDATE domains SET is_default = 1 WHERE id = ?",
@@ -635,6 +661,62 @@ def set_default_domain(domain_id):
     database.commit()
     flash(f"{domain['name']} is now the default deployment domain.", "success")
     return redirect(url_for("admin.domains_dashboard"))
+
+
+@bp.post("/domains/<int:domain_id>/access")
+@login_required
+def domain_access(domain_id):
+    """Super admins: who may use a shared domain (everyone, super admins
+    only, or chosen administrators' teams and people)."""
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    database = get_db()
+    domain = database.execute("SELECT * FROM domains WHERE id = ?", (domain_id,)).fetchone()
+    if domain is None or domain["owner_user_id"] is not None:
+        abort(404)
+    back = redirect(url_for("admin.domains_dashboard") + f"#access-{domain_id}")
+    access = request.form.get("access", "")
+    if access not in ACCESS_CHOICES:
+        flash("Choose who can use the domain.", "error")
+        return back
+    if domain["is_default"] and access != "everyone":
+        flash(f"{domain['name']} is the default domain, so it stays open to everyone: sites fall back to it. "
+              "Make another domain the default first.", "error")
+        return back
+    group_ids, user_ids, people = [], [], []
+    if access == "chosen":
+        known_groups = {row["id"] for row in database.execute("SELECT id FROM groups")}
+        for raw in request.form.getlist("group_ids"):
+            if not raw.isdigit() or int(raw) not in known_groups:
+                flash("Only administrators' teams can be chosen.", "error")
+                return back
+            group_ids.append(int(raw))
+        for email in re.split(r"[\s,;]+", request.form.get("people", "")):
+            if not email:
+                continue
+            person = database.execute("SELECT id, email FROM users WHERE email = ? COLLATE NOCASE",
+                                      (email,)).fetchone()
+            if person is None:
+                flash(f"No account has the email {email}. They must have signed in once.", "error")
+                return back
+            user_ids.append(person["id"])
+            people.append(person["email"])
+    database.execute("UPDATE domains SET access = ? WHERE id = ?", (access, domain_id))
+    database.execute("DELETE FROM domain_access WHERE domain_id = ?", (domain_id,))
+    database.executemany("INSERT INTO domain_access (domain_id, group_id) VALUES (?, ?)",
+                         [(domain_id, group_id) for group_id in dict.fromkeys(group_ids)])
+    database.executemany("INSERT INTO domain_access (domain_id, user_id) VALUES (?, ?)",
+                         [(domain_id, user_id) for user_id in dict.fromkeys(user_ids)])
+    database.commit()
+    detail = ACCESS_CHOICES[access]
+    if access == "chosen":
+        names = [row["name"] for row in database.execute(
+            f"SELECT name FROM groups WHERE id IN ({','.join('?' for _ in group_ids)}) ORDER BY name",
+            tuple(group_ids))] if group_ids else []
+        detail += ": " + (", ".join([f"{name} (admin team)" for name in names] + people) or "nobody yet")
+    flash(f"Who can use {domain['name']}: {detail}. Sites already on it keep working.", "success")
+    return back
 
 
 @bp.post("/domains/default/reset")

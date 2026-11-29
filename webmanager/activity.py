@@ -99,6 +99,7 @@ LABELS = {
     "sharing.remove_share": "Stopped sharing a site",
     "admin.github_settings": "Changed the GitHub settings",
     "admin.github_app_settings": "Changed the GitHub app settings",
+    "admin.domain_access": "Changed who can use a domain",
     "deployments.verify_own_domain": "Verified an own domain",
     "deployments.remove_own_domain": "Removed an own domain",
     "admin.save_settings": "Changed WebManager's settings",

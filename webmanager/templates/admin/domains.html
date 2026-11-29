@@ -47,6 +47,7 @@
         <span class="record-tags">
           {% if domain.owner_user_id %}<span class="badge" title="Only its owner and super admins can use it">Own domain of {{ domain.owner_email or domain.owner_username or "account #" ~ domain.owner_user_id }}</span>{% if not domain.verified_at %}<span class="badge badge-warning">Not verified</span>{% endif %}{% endif %}
           {% if domain.is_default %}<span class="badge badge-accent">Default</span>{% endif %}
+          {% if not domain.owner_user_id and domain.access != "everyone" %}<span class="badge badge-info" data-domain-access="{{ domain.access }}">{{ access_choices[domain.access] }}</span>{% endif %}
           {% if domain.is_blocked %}<span class="badge badge-danger">Blocked</span>{% endif %}
           {% if domain.is_dashboard %}<span class="badge badge-warning">Dashboard address reserved</span>{% endif %}
           <span class="badge">{{ domain.site_count }} site{{ "" if domain.site_count == 1 else "s" }}</span>
@@ -56,6 +57,26 @@
       <div class="record-body">
         {% if domain.is_blocked %}
         <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">This domain is blocked for new deployments and assignments. Existing sites remain online until moved.</div></div>
+        {% endif %}
+        {% if not domain.owner_user_id %}
+        <form class="stack mb-16" method="post" action="{{ url_for('admin.domain_access', domain_id=domain.id) }}" data-loading id="access-{{ domain.id }}">
+          {{ ui.csrf() }}
+          <h3>Who can use it</h3>
+          <p class="hint">Super admins can always use every domain. Sites and aliases already on it keep their address and can still be edited when this changes; people without access just can't put new ones on it.{% if domain.is_default %} The default domain stays usable by everyone.{% endif %}</p>
+          <div class="form-row">
+            {% for value, label in access_choices.items() %}
+            <label class="check plain"><input type="radio" name="access" value="{{ value }}" {% if domain.access == value %}checked{% endif %} {% if domain.is_default and value != "everyone" %}disabled{% endif %}><span>{{ label }}</span></label>
+            {% endfor %}
+          </div>
+          {% if groups %}
+          <fieldset class="stack"><legend class="faint">Admin teams (for "Chosen teams and people")</legend>
+            <div class="form-row">{% for group in groups %}<label class="check plain"><input type="checkbox" name="group_ids" value="{{ group.id }}" {% if group.id in domain.chosen_group_ids %}checked{% endif %}><span>{{ group.name }} <span class="badge badge-info">Admin team</span></span></label>{% endfor %}</div>
+          </fieldset>
+          {% endif %}
+          <label class="field"><span>People, by email <span class="hint">one per line, for "Chosen teams and people"</span></span><textarea name="people" rows="2" maxlength="5000" autocomplete="off" spellcheck="false">{{ domain.chosen_people|join("\n") }}</textarea></label>
+          {% if domain.access == "chosen" %}<p class="hint" data-chosen-summary>Chosen: {% for name in domain.chosen_group_names %}{{ name }} (Admin team){% if not loop.last or domain.chosen_people %}, {% endif %}{% endfor %}{{ domain.chosen_people|join(", ") }}{% if not domain.chosen_group_names and not domain.chosen_people %}nobody yet{% endif %}.</p>{% endif %}
+          <div class="actions"><button class="btn btn-sm" type="submit">Save access</button></div>
+        </form>
         {% endif %}
         <div class="prose">
           {% if domain.is_dashboard %}
@@ -93,7 +114,7 @@
             <button class="btn btn-sm btn-danger-outline" type="submit" {% if domain.site_count and not domain.owner_user_id %}disabled title="Move assigned sites first"{% endif %}>{{ ui.icon('trash', 14) }}Delete</button>
           </form>
           <div class="actions">
-            {% if not domain.is_default and not domain.is_blocked and not domain.owner_user_id %}
+            {% if not domain.is_default and not domain.is_blocked and not domain.owner_user_id and domain.access == "everyone" %}
             <form method="post" action="{{ url_for('admin.set_default_domain', domain_id=domain.id) }}">
               {{ ui.csrf() }}
               <button class="btn btn-sm btn-primary" type="submit">Make default</button>
