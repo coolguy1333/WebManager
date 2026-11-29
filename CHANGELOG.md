@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.11.1](https://github.com/coolguy1333/WebManager/compare/v2.11.0...v2.11.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* pin people's webhook connections and harden Cloudflare answers ([#56](https://github.com/coolguy1333/WebManager/issues/56)) ([a770156](https://github.com/coolguy1333/WebManager/commit/a77015621dfcaa113b6b79fd571155b971bcaa8c))
+
 ## [2.11.0](https://github.com/coolguy1333/WebManager/compare/v2.10.0...v2.11.0) (2026-11-29)
 
 
