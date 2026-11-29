@@ -111,6 +111,7 @@ LABELS = {
     "admin.cloudflare_settings": "Changed the Cloudflare settings",
     "admin.cloudflare_test": "Tested the Cloudflare settings",
     "admin.cloudflare_sync": "Synced domains with Cloudflare",
+    "admin.cloudflare_add_record": "Added a DNS record for a tunnel route",
     "deployments.verify_own_domain": "Verified an own domain",
     "deployments.remove_own_domain": "Removed an own domain",
     "admin.save_settings": "Changed WebManager's settings",

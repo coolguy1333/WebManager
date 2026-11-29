@@ -984,9 +984,10 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
     <ul class="plain-list cf-list" data-report-managed>
       {% for item in report.managed %}
       <li data-hostname="{{ item.hostname }}" data-status="{{ item.status }}">
-        <div class="cf-head"><code>{{ item.hostname }}</code> <span class="badge {{ {'live': 'badge-success', 'needs_dns': 'badge-warning', 'waiting_cap': 'badge-warning', 'error': 'badge-danger'}.get(item.status, '') }}">{{ item.label }}</span>{% if item.dashboard %} <span class="badge badge-info">Dashboard</span>{% endif %}</div>
+        <div class="cf-head"><code>{{ item.hostname }}</code> <span class="badge {{ {'live': 'badge-success', 'needs_dns': 'badge-warning', 'waiting_cap': 'badge-warning', 'error': 'badge-danger'}.get(item.status, '') }}">{{ item.label }}</span>{% if item.dashboard %} <span class="badge badge-info">{{ "Replica" if item.role == "replica" else "Dashboard" }}</span>{% endif %}</div>
         <div class="hint">{{ item.where }} · Service <code>{{ item.service }}</code> · {{ item.dns }}{% if not item.rule %} · Tunnel route: not yet{% endif %}</div>
         {% if item.error %}<div class="hint cf-error">{{ item.error }}</div>{% endif %}
+        {% if item.warning %}<div class="hint" data-ssl-warning>{{ item.warning }}</div>{% endif %}
       </li>
       {% else %}<li class="hint">No address to route yet.</li>{% endfor %}
     </ul>
@@ -999,18 +1000,29 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
   </details>
 
   <details class="inline-disclosure" open>
-    <summary>{{ ui.icon('link', 14) }}Other routes in the tunnel <span class="badge">{{ report.counts.safe }} safe to delete · {{ report.counts.keep }} keep{% if report.counts.unknown %} · {{ report.counts.unknown }} can't tell{% endif %}</span></summary>
-    <p class="hint">Routes you made yourself. "Safe to delete" means WebManager now covers everything the route carries. Names that only exist through a <code>*.domain</code> DNS record (no record of their own) can't be seen, so keep a wildcard if you use any.</p>
+    <summary>{{ ui.icon('link', 14) }}Other routes in the tunnel <span class="badge">{{ report.counts.not_needed }} not needed · {{ report.counts.keep }} keep{% if report.counts.unknown %} · {{ report.counts.unknown }} can't tell{% endif %}</span></summary>
+    <p class="hint">Routes you made yourself. A wildcard is "Not needed" only when every WebManager address, replica address and exact tunnel route under it has its own route and DNS record; otherwise it lists the names that still rely on it.</p>
     <ul class="plain-list cf-list" data-report-others>
       {% for item in report.others %}
       <li data-hostname="{{ item.hostname }}" data-verdict="{{ item.verdict }}">
-        <div class="cf-head"><code>{{ item.hostname }}{% if item.path %} {{ item.path }}{% endif %}</code> <span class="badge {{ {'safe': 'badge-success', 'keep': '', 'unknown': 'badge-warning', 'adopt': 'badge-info'}.get(item.verdict, '') }}">{{ {'safe': 'Safe to delete', 'keep': 'Keep', 'unknown': "Can't tell", 'adopt': 'WebManager takes it over'}.get(item.verdict, item.verdict) }}</span></div>
+        <div class="cf-head"><code>{{ item.hostname }}{% if item.path %} {{ item.path }}{% endif %}</code> <span class="badge {{ {'not_needed': 'badge-success', 'keep': '', 'unknown': 'badge-warning', 'adopt': 'badge-info'}.get(item.verdict, '') }}">{{ {'not_needed': 'Not needed', 'keep': 'Keep', 'unknown': "Can't tell", 'adopt': 'WebManager takes it over'}.get(item.verdict, item.verdict) }}</span></div>
         <div class="hint">→ <code>{{ item.service }}</code>. {{ item.reason }}</div>
-        {% if item.names %}<div class="hint">Still carries: {% for name in item.names[:20] %}<code>{{ name }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if item.names|length > 20 %} and {{ item.names|length - 20 }} more{% endif %}</div>{% endif %}
+        {% if item.names %}<div class="hint">{{ "Relies on it" if item.hostname.startswith("*.") else "Carries" }}: {% for name in item.names[:20] %}<code>{{ name }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if item.names|length > 20 %} and {{ item.names|length - 20 }} more{% endif %}</div>{% endif %}
         {% if item.wildcard_dns %}<div class="hint">{{ item.wildcard_dns }}</div>{% endif %}
       </li>
       {% else %}<li class="hint">None: every route in the tunnel is WebManager's (plus the catch-all).</li>{% endfor %}
     </ul>
+    {% if report.wildcard_records %}
+    <p class="hint mt-16">Wildcard DNS records:</p>
+    <ul class="plain-list cf-list" data-report-wildcard-records>
+      {% for item in report.wildcard_records %}
+      <li data-hostname="{{ item.hostname }}" data-verdict="{{ item.verdict }}">
+        <div class="cf-head"><code>{{ item.hostname }}</code> <span class="badge {{ 'badge-success' if item.verdict == 'not_needed' else '' }}">{{ "Not needed" if item.verdict == "not_needed" else "Keep" }}</span></div>
+        <div class="hint">{{ item.record }}. {{ item.summary }}</div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
   </details>
 
   <details class="inline-disclosure" {% if report.manual %}open{% endif %}>
@@ -1020,8 +1032,9 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
       <li data-hostname="{{ item.hostname }}">
         <div class="cf-head"><code>{{ item.hostname }}</code></div>
         <div class="hint">{{ item.why }}</div>
-        <div class="hint">Tunnel route: {% if item.route %}add <code>{{ item.route }}</code>{% else %}WebManager has added it (<code>{{ item.service }}</code>){% endif %}</div>
+        {% if item.service %}<div class="hint">Tunnel route: {% if item.route %}add <code>{{ item.route }}</code>{% else %}WebManager has added it (<code>{{ item.service }}</code>){% endif %}</div>{% else %}<div class="hint">Tunnel route: already there.</div>{% endif %}
         {% if item.dns %}<div class="copy-row"><code data-copy-source>{{ item.dns }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>{% endif %}
+        {% if item.can_add %}<form method="post" action="{{ url_for('admin.cloudflare_add_record') }}" data-loading>{{ ui.csrf() }}<input type="hidden" name="hostname" value="{{ item.hostname }}"><input type="hidden" name="tunnel_id" value="{{ item.tunnel_id }}"><button class="btn btn-sm btn-primary" type="submit" data-loading-text="Adding…">Add this record</button></form>{% endif %}
       </li>
       {% else %}<li class="hint">Nothing: WebManager can make every route its addresses need.</li>{% endfor %}
     </ul>
@@ -1043,7 +1056,8 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
     <p class="hint" data-cloudflare-summary>{{ cloudflare_view.summary.live }} of {{ cloudflare_view.summary.total }} routes live{% if cloudflare_view.summary.problems %}, {{ cloudflare_view.summary.problems }} need attention (see System → Domains){% endif %}. Custom hostnames: {{ cloudflare_view.summary.custom_hostnames }} of {{ cloudflare_view.summary.cap }}.{% if cloudflare_view.summary.last_sync %} Last sync {{ cloudflare_view.summary.last_sync|ago }}.{% endif %}</p>
     {% endif %}
     <ul class="plain-list hint">
-      <li>Every address WebManager answers on is routed: the dashboard's addresses and every address sites use on shared and verified own domains, domain roots included.</li>
+      <li>Every address WebManager answers on is routed, each with its own exact route and DNS record (no wildcard needed): the dashboard's addresses, each replica's (replica1.&lt;dashboard domain&gt;…) and every address sites use on shared and verified own domains, domain roots included. A sync starts as soon as one appears or goes.</li>
+      <li>It also reads every tunnel the token can see: an exact route with no DNS record gets one in this tunnel, and is listed (with an Add button) for other tunnels.</li>
       <li>Domains whose zone is in this Cloudflare account get an exact tunnel route (above any wildcard) and a proxied CNAME to the tunnel. An exact route or tunnel CNAME that's already there is taken over; a record pointing at the dashboard or the fallback origin is changed to the tunnel CNAME; any other record is left alone and reported.</li>
       <li>Domains elsewhere get a Cloudflare for SaaS custom hostname on the dashboard's zone (one per address in use; wildcards need Enterprise), and their owners CNAME to the zone's fallback origin (a proxied record pointing at the tunnel, set under SSL/TLS → Custom Hostnames).</li>
       <li>Every sync (each minute) re-adds a route or record that went missing and keeps WebManager's routes on the Service below. Your other routes keep their order and the catch-all stays last; WebManager only removes routes and records it made or took over.</li>

@@ -165,7 +165,6 @@ def site_routing_details(site) -> list[dict[str, str]]:
         details.append(
             {
                 "hostname": hostname,
-                "wildcard": f"*.{binding['domain']}",
                 "use_domain_root": binding["use_domain_root"],
                 "is_primary": binding["is_primary"],
                 "origin": "http://localhost:8080",

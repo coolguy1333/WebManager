@@ -78,7 +78,7 @@ SITE_BASE_DOMAIN=$CONFIGURED_SITE_BASE_DOMAIN
 
 if [[ $PUBLIC_HOST != "localhost" && $PUBLIC_HOST != "127.0.0.1" && $PUBLIC_HOST != "::1" ]]; then
     echo
-    echo "Hosted sites need their own wildcard base domain."
+    echo "Hosted sites need a base domain (each site gets its own address under it)."
     echo "The dashboard remains at $PUBLIC_HOST."
     if [[ -n $SITE_BASE_DOMAIN ]]; then
         echo "Hosted site base domain: $SITE_BASE_DOMAIN"
@@ -201,16 +201,13 @@ fi
 
 if [[ $PUBLIC_URL == https://* && $PUBLIC_HOST != "localhost" && $PUBLIC_HOST != "127.0.0.1" && $PUBLIC_HOST != "::1" ]]; then
     echo
-    echo "The dashboard certificate does not automatically cover deployed site subdomains."
-    echo "HTTPS site links require wildcard TLS coverage for *.$SITE_BASE_DOMAIN."
+    echo "The dashboard certificate does not automatically cover deployed site addresses."
+    echo "HTTPS site links need HTTPS coverage for every site address under $SITE_BASE_DOMAIN."
     echo
-    echo "For Cloudflare Tunnel, add a SECOND public hostname:"
-    echo
-    echo "  *.$SITE_BASE_DOMAIN -> http://localhost:8080"
-    echo
-    echo "The existing $PUBLIC_HOST tunnel entry does not match site subdomains."
-    echo "Cloudflare must also issue or provide TLS coverage for *.$SITE_BASE_DOMAIN."
-    read -r -p "Is that wildcard tunnel hostname working with HTTPS? [y/N]: " SITE_TLS_ANSWER
+    echo "Behind Cloudflare Tunnel, set up System > Settings > Cloudflare in WebManager:"
+    echo "it gives every site address its own tunnel route and DNS record, and"
+    echo "Cloudflare's certificate covers names directly under $SITE_BASE_DOMAIN."
+    read -r -p "Will site addresses under $SITE_BASE_DOMAIN have HTTPS? [y/N]: " SITE_TLS_ANSWER
     case $SITE_TLS_ANSWER in
         [Yy] | [Yy][Ee][Ss])
             SITE_PUBLIC_SCHEME=https
@@ -392,9 +389,9 @@ echo
 echo "Google sign-in is configured."
 echo "Open: $PUBLIC_URL/auth/login"
 echo "Site addresses: $SITE_PUBLIC_SCHEME://<site-name>.$SITE_BASE_DOMAIN"
-echo "Cloudflare Tunnel public hostname required:"
-echo "  *.$SITE_BASE_DOMAIN -> http://localhost:8080"
+echo "Each site address needs its own DNS record (and, behind Cloudflare Tunnel, its own"
+echo "route to http://localhost:8080); System > Settings > Cloudflare makes them for you."
 if [[ $SITE_PUBLIC_SCHEME == http ]]; then
-    echo "Site links use HTTP until wildcard HTTPS is configured for *.$SITE_BASE_DOMAIN."
+    echo "Site links use HTTP until HTTPS covers the site addresses under $SITE_BASE_DOMAIN."
 fi
 echo

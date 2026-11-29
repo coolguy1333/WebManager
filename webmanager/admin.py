@@ -1663,6 +1663,24 @@ def cloudflare_test():
     return redirect(url_for("admin.dashboard", section="updates") + "#cloudflare")
 
 
+@bp.post("/cloudflare/record")
+@login_required
+def cloudflare_add_record():
+    """Add the missing DNS record for an exact route in another tunnel."""
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    from . import cloudflare
+
+    database = get_db()
+    ok, message = cloudflare.add_tunnel_record(database, request.form.get("tunnel_id", ""),
+                                               request.form.get("hostname", ""))
+    flash(message, "success" if ok else "error")
+    if ok:
+        cloudflare.request_sync(current_app)
+    return redirect(url_for("admin.dashboard", section="updates") + "#cloudflare")
+
+
 @bp.post("/cloudflare/sync")
 @login_required
 def cloudflare_sync():

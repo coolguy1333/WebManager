@@ -145,7 +145,7 @@
           <ol class="plain-steps mt-16">
             {% if saas_target %}
             <li>At your DNS provider, add a <strong>CNAME</strong> record for <code>{{ domain.name }}</code> pointing to <code data-cname-target>{{ saas_target }}</code>. If your provider doesn't allow a CNAME on a bare domain, use its <em>ALIAS</em>, <em>ANAME</em> or <em>CNAME flattening</em> record instead.</li>
-            <li>For addresses like <code>blog.{{ domain.name }}</code>, also add a CNAME for <code>*.{{ domain.name }}</code> to <code>{{ saas_target }}</code>.</li>
+            <li>For each address like <code>blog.{{ domain.name }}</code> that your sites use, add a CNAME for it to <code>{{ saas_target }}</code> too. The exact records each address needs show here once it's in use.</li>
             {% else %}
             <li data-no-cname-target>The address to point your domain at isn't set up yet (Cloudflare for SaaS has no fallback origin). Ask an administrator.</li>
             {% endif %}
@@ -158,8 +158,8 @@
           <summary>{{ ui.icon('link', 14) }}Point it at this server</summary>
           <ol class="plain-steps mt-16">
             <li>At your DNS provider, add a <strong>CNAME</strong> record for <code>{{ domain.name }}</code> pointing to <code>{{ point_to or "this server's address (ask an administrator)" }}</code>. If your provider doesn't allow a CNAME on a bare domain, use its <em>ALIAS</em>, <em>ANAME</em> or <em>CNAME flattening</em> record instead.</li>
-            <li>For addresses like <code>blog.{{ domain.name }}</code>, also add a CNAME for <code>*.{{ domain.name }}</code> to the same place.</li>
-            <li>If this server is behind Cloudflare Tunnel or another proxy, ask an administrator to route <code>{{ domain.name }}</code> and <code>*.{{ domain.name }}</code> to it.</li>
+            <li>For each address like <code>blog.{{ domain.name }}</code> that your sites use, add a CNAME for it to the same place.</li>
+            <li>If this server is behind Cloudflare Tunnel or another proxy, ask an administrator to route each address you use to it.</li>
             <li>Choose <strong>{{ domain.name }}</strong> as the address when you deploy, or in a site's Settings.</li>
           </ol>
         </details>

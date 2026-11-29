@@ -496,7 +496,8 @@ class WebManagerTestCase(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertIn(b"Domain school-sites.example added", response.data)
-        self.assertIn(b"*.school-sites.example", response.data)
+        self.assertIn(b"project.school-sites.example", response.data)
+        self.assertNotIn(b"*.school-sites.example", response.data, "no wildcard is suggested")
         self.assertIn(b"http://localhost:8080", response.data)
         self.assertIn(b"Host a site at the domain root", response.data)
         self.assertIn(b"WEBMANAGER-LAN-IP:8080", response.data)
@@ -1568,7 +1569,8 @@ class WebManagerTestCase(unittest.TestCase):
         )
         response = self.client.get(f"/sites/{site['id']}")
         self.assertIn(b'href="https://demo-site.webmanager.example"', response.data)
-        self.assertIn(b"*.webmanager.example", response.data)
+        self.assertIn(b"<span>demo-site.webmanager.example</span><div>Exact hostname", response.data)
+        self.assertNotIn(b"*.webmanager.example", response.data, "no wildcard is suggested")
         self.assertIn(b"http://localhost:8080", response.data)
         self.assertIn(
             b"curl -I -H &#39;Host: demo-site.webmanager.example&#39;",
@@ -1666,7 +1668,8 @@ class WebManagerTestCase(unittest.TestCase):
             b"Cloudflare Tunnel must include this exact root hostname",
             response.data,
         )
-        self.assertIn(b"wildcard hostname does not cover the domain root", response.data)
+        self.assertIn(b"its own exact route and DNS record", response.data)
+        self.assertNotIn(b"wildcard", response.data.lower())
         self.assertIn(b"Keep <code>:8080</code>", response.data)
 
         dashboard = self.client.get("/")
@@ -1709,7 +1712,7 @@ class WebManagerTestCase(unittest.TestCase):
 
         self.assertIn(b"https://multi-domain.primary.example", response.data)
         self.assertIn(b"https://multi-domain.alias.example", response.data)
-        self.assertIn(b"route every domain used by this site", response.data)
+        self.assertIn(b"route every address of this site", response.data)
         with self.app.app_context():
             database = get_db()
             site = database.execute(
@@ -3401,7 +3404,8 @@ class ServiceUnitTests(unittest.TestCase):
         self.assertIn("Client secret is required. Try again.", google_setup)
         self.assertIn("Allowed emails, comma-separated", google_setup)
         self.assertIn("Leave the list empty? [y/N]:", google_setup)
-        self.assertIn("wildcard TLS coverage", google_setup)
+        self.assertIn("HTTPS coverage for every site address", google_setup)
+        self.assertNotIn("*.$SITE_BASE_DOMAIN", google_setup)
         self.assertIn("Hosted site base domain", google_setup)
         self.assertIn("CONFIGURED_SITE_BASE_DOMAIN", google_setup)
         self.assertIn("server_name $PUBLIC_HOST", google_setup)
