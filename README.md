@@ -478,6 +478,40 @@ then moves them to the default shared domain under their own name, or stops
 them when that address is taken. Super admins see every own domain, with its
 owner, under **System > Domains**; one can't be made the default.
 
+**Routing domains through Cloudflare automatically.** Behind a Cloudflare
+Tunnel, a super admin can fill in **System > Settings > Cloudflare** (off by
+default): an API token (Account → Cloudflare Tunnel → Edit; Zone → Zone →
+Read, Zone → DNS → Edit and Zone → SSL and Certificates → Edit on the zones in
+the account; stored encrypted and never shown again), the account ID, the
+tunnel ID (the tunnel must be managed from the dashboard), the zone ID of the
+dashboard's zone and the service the tunnel sends traffic to (default
+`http://localhost:80`). **Test** checks the token can read the tunnel and zone,
+that the tunnel isn't managed locally, and that Cloudflare for SaaS has an
+active fallback origin. Then every hostname a site or alias uses on a verified
+own domain or a shared domain is routed by itself:
+
+- If the domain's zone is in the same Cloudflare account: a tunnel route and a
+  proxied CNAME to `<tunnel>.cfargotunnel.com` (an identical existing record is
+  reused; WebManager never changes or deletes a record it didn't make).
+- Otherwise (Cloudflare refuses a CNAME into another account, error 1014): a
+  Cloudflare for SaaS custom hostname on the dashboard's zone with HTTP
+  certificate validation, plus a tunnel route. The person keeps the CNAME to
+  the dashboard address. Custom hostnames can't be wildcards outside
+  Enterprise and cost money after the first 100, so there's one per hostname
+  in use and **Most custom hostnames** (default 100) caps them; past the cap the
+  address waits ("can't go live yet") and the System page warns.
+
+The tunnel's routes are read, only WebManager's own rules change, every other
+rule is kept in order and the catch-all stays last. Routes WebManager made are
+recorded in the database and only those are removed: when a site or alias
+stops using a hostname, or the domain is removed, released or expires
+unverified. A background worker on the primary does all of this (every minute,
+and soon after a change) with retries and backoff; saving a site never waits
+for Cloudflare, and replicas never call it. **Sync now** runs it at once. Your
+account and System > Domains show each hostname's state: Live, Waiting for
+Cloudflare, Needs your DNS change (with the exact record), or the error
+(Cloudflare's messages are scrubbed).
+
 **Who can use each shared domain.** Every shared domain under **System >
 Domains** has an access setting: **Everyone** (the default, and what every
 existing domain has), **Super admins only**, or **Chosen teams and people**

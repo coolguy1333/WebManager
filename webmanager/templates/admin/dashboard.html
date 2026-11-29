@@ -320,6 +320,16 @@
 </div>
 {% endif %}
 
+{% if cloudflare_view and cloudflare_view.enabled and cloudflare_view.summary.capped %}
+<div class="alert warning mb-24" id="cloudflare-cap-warning" role="alert">
+  {{ ui.icon('alert') }}
+  <div class="alert-body">
+    <strong>{{ cloudflare_view.summary.capped|length }} address{{ "" if cloudflare_view.summary.capped|length == 1 else "es" }} can't go live: the limit of {{ cloudflare_view.summary.cap }} Cloudflare custom hostnames is reached</strong>
+    Waiting: {% for row in cloudflare_view.summary.capped[:10] %}<code>{{ row.hostname }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if cloudflare_view.summary.capped|length > 10 %} and {{ cloudflare_view.summary.capped|length - 10 }} more{% endif %}. Each custom hostname past the first 100 costs money every month. Raise <a href="#cloudflare">Most custom hostnames</a> if that's fine, or remove unused domains.
+  </div>
+</div>
+{% endif %}
+
 {# Tabs (app.js shows one panel at a time; without scripts every panel shows).
    Each tab links to the first section in its panel, so links like ?section=updates#apps keep working.
    Domains and Logs are pages of their own. #}
@@ -906,6 +916,51 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
       {% if signin.mail %}<button class="btn" type="submit" formaction="{{ url_for('admin.test_mail') }}" data-loading-text="Sending…">Send me a test email</button>{% endif %}
     </div>
   </form>
+</section>
+{% endif %}
+
+{# ---------- Cloudflare (routing domains through the tunnel) ---------- #}
+{% if cloudflare_view %}
+{% set cf = cloudflare_view.settings %}
+<section class="card mb-24" id="cloudflare">
+  <div class="card-header">
+    <div><h2>Cloudflare</h2><p>Route people's verified domains and the shared domains through your Cloudflare Tunnel automatically, instead of adding each one by hand. Saved in the database (the token encrypted), so replicas get it; only the primary talks to Cloudflare.</p></div>
+    {% if cloudflare_view.enabled %}<span class="badge badge-success">On</span>{% else %}<span class="badge">Off</span>{% endif %}
+  </div>
+  <div class="card-body stack">
+    {% if cloudflare_view.enabled %}
+    <p class="hint" data-cloudflare-summary>{{ cloudflare_view.summary.live }} of {{ cloudflare_view.summary.total }} routes live{% if cloudflare_view.summary.problems %}, {{ cloudflare_view.summary.problems }} need attention (see System → Domains){% endif %}. Custom hostnames: {{ cloudflare_view.summary.custom_hostnames }} of {{ cloudflare_view.summary.cap }}.{% if cloudflare_view.summary.last_sync %} Last sync {{ cloudflare_view.summary.last_sync|ago }}.{% endif %}</p>
+    {% endif %}
+    <ul class="plain-list hint">
+      <li>Domains whose zone is in this Cloudflare account get a tunnel route and a proxied CNAME to the tunnel (WebManager never changes a DNS record it didn't make).</li>
+      <li>Domains elsewhere get a Cloudflare for SaaS custom hostname on the dashboard's zone (one per address in use; wildcards need Enterprise). The zone needs an active fallback origin: a proxied record pointing at the tunnel, set under SSL/TLS → Custom Hostnames.</li>
+      <li>The tunnel must be managed from the dashboard: its routes are read and written back as a whole, keeping your other routes and the catch-all last.</li>
+    </ul>
+    <p class="hint"><strong>API token permissions</strong> (My Profile → API Tokens → Create Token → Custom): Account → Cloudflare Tunnel → Edit, plus Zone → Zone → Read, Zone → DNS → Edit and Zone → SSL and Certificates → Edit, for all zones in the account.</p>
+    <form class="stack" method="post" action="{{ url_for('admin.cloudflare_settings') }}" data-loading>
+      {{ ui.csrf() }}
+      <div class="form-row">
+        <label class="field grow"><span>API token</span><input type="password" name="api_token" maxlength="200" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if cf.has_token else '' }}"></label>
+        <label class="field grow"><span>Account ID</span><input name="account_id" value="{{ cf.account_id }}" maxlength="32" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="form-row">
+        <label class="field grow"><span>Tunnel ID</span><input name="tunnel_id" value="{{ cf.tunnel_id }}" maxlength="36" autocomplete="off" spellcheck="false"></label>
+        <label class="field grow"><span>Zone ID of the dashboard's zone</span><input name="zone_id" value="{{ cf.zone_id }}" maxlength="32" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <div class="form-row">
+        <label class="field grow"><span>Service the tunnel sends traffic to</span><input name="service" value="{{ cf.service }}" maxlength="200" autocomplete="off" spellcheck="false"><small class="hint">WebManager's site web server, as cloudflared reaches it.</small></label>
+        <label class="field"><span>Most custom hostnames</span><input type="number" name="max_custom_hostnames" value="{{ cf.max_custom_hostnames }}" min="0" max="50000"><small class="hint">The first 100 are included; each one after that costs money every month.</small></label>
+      </div>
+      <p class="hint">Clearing the account ID turns this off (routes already made stay in Cloudflare).</p>
+      <div class="actions">
+        <button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button>
+        {% if cloudflare_view.enabled %}
+        <button class="btn" type="submit" formaction="{{ url_for('admin.cloudflare_test') }}" formnovalidate data-loading-text="Testing…">Test</button>
+        <button class="btn" type="submit" formaction="{{ url_for('admin.cloudflare_sync') }}" formnovalidate>Sync now</button>
+        {% endif %}
+      </div>
+    </form>
+  </div>
 </section>
 {% endif %}
 

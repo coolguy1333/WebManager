@@ -130,3 +130,21 @@
 </svg>
 <div class="legend">{% for name, count in groups %}<span><i class="s-{{ name }}"></i>{{ name }} <strong>{{ "{:,}".format(count) }}</strong></span>{% else %}<span class="muted">No responses yet</span>{% endfor %}</div>
 {%- endmacro %}
+
+{% macro cloudflare_routes(routes) -%}
+{% if routes %}
+<ul class="plain-list route-list" data-cloudflare-routes>
+  {% for route in routes %}
+  <li data-route-status="{{ route.status }}">
+    <code>{{ route.hostname }}</code>
+    <span class="badge {{ {'live': 'badge-success', 'waiting': '', 'needs_dns': 'badge-warning', 'error': 'badge-danger', 'waiting_cap': 'badge-warning'}.get(route.status, '') }}">{{ route.label }}</span>
+    {% if route.status == "needs_dns" and route.dns %}
+    <div class="hint">Add {{ "these records" if route.dns|length > 1 else "this record" }} at your DNS provider:
+      {% for record in route.dns %}<div class="copy-row"><code data-copy-source>{{ record.type }} {{ record.name }} → {{ record.value }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>{% endfor %}
+    </div>
+    {% elif route.error %}<div class="hint">{{ route.error }}</div>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{%- endmacro %}

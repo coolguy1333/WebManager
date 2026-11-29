@@ -18,7 +18,7 @@ from .access_control import (
     site_access_levels,
     can_delete_site,
 )
-from . import accounts, app_limits, github, notifications, own_domains, sharing
+from . import accounts, app_limits, cloudflare, github, notifications, own_domains, sharing
 from .watchdog import uptime_summary
 from .analytics import aggregate_analytics
 from .db import get_db
@@ -931,10 +931,12 @@ def account():
 
     user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
     owner = app_limits.owner_caps(database, user["id"], current_app.config)
+    cloudflare_on = cloudflare.enabled(database)
     own = [
         {**dict(row), "record": own_domains.record(row), "verify_by": own_domains.verify_deadline(row),
          "removal_warning": own_domains.removal_warning(database, row["id"]),
-         "sites": own_domains.affected_sites(database, row["id"])}
+         "sites": own_domains.affected_sites(database, row["id"]),
+         "routes": cloudflare.routes_for_domain(database, row["id"]) if cloudflare_on else []}
         for row in database.execute(
             "SELECT * FROM domains WHERE owner_user_id = ? ORDER BY name COLLATE NOCASE", (user["id"],)
         ).fetchall()
@@ -943,6 +945,7 @@ def account():
         "account.html",
         github=github.connection(database, user["id"]),
         github_install_url=github.install_url(database),
+        cloudflare_on=cloudflare_on,
         notify_url=notifications.user_url(database, user["id"]),
         github_ready=github.connect_ready(database),
         has_password=accounts.has_password(user),
@@ -1914,6 +1917,7 @@ def docs():
         title="Docs",
         examples=doc_examples(),
         github=github.connection(database, user["id"]),
+        cloudflare_on=cloudflare.enabled(database),
         github_install_url=github.install_url(database),
         github_ready=github.connect_ready(database),
         quota=quotas.summary(database, user["id"]),

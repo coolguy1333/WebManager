@@ -58,6 +58,12 @@
         {% if domain.is_blocked %}
         <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">This domain is blocked for new deployments and assignments. Existing sites remain online until moved.</div></div>
         {% endif %}
+        {% if cloudflare_on %}
+        <div class="mb-16" data-domain-routes>
+          <h3>Cloudflare routing</h3>
+          {% if domain.routes %}{{ ui.cloudflare_routes(domain.routes) }}{% else %}<p class="hint">No address on this domain is in use{% if domain.owner_user_id and not domain.verified_at %} (it isn't verified yet){% endif %}, so nothing is routed.</p>{% endif %}
+        </div>
+        {% endif %}
         {% if not domain.owner_user_id %}
         <form class="stack mb-16" method="post" action="{{ url_for('admin.domain_access', domain_id=domain.id) }}" data-loading id="access-{{ domain.id }}">
           {{ ui.csrf() }}
