@@ -389,6 +389,18 @@ class SettingsAndSecrecyTests(CloudflareBase):
             self.assertNotIn(TOKEN, self.client.get(path).get_data(as_text=True))
         self.assertIn(f"Bearer {TOKEN}", self.fake.calls[0][4]["Authorization"])
 
+    def test_odd_answers_never_crash_the_test_button_or_the_sync(self):
+        self.configure()
+        row = self.verified_domain()
+        self.site_on(row["id"])
+        self.login_user(self.admin)
+        with patch.object(cloudflare.requests, "request", return_value=answer(result=["not", "an", "object"])):
+            page = self.client.post("/admin/cloudflare/test", data={"_csrf_token": self.csrf()},
+                                    follow_redirects=True)
+            self.assertEqual(page.status_code, 200)
+            report = self.sync()
+        self.assertNotEqual(report, {"error": "unexpected"})
+
     def test_cloudflare_errors_are_scrubbed(self):
         api = cloudflare.Client(TOKEN)
         with patch.object(cloudflare.requests, "request", return_value=answer(

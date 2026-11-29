@@ -231,7 +231,7 @@ def test(database) -> list[tuple[str, str]]:
         return [("error", "Save the token, account, tunnel and zone first.")]
     results = []
     try:
-        tunnel = api.call("GET", f"/accounts/{values['account_id']}/cfd_tunnel/{values['tunnel_id']}") or {}
+        tunnel = _mapping(api.call("GET", f"/accounts/{values['account_id']}/cfd_tunnel/{values['tunnel_id']}"))
         if tunnel.get("remote_config") is False or tunnel.get("config_src") == "local":
             results.append(("error", f"The tunnel {tunnel.get('name') or ''} is managed locally (a config file on "
                                      "the server running cloudflared), so WebManager can't change its routes. "
@@ -243,13 +243,13 @@ def test(database) -> list[tuple[str, str]]:
     except CloudflareError as exc:
         results.append(("error", f"Tunnel: {exc}"))
     try:
-        zone = api.call("GET", f"/zones/{values['zone_id']}") or {}
+        zone = _mapping(api.call("GET", f"/zones/{values['zone_id']}"))
         results.append(("ok", f"The token can read the zone {zone.get('name') or ''}."))
     except CloudflareError as exc:
         results.append(("error", f"Zone: {exc}"))
         return results
     try:
-        fallback = api.call("GET", f"/zones/{values['zone_id']}/custom_hostnames/fallback_origin") or {}
+        fallback = _mapping(api.call("GET", f"/zones/{values['zone_id']}/custom_hostnames/fallback_origin"))
         if fallback.get("origin") and fallback.get("status") == "active":
             results.append(("ok", f"Cloudflare for SaaS is set up (fallback origin {fallback['origin']})."))
         else:
@@ -322,6 +322,12 @@ def summary(database) -> dict:
 # ---------------------------------------------------------------------------
 # Syncing (the primary only)
 # ---------------------------------------------------------------------------
+def _mapping(value) -> dict:
+    """Cloudflare's result when it's an object, else {} (never crash on an
+    unexpected answer)."""
+    return value if isinstance(value, dict) else {}
+
+
 def _now_text() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -350,8 +356,9 @@ class Syncer:
                 break
             if candidate not in self.zone_cache:
                 zones = self.api.call("GET", "/zones", params={"name": candidate,
-                                                               "account.id": self.values["account_id"]}) or []
-                self.zone_cache[candidate] = zones[0]["id"] if zones and isinstance(zones[0], dict) else None
+                                                               "account.id": self.values["account_id"]})
+                first = zones[0] if isinstance(zones, list) and zones else None
+                self.zone_cache[candidate] = first.get("id") if isinstance(first, dict) else None
             if self.zone_cache[candidate]:
                 return self.zone_cache[candidate]
         return None
@@ -362,7 +369,8 @@ class Syncer:
         Raises CloudflareError when a different record is in the way (never
         changed)."""
         target = tunnel_target(self.database)
-        existing = self.api.call("GET", f"/zones/{zone_id}/dns_records", params={"name": hostname}) or []
+        existing = self.api.call("GET", f"/zones/{zone_id}/dns_records", params={"name": hostname})
+        existing = [record for record in existing if isinstance(record, dict)] if isinstance(existing, list) else []
         for record in existing:
             if record.get("type") == "CNAME" and str(record.get("content", "")).lower() == target \
                     and record.get("proxied"):
@@ -371,17 +379,17 @@ class Syncer:
             kinds = ", ".join(sorted({str(record.get("type")) for record in existing}))
             raise CloudflareError(f"{hostname} already has a DNS record ({kinds}) that WebManager didn't make, "
                                   "so it won't change it. Remove it in Cloudflare or point it at the tunnel.")
-        record = self.api.call("POST", f"/zones/{zone_id}/dns_records", json={
+        record = _mapping(self.api.call("POST", f"/zones/{zone_id}/dns_records", json={
             "type": "CNAME", "name": hostname, "content": target, "proxied": True,
             "comment": "Managed by WebManager",
-        }) or {}
+        }))
         return record.get("id")
 
     # -- custom hostnames ------------------------------------------------------
     def create_custom_hostname(self, hostname: str) -> dict:
-        return self.api.call("POST", f"/zones/{self.values['zone_id']}/custom_hostnames", json={
+        return _mapping(self.api.call("POST", f"/zones/{self.values['zone_id']}/custom_hostnames", json={
             "hostname": hostname, "ssl": {"method": "http", "type": "dv"},
-        }) or {}
+        }))
 
     def custom_hostname_state(self, hostname: str, result: dict) -> tuple[str, list]:
         """(status, DNS records the person must add) from Cloudflare's answer."""
@@ -409,8 +417,8 @@ class Syncer:
         if not add and not remove:
             return set()
         path = f"/accounts/{self.values['account_id']}/cfd_tunnel/{self.values['tunnel_id']}/configurations"
-        current = self.api.call("GET", path) or {}
-        config = dict(current.get("config") or {})
+        current = _mapping(self.api.call("GET", path))
+        config = dict(_mapping(current.get("config")))
         rules = [rule for rule in (config.get("ingress") or []) if isinstance(rule, dict)]
         catch_all = [rule for rule in rules if _is_catch_all(rule)]
         others = [rule for rule in rules if not _is_catch_all(rule)]
@@ -488,8 +496,8 @@ class Syncer:
                                          "hostnames is reached, so this address can't go live yet.", dns=[])
                         continue
                     if row is not None and row["custom_hostname_id"]:
-                        result = self.api.call("GET", f"/zones/{self.values['zone_id']}/custom_hostnames/"
-                                                      f"{row['custom_hostname_id']}") or {}
+                        result = _mapping(self.api.call(
+                            "GET", f"/zones/{self.values['zone_id']}/custom_hostnames/{row['custom_hostname_id']}"))
                     else:
                         result = self.create_custom_hostname(hostname)
                         saas_in_use += 1
@@ -532,8 +540,8 @@ class Syncer:
 
     def _refresh_custom_hostname(self, row):
         try:
-            result = self.api.call("GET", f"/zones/{self.values['zone_id']}/custom_hostnames/"
-                                          f"{row['custom_hostname_id']}") or {}
+            result = _mapping(self.api.call("GET", f"/zones/{self.values['zone_id']}/custom_hostnames/"
+                                                   f"{row['custom_hostname_id']}"))
         except CloudflareError as exc:
             self.database.execute("UPDATE cloudflare_routes SET last_error = ?, updated_at = CURRENT_TIMESTAMP "
                                   "WHERE id = ?", (str(exc), row["id"]))

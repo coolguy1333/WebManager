@@ -35,11 +35,13 @@ class SaveTests(Fixture):
         page = self.client.get("/account").get_data(as_text=True)
         self.assertIn('id="notifications"', page)
         self.assertIn("https://discord.com/api/webhooks/1/abc", page)
+        opener = MagicMock()
+        opener.open.return_value.__enter__.return_value.status = 204
         with patch.object(notifications.socket, "getaddrinfo", return_value=PUBLIC), \
-                patch.object(notifications.peer_http, "open_peer") as opened:
-            opened.return_value.__enter__.return_value.status = 204
+                patch.object(notifications, "_pinned_opener", return_value=opener) as pinned:
             self.post("/account/notifications/test")
-        embed = json.loads(opened.call_args[0][0].data)["embeds"][0]
+        pinned.assert_called_once_with("93.184.216.34")
+        embed = json.loads(opener.open.call_args[0][0].data)["embeds"][0]
         self.assertTrue(embed["title"].startswith("TEST"))
         self.post("/account/notifications", webhook_url="")
         self.assertEqual(self.saved(self.alice), "")
@@ -120,6 +122,53 @@ class FanOutTests(Fixture):
         with patch.object(notifications.socket, "getaddrinfo", return_value=resolving("10.1.2.3")):
             notifier.send("site_down", "Shop is down", "x", "error", owners=[self.alice])
         self.assertEqual(self.urls(), [], "its DNS now points at a private address")
+
+
+class PinningTests(unittest.TestCase):
+    def test_the_pinned_connection_goes_to_the_checked_address_with_the_real_host_name(self):
+        import http.server
+        import threading
+
+        seen = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen["host"] = self.headers["Host"]
+                seen["body"] = self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        port = server.server_address[1]
+        # "hook.invalid" never resolves: only the pinned address is used.
+        delivered, outcome = notifications.deliver(f"http://hook.invalid:{port}/x", "Title", "text", "info",
+                                                   pinned_ip="127.0.0.1")
+        self.assertTrue(delivered, outcome)
+        self.assertEqual(seen["host"], f"hook.invalid:{port}")
+        self.assertEqual(json.loads(seen["body"])["title"], "Title")
+
+    def test_the_notifier_connects_to_the_address_it_checked(self):
+        from tests import test_app as base
+
+        case = base.WebManagerTestCase()
+        case.setUp()
+        self.addCleanup(case.tearDown)
+        alice = case.add_user("alice", "alice@example.com")
+        with case.app.app_context():
+            get_db().execute("UPDATE users SET notify_webhook_url = 'https://hook.example/x' WHERE id = ?", (alice,))
+            get_db().commit()
+        calls = []
+        with patch.object(notifications.socket, "getaddrinfo", return_value=PUBLIC), \
+                patch.object(notifications, "deliver", side_effect=lambda url, **kw: calls.append(kw) or (True, "")), \
+                patch.object(notifications.threading, "Thread",
+                             side_effect=lambda target, **kwargs: MagicMock(start=target)):
+            case.app.extensions["notifier"].send("site_down", "T", "x", "error", owners=[alice], admin=False)
+        self.assertEqual(calls[0]["pinned_ip"], "93.184.216.34")
 
 
 class WatchdogOwnerTests(WatchdogTests):
