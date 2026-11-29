@@ -891,13 +891,14 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
   <form class="card-body stack" method="post" action="{{ url_for('admin.signin_settings') }}" data-loading>
     {{ ui.csrf() }}
     <label class="check plain"><input type="checkbox" name="signin_password" value="1" {% if signin.password_login %}checked{% endif %}><span><strong>Email and password</strong><small>{% if signin.mail %}People confirm their address through an emailed link before they can sign in; they can reset a forgotten password the same way.{% else %}Needs <a href="#email">email</a> set up first, to confirm addresses and reset passwords. Until then people can't sign up this way.{% endif %}</small></span></label>
+    <label class="check plain"><input type="checkbox" name="signin_email_link" value="1" {% if signin.email_link_on %}checked{% endif %}><span><strong>Email sign-in links</strong><small>{% if signin.mail %}People type their address and get a link that signs them in, no password. It works once, for 15 minutes. An address allowed to sign up gets a new account the same way.{% else %}Needs <a href="#email">email</a> set up first.{% endif %}</small></span></label>
     <label class="check plain"><input type="checkbox" name="signin_github" value="1" {% if signin.github_on %}checked{% endif %}><span><strong>GitHub</strong><small>{% if signin.github_app %}Uses the GitHub app below (only the profile and verified email addresses). An existing account with the same verified address is linked.{% else %}Needs the <a href="#github-app">GitHub app</a> below set up first.{% endif %}</small></span></label>
     <label class="check plain"><input type="checkbox" name="signup_open" value="1" {% if signin.open %}checked{% endif %}><span><strong>Anyone may sign up</strong><small>Applies to Google too. Off: only addresses and domains on the allowed lists (Allowed Google emails / Workspace domains above) can create an account, with any method. New accounts start on the default plan, never as administrators.</small></span></label>
     <div class="actions"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button></div>
   </form>
 </section>
 <section class="card mb-24" id="email">
-  <div class="card-header"><div><h2>Email</h2><p>An SMTP server WebManager sends sign-up confirmations and password resets through. Saved in the database (the password encrypted), so replicas get it too.</p></div>{% if signin.mail %}<span class="badge badge-success">On</span>{% else %}<span class="badge">Off</span>{% endif %}</div>
+  <div class="card-header"><div><h2>Email</h2><p>An SMTP server WebManager sends email through: sign-in links, sign-up confirmations, password resets, and the alerts people choose to get by email (Your account → Notifications). Saved in the database (the password encrypted), so replicas get it too.</p></div>{% if signin.mail %}<span class="badge badge-success">On</span>{% else %}<span class="badge">Off</span>{% endif %}</div>
   <form class="card-body stack" method="post" action="{{ url_for('admin.mail_settings') }}" data-loading>
     {{ ui.csrf() }}
     <div class="form-row">
@@ -1100,7 +1101,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
       <label class="field">
         <span>Webhook address</span>
         <input type="url" name="webhook_url" value="{{ notify_url or '' }}" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" spellcheck="false">
-        <small class="hint">A Discord or Slack webhook address works as it is (in Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL); an ntfy topic address gets a plain message with a title and priority. Any other address gets JSON. Each message carries the details (which site, what failed, since when). Leave empty to turn notifications off.</small>
+        <small class="hint">A Discord or Slack webhook address works as it is (in Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL); an ntfy topic address gets a plain message with a title and priority. Any other address gets JSON. Each message carries the details (which site, what failed, since when). Leave empty to turn notifications off. To get these by email instead (or as well), each super admin ticks <strong>Everything this server reports</strong> under <a href="{{ url_for('deployments.account') }}#notifications">Your account → Notifications</a>.</small>
       </label>
       <label class="field">
         <span>WebManager's address <span class="hint">optional</span></span>
