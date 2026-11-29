@@ -73,6 +73,30 @@
     </div>
   </section>
 
+  <section class="card" id="notifications">
+    <div class="card-header">
+      <div>
+        <h2>Notifications</h2>
+        <p>Get a message when one of your sites or apps stops answering or comes back, or an update of one of your sources fails or is waiting for you.</p>
+      </div>
+      <span class="badge {{ 'badge-success' if notify_url else '' }}">{{ "On" if notify_url else "Off" }}</span>
+    </div>
+    <form method="post" action="{{ url_for('deployments.save_own_notifications') }}" data-loading>
+      {{ ui.csrf() }}
+      <div class="card-body stack">
+        <label class="field">
+          <span>Your webhook address</span>
+          <input type="url" name="webhook_url" value="{{ notify_url or '' }}" placeholder="https://discord.com/api/webhooks/…" maxlength="1000" autocomplete="off" spellcheck="false">
+          <small class="hint">A Discord or Slack webhook, an ntfy topic (like https://ntfy.sh/your-topic) or any address that accepts JSON. Messages include the details (which site, the problem, since when). Leave empty to turn them off.</small>
+        </label>
+      </div>
+      <div class="card-footer end">
+        {% if notify_url %}<button class="btn" type="submit" formaction="{{ url_for('deployments.test_own_notification') }}" formnovalidate title="Sends a made-up site-down message marked TEST">Send a test</button>{% endif %}
+        <button class="btn btn-primary" type="submit">Save</button>
+      </div>
+    </form>
+  </section>
+
   <section class="card" id="domains">
     <div class="card-header">
       <div>
