@@ -142,7 +142,8 @@
     <div class="hint">Add {{ "these records" if route.dns|length > 1 else "this record" }} at your DNS provider:
       {% for record in route.dns %}<div class="copy-row"><code data-copy-source>{{ record.type }} {{ record.name }} → {{ record.value }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>{% endfor %}
     </div>
-    {% elif route.error %}<div class="hint">{{ route.error }}</div>{% endif %}
+    {% endif %}
+    {% if route.error %}<div class="hint">{{ route.error }}</div>{% endif %}
   </li>
   {% endfor %}
 </ul>

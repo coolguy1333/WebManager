@@ -440,6 +440,138 @@ class DnsParserTests(unittest.TestCase):
         self.assertTrue(query.endswith(struct.pack("!HH", 16, 1)))
 
 
+class FakeNameserver:
+    """A tiny DNS server on 127.0.0.1 that plays both roles: a caching
+    resolver (recursion asked) that still says the record doesn't exist, and
+    the domain's authoritative nameserver (no recursion) that has it."""
+
+    def __init__(self, txt=None, auth_rcode=0, resolver_rcode=3):
+        import socket
+        import threading
+
+        self.txt = txt or {}
+        self.auth_rcode = auth_rcode
+        self.resolver_rcode = resolver_rcode
+        self.asked = []
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(("127.0.0.1", 0))
+        self.port = self.sock.getsockname()[1]
+        self.running = True
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    @staticmethod
+    def encode(name):
+        return b"".join(bytes([len(label)]) + label.encode() for label in name.split(".") if label) + b"\0"
+
+    def serve(self):
+        while self.running:
+            try:
+                data, client = self.sock.recvfrom(4096)
+            except OSError:
+                return
+            ident, flags = struct.unpack("!HH", data[:4])
+            offset, labels = 12, []
+            while data[offset]:
+                labels.append(data[offset + 1:offset + 1 + data[offset]].decode())
+                offset += 1 + data[offset]
+            question = data[12:offset + 5]
+            name = ".".join(labels).lower()
+            qtype = struct.unpack("!H", data[offset + 1:offset + 3])[0]
+            recursive = bool(flags & 0x0100)
+            self.asked.append((name, qtype, recursive))
+            answers, additional, rcode = [], [], 0
+            if qtype == 2:  # NS: only example-zone.test is a zone
+                if name == "example-zone.test":
+                    ns = self.encode("ns1.example-zone.test")
+                    answers.append(b"\xc0\x0c" + struct.pack("!HHIH", 2, 1, 300, len(ns)) + ns)
+                    additional.append(self.encode("ns1.example-zone.test") + struct.pack("!HHIH", 1, 1, 300, 4)
+                                      + bytes([127, 0, 0, 1]))
+                else:
+                    rcode = 3 if name.startswith("_webmanager-verify") else 0
+            elif qtype == 16:
+                if recursive:
+                    rcode = self.resolver_rcode  # a stale cached "no such name"
+                elif self.auth_rcode:
+                    rcode = self.auth_rcode
+                elif name in self.txt:
+                    value = self.txt[name].encode()
+                    rdata = bytes([len(value)]) + value
+                    answers.append(b"\xc0\x0c" + struct.pack("!HHIH", 16, 1, 60, len(rdata)) + rdata)
+                else:
+                    rcode = 3
+            header = struct.pack("!HHHHHH", ident, 0x8000 | (flags & 0x0100) | 0x0400 | rcode, 1, len(answers), 0,
+                                 len(additional))
+            self.sock.sendto(header + question + b"".join(answers) + b"".join(additional), client)
+
+    def stop(self):
+        self.running = False
+        self.sock.close()
+
+
+class AuthoritativeLookupTests(OwnDomainsBase):
+    """Check now asks the domain's own nameservers, so a resolver's cached
+    "not found" doesn't block verification; failures say exactly what the
+    DNS answered."""
+
+    def setUp(self):
+        super().setUp()
+        self.allow_domains(self.alice)
+        self.add_domain(self.alice, "example-zone.test")
+        self.row = self.domain("example-zone.test")
+        self.name = "_webmanager-verify.example-zone.test"
+
+    def serve(self, **kwargs):
+        server = FakeNameserver(**kwargs)
+        self.addCleanup(server.stop)
+        for patcher in (patch.object(own_domains, "_nameservers", return_value=["127.0.0.1"]),
+                        patch.object(own_domains, "DNS_PORT", server.port)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        return server
+
+    def check_now(self):
+        self.login_user(self.alice)
+        return self.client.post(f"/account/domains/{self.row['id']}/verify", data={"_csrf_token": self.csrf()},
+                                follow_redirects=True).get_data(as_text=True)
+
+    def test_the_record_is_found_at_the_authoritative_nameserver_despite_a_cached_miss(self):
+        server = self.serve(txt={self.name: f"webmanager-verify={self.row['verify_token']}"})
+        page = self.check_now()
+        self.assertIn("is verified", page)
+        self.assertTrue(self.domain("example-zone.test")["verified_at"])
+        self.assertIn((self.name, 16, False), server.asked, "asked the zone's nameserver directly")
+        self.assertIn(("example-zone.test", 2, True), server.asked, "found it with an NS lookup")
+
+    def test_nxdomain_from_the_nameserver_is_shown_on_the_domain(self):
+        self.serve()
+        page = self.check_now()
+        self.assertIn("NXDOMAIN (no such name)", page)
+        self.assertIn("ns1.example-zone.test (the domain&#39;s nameserver)", page)
+        self.assertIn("data-verify-error", page)
+        self.assertIn("NXDOMAIN", self.domain("example-zone.test")["verify_error"])
+        self.assertIsNone(self.domain("example-zone.test")["verified_at"])
+
+    def test_wrong_value_and_servfail_are_explained(self):
+        self.serve(txt={self.name: "webmanager-verify=nope"})
+        self.assertIn("not the right value (it says webmanager-verify=nope)", self.check_now())
+        self.serve(auth_rcode=2, resolver_rcode=2)
+        page = self.check_now()
+        self.assertIn("SERVFAIL", page)
+        self.assertIn("The DNS lookup didn&#39;t work", page)
+
+    def test_a_timeout_names_the_server(self):
+        import socket
+
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as silent:
+            silent.bind(("127.0.0.1", 0))
+            with patch.object(own_domains, "_nameservers", return_value=["127.0.0.1"]), \
+                    patch.object(own_domains, "DNS_PORT", silent.getsockname()[1]):
+                with self.assertRaises(own_domains.DNSLookupError) as raised:
+                    own_domains.txt_records(self.name, timeout=0.2)
+        self.assertIn("127.0.0.1 timed out", str(raised.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
 
