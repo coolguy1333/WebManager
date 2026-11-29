@@ -477,6 +477,18 @@ Removing the domain, or deleting the account, first warns which sites use it,
 then moves them to the default shared domain under their own name, or stops
 them when that address is taken. Super admins see every own domain, with its
 owner, under **System > Domains**; one can't be made the default.
+
+**Who can use each shared domain.** Every shared domain under **System >
+Domains** has an access setting: **Everyone** (the default, and what every
+existing domain has), **Super admins only**, or **Chosen teams and people**
+(administrators' teams and individual accounts picked by email; personal
+teams can't be chosen, since anyone can make one). Super admins can always use
+every domain. People without access don't see the domain in any list and
+can't put new sites or aliases on it, or move a site onto it; sites and
+aliases already on it keep their address and can still be edited. The
+default domain always stays open to everyone (it's what sites fall back to),
+so it can't be restricted and a restricted domain can't become the default.
+Changes are recorded in the activity log.
 App hosting given by a plan can't be handed on to others through a team.
 
 #### Teams and sharing for everyone
