@@ -3,10 +3,12 @@ failed, a backup couldn't be made. Each message carries the facts (which site,
 what went wrong, since when) so the reader doesn't have to open WebManager.
 
 The server's webhook, set on the System page, gets everything. Each person
-can also set their own webhook on Your account and gets the messages about
-their own sites, apps and sources there (a site's owner; a source's owner).
-A person's webhook must be a public address: the server never posts to its
-own network for someone who isn't a super admin.
+chooses on Your account → Notifications how they hear about their own sites,
+apps and sources (a site's owner; a source's owner): by their own webhook, by
+email (through the SMTP server under System → Settings → Email), or both, per
+kind of message. Super admins can also get everything the server reports, the
+same two ways. A person's webhook must be a public address: the server never
+posts to its own network for someone who isn't a super admin.
 
 Each address gets the message in the shape its service expects (chosen by the
 address):
@@ -133,6 +135,87 @@ def _pinned_opener(ip: str):
     return urllib.request.build_opener(
         peer_http._NoRedirect, urllib.request.ProxyHandler({}), HTTPHandler, HTTPSHandler,
     )
+
+
+# Kinds of message a person can choose channels for. "server" is everything
+# the server's own webhook gets (super admins only).
+GROUPS = {
+    "sites": "Your sites and apps stop answering or come back",
+    "sources": "Updates of your sources fail or wait for you",
+    "server": "Everything this server reports (backups, disk, failover, updates, every site)",
+}
+CHANNELS = ("webhook", "email")
+EVENT_GROUPS = {"site_down": "sites", "site_down_many": "sites", "site_back": "sites",
+                "source_update_failed": "sources", "source_update_waiting": "sources"}
+# Before 2.13 an own webhook got every message about the person's own things.
+DEFAULT_PREFS = {"webhook": {"sites", "sources"}, "email": set()}
+
+
+def group_of(event: str) -> str:
+    return EVENT_GROUPS.get(event or "", "server")
+
+
+def user_prefs(row) -> dict[str, set]:
+    """{"webhook": {groups}, "email": {groups}} from a users row."""
+    raw = row["notify_prefs"] if row is not None and "notify_prefs" in row.keys() else None
+    try:
+        stored = json.loads(raw) if raw else None
+    except ValueError:
+        stored = None
+    if not isinstance(stored, dict):
+        return {channel: set(groups) for channel, groups in DEFAULT_PREFS.items()}
+    allowed = set(GROUPS) if row["is_admin"] else set(GROUPS) - {"server"}
+    return {channel: {group for group in stored.get(channel, []) if group in allowed} for channel in CHANNELS}
+
+
+def save_user_prefs(database, user, form, mail_ready: bool) -> dict[str, set]:
+    """Store which kinds of message go to the webhook and which by email,
+    from the Notifications form (checkboxes "<channel>_<group>"). Raises
+    ValueError."""
+    allowed = set(GROUPS) if user["is_admin"] else set(GROUPS) - {"server"}
+    chosen = {channel: {group for group in allowed if form.get(f"{channel}_{group}") == "1"}
+              for channel in CHANNELS}
+    if chosen["email"] and not mail_ready:
+        raise ValueError("Email isn't set up on this server yet, so alerts can't be sent by email. "
+                         "Ask an administrator.")
+    if chosen["email"] and not (user["email"] or ""):
+        raise ValueError("Your account has no email address to send alerts to.")
+    database.execute("UPDATE users SET notify_prefs = ? WHERE id = ?",
+                     (json.dumps({channel: sorted(groups) for channel, groups in chosen.items()}), user["id"]))
+    return chosen
+
+
+def email_text(message: dict, context: dict) -> tuple[str, str]:
+    """(subject, plain-text body) for an alert sent by email."""
+    title = scrub(message.get("title"), 200) or "WebManager"
+    level = message.get("level") if message.get("level") in LEVELS else "info"
+    lines = [f"{ICONS[level]} {title}", ""]
+    text = scrub(message.get("text") or "", 3500)
+    if text:
+        lines += [text, ""]
+    details = clean_details(message.get("details"))
+    if details:
+        width = min(max(len(label) for label, _ in details), 24)
+        lines += [f"{label.ljust(width)}  {value}" for label, value in details] + [""]
+    if message.get("link"):
+        lines += [f"Open in WebManager: {message['link']}", ""]
+    lines += ["--", f"{context['server']} · {context['role']} · WebManager {context['version']}",
+              "Choose what you get by email under Your account → Notifications."]
+    subject = " ".join(f"[WebManager] {title}".split())[:200]
+    return subject, "\n".join(lines) + "\n"
+
+
+def send_email(app, to: str, message: dict) -> tuple[bool, str]:
+    """Send one alert by email now. Returns (sent, what happened)."""
+    from . import mailer
+
+    subject, body = email_text(message, _context(app))
+    try:
+        with app.app_context():
+            mailer.send(get_db(), to, subject, body)
+    except mailer.MailError as exc:
+        return False, f"The email wasn't sent: {exc}"
+    return True, f"Emailed {to}."
 
 
 def user_url(database, user_id) -> str:
@@ -358,32 +441,62 @@ class Notifier:
         except Exception:  # noqa: BLE001
             return None
 
+    def targets(self, event: str, owners=(), admin: bool = True) -> list[tuple[str, str, bool]]:
+        """[(channel, address, must be public)] for one message: the server's
+        webhook (unless ``admin`` is False); each person in ``owners`` by the
+        channels they chose for this kind of message; and, for a message the
+        server's webhook gets, every super admin who chose "everything this
+        server reports". Each address once."""
+        found = []
+
+        def add(channel, address, must_be_public=False):
+            if address and (channel, address) not in {(c, a) for c, a, _ in found}:
+                found.append((channel, address, must_be_public))
+
+        server_url = self.url() if admin else ""
+        add("webhook", server_url)
+        try:
+            with self.app.app_context():
+                from . import mailer
+
+                database = get_db()
+                mail_ready = mailer.configured(database)
+                group = group_of(event)
+                people = [(user_id, group) for user_id in dict.fromkeys(owner for owner in owners if owner)]
+                if admin:
+                    people += [(row["id"], "server") for row in database.execute(
+                        "SELECT id FROM users WHERE is_admin = 1 AND is_active = 1 AND notify_prefs IS NOT NULL")]
+                for user_id, wanted in people:
+                    row = database.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+                    if row is None or not row["is_active"]:
+                        continue
+                    prefs = user_prefs(row)
+                    if wanted in prefs["webhook"] and row["notify_webhook_url"]:
+                        add("webhook", row["notify_webhook_url"], not row["is_admin"])
+                    if wanted in prefs["email"] and mail_ready and row["email"]:
+                        add("email", row["email"])
+        except Exception:  # noqa: BLE001 - never stop the server's own message
+            self.app.logger.exception("Could not look up people's notification choices")
+        return found
+
     def send(self, *args, owners=(), admin: bool = True, **kwargs):
         """Queue a message; returns at once. send(event, title, text, level,
         details=None, link=None), or the old send(title, text, level). It goes
-        to the server's webhook (unless ``admin`` is False) and to the own
-        webhook of each person in ``owners`` (once per address)."""
+        to the server's webhook (unless ``admin`` is False), to each person in
+        ``owners`` by the channels they chose, and to super admins who chose
+        to get everything (see targets())."""
         message = _normalize(args, kwargs)
-        targets = []
-        server_url = self.url() if admin else ""
-        if server_url:
-            targets.append((server_url, False))
-        if owners:
-            try:
-                with self.app.app_context():
-                    database = get_db()
-                    for user_id in dict.fromkeys(owner for owner in owners if owner):
-                        url = user_url(database, user_id)
-                        if url and url not in (target for target, _ in targets):
-                            row = database.execute("SELECT is_admin FROM users WHERE id = ?", (user_id,)).fetchone()
-                            targets.append((url, not (row and row["is_admin"])))
-            except Exception:  # noqa: BLE001 - never stop the server's own message
-                self.app.logger.exception("Could not look up people's webhooks")
+        targets = self.targets(message["event"], owners, admin)
         if not targets:
             return
 
         def worker():
-            for url, must_be_public in targets:
+            for channel, url, must_be_public in targets:
+                if channel == "email":
+                    sent, outcome = send_email(self.app, url, message)
+                    if not sent:
+                        self.app.logger.warning("Notification %r: %s", message["title"], outcome)
+                    continue
                 pinned = None
                 if must_be_public:
                     try:

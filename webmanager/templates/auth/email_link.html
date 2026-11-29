@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+<section class="card auth-card">
+  <h1>{{ "Create your account" if new else "Sign in" }}</h1>
+  <p>{% if new %}Create a WebManager account for <strong>{{ email }}</strong> and sign in.{% else %}Sign in to WebManager as <strong>{{ email }}</strong>.{% endif %}</p>
+  <form method="post" action="{{ url_for('accounts.email_link') }}" data-loading>
+    {{ ui.csrf() }}<input type="hidden" name="token" value="{{ token }}">
+    <button class="btn btn-primary btn-block" type="submit" data-loading-text="Signing in…">{{ "Create account and sign in" if new else "Sign in" }}</button>
+  </form>
+  <p class="auth-foot">This link works once, for 15 minutes.</p>
+</section>
+{% endblock %}

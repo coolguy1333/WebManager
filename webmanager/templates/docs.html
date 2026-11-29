@@ -364,14 +364,14 @@
   {% endcall %}
 
   {% call topic("notifications", "Get told when something breaks", "alert") %}
-    <p>On <a href="{{ url_for('deployments.account') }}#notifications">Your account</a>, paste a webhook address and press <strong>Save</strong>, then <strong>Send a test</strong>. You get a message when one of your sites or apps stops answering or comes back, or an update of one of your sources fails or is waiting for approval, with the details: the address, the problem, since when, and for an app the container's state and whether it ran out of memory.</p>
+    <p>On <a href="{{ url_for('deployments.account') }}#notifications">Your account</a>, tick how you want each kind of message (your sites and apps going down or coming back; your source updates failing or waiting for approval): <strong>Webhook</strong>, <strong>Email</strong> (to your account's address, when email is set up on this server), or both. For the webhook, paste its address. Press <strong>Save</strong>, then <strong>Send a test</strong>. Each message has the details: the address, the problem, since when, and for an app the container's state and whether it ran out of memory.</p>
     <ul>
       <li><strong>Discord</strong>: channel settings → <em>Integrations</em> → <em>Webhooks</em> → <em>New webhook</em> → <em>Copy URL</em>.</li>
       <li><strong>Slack</strong>: an incoming webhook address.</li>
       <li><strong>ntfy</strong>: a topic address, like <code>https://ntfy.sh/your-own-long-topic</code>, then subscribe to it in the ntfy app.</li>
       <li>Anything else gets JSON with <code>title</code>, <code>text</code>, <code>level</code>, <code>event</code>, <code>details</code> and <code>link</code>.</li>
     </ul>
-    <p>The address must be public (not one on this server's own network). Leave it empty to stop the messages.</p>
+    <p>The webhook address must be public (not one on this server's own network). Untick everything to stop the messages.</p>
   {% endcall %}
 
   {% call topic("sharing", "Share a site, and teams", "users") %}

@@ -37,10 +37,19 @@
   </form>
   {% if rules.mail %}<p class="auth-foot"><a href="{{ url_for('accounts.forgot') }}">Forgot your password?</a></p>{% endif %}
   {% endif %}
+  {% if rules.email_link %}
+  {% if google_configured or rules.github or rules.password_login %}<div class="auth-or"><span>or</span></div>{% endif %}
+  <form class="stack" method="post" action="{{ url_for('accounts.email_link_request') }}" data-loading data-email-link>
+    {{ ui.csrf() }}
+    <label class="field"><span>Email</span><input type="email" name="email" required autocomplete="email" maxlength="254"></label>
+    <button class="btn btn-block" type="submit" data-loading-text="Sending…">Email me a sign-in link</button>
+  </form>
+  <p class="auth-foot">No password needed: the link signs you in{% if not replica_admins_only and rules.open %}, and makes your account if you're new{% endif %}.</p>
+  {% endif %}
   {% if not replica_admins_only and (rules.password_signup or rules.github or (google_configured and rules.open)) %}
   <p class="auth-foot">New here? <a href="{{ url_for('accounts.signup') }}"><strong>Create an account</strong></a></p>
   {% endif %}
-  {% if not primary_url and not google_configured and not rules.github and not rules.password_login %}
+  {% if not primary_url and not google_configured and not rules.github and not rules.password_login and not rules.email_link %}
   <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body"><strong>Sign-in hasn't been set up yet</strong>Run <code>bash configure-google.sh</code> on the server to add Google sign-in.</div></div>
   {% elif google_configured %}
   <p class="auth-foot">WebManager never sees or stores your Google or GitHub password.</p>

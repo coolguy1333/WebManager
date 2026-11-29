@@ -1489,7 +1489,8 @@ def _signin_view(database):
     rules = accounts.policy(database)
     smtp = mailer.settings(database)
     smtp["smtp_password"] = "saved" if smtp["smtp_password"] else ""  # never shown
-    return {**rules, "github_on": get_setting(database, "signin_github") == "1", "smtp": smtp}
+    return {**rules, "github_on": get_setting(database, "signin_github") == "1",
+            "email_link_on": get_setting(database, "signin_email_link") == "1", "smtp": smtp}
 
 
 def _settings_back(anchor):
