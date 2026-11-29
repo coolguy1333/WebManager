@@ -6,7 +6,10 @@
     <h1>Your account</h1>
     <p>{{ user.email or user.username }}{% if user.google_sub %} · signs in with Google{% endif %}</p>
   </div>
-  <div class="actions"><a class="btn btn-ghost btn-sm" href="{{ url_for('deployments.welcome') }}">Getting started</a></div>
+  <div class="actions">
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('deployments.welcome') }}">Getting started</a>
+    <form method="post" action="{{ url_for('auth.logout') }}" data-sign-out>{{ ui.csrf() }}<button class="btn btn-sm" type="submit">{{ ui.icon('logout', 14) }}Sign out</button></form>
+  </div>
 </header>
 
 <div class="account-page">
