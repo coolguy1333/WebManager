@@ -159,7 +159,7 @@ Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
 - Site pools with team access and optional individual exceptions
 - Plans (Starter, Basic, Advanced or your own) with limits on sites, Git sources and apps, the most memory and CPUs per app, and own domains; custom limits per person (0 = unlimited; super admins unlimited)
 - Own domains per account, proved with a DNS TXT record and usable only by their owner and super admins
-- Sign up and sign in with an email and password (address confirmed by email, password reset by email) or with GitHub, besides Google; off until a super admin turns them on
+- Sign up and sign in with an email and password (address confirmed by email, password reset by email), with a sign-in link sent by email (no password), or with GitHub, besides Google; off until a super admin turns them on
 - Teams and sharing for everyone: anyone can make personal teams and share their own sites and apps with a person or a team ("Can view" or "Can manage", which can't delete)
 - Connect GitHub: people link their GitHub account and deploy any repository they can read, private ones included, with no deploy keys
 - Sources page: paste any repository or web page address, **Test connection** with plain-language errors, the server's deploy key with steps for GitHub, GitLab and Gitea/Forgejo, and which sites use each source
@@ -178,7 +178,7 @@ Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
 - Automatic daily backups with one-click download and a `webmanager-restore` command
 - Watchdog that restarts a dead site web server, brings back an app that stops answering, and tracks each site's uptime
 - A short getting-started guide (`/welcome`) people see once after their first sign-in, and can open again from Your account or the Docs
-- Notifications to Discord, Slack, ntfy or any webhook, with the details in the message (site down or back, failed or waiting updates, failover, failed backup, full disk)
+- Notifications to Discord, Slack, ntfy, any webhook or by email, with the details in the message (site down or back, failed or waiting updates, failover, failed backup, full disk); each person chooses which kinds come by webhook and which by email
 - Activity log of every change (who, with their account's email next to their display name, what, the outcome) and of what WebManager did by itself
 - Deploy hooks: a secret per-source address that deploys the moment you push
 - Health checks on the System page and a `webmanager-doctor` command that say what is wrong and how to fix it
@@ -689,7 +689,7 @@ Unconfigured hostnames return `404` with a built-in "No site here" page. A
 stopped site keeps its hostname and returns `503` with a "Site temporarily
 unavailable" page.
 
-### Email/password and GitHub sign-in (optional)
+### Email/password, email-link and GitHub sign-in (optional)
 
 Google stays the default. Under **System > Settings** a super admin can also
 turn on:
@@ -701,6 +701,13 @@ turn on:
   address; **Send me a test email** checks it). Passwords are hashed with
   scrypt; reset links work once and expire after an hour; attempts are rate
   limited, and no message says whether an address has an account.
+- **Email sign-in links.** People type their address on the sign-in page and
+  get an email with a link that signs them in, no password needed. It also
+  needs **Email** set up. The link works once and for 15 minutes; opening it
+  only shows a **Sign in** button, so a mail scanner that follows links signs
+  nobody in. An address allowed to sign up (see below) gets a new account the
+  same way, with its address already confirmed. Requests are rate limited and
+  the answer never says whether an address has an account.
 - **GitHub.** Uses the GitHub sign-in client (System > Settings > GitHub; no new
   callback to register: it uses the same exact `/github/callback`. If GitHub
   says "redirect_uri is not associated", paste the app's callback URL into
@@ -2086,11 +2093,21 @@ memory limit, last error and whether a restart was started.
   `primary_down`, `primary_back`, `two_primaries`, `disk_low`,
   `backup_failed`.
 
-**Your own notifications.** Everyone can also set their own webhook under
-**Your account → Notifications** (same formats, with Send a test). It gets the
-messages about their own sites, apps and sources only: a site going down or
-coming back, and source updates that failed or are waiting. When several of
-their sites go down at once they get one message listing just theirs. For
+**Your own notifications.** Everyone chooses under **Your account →
+Notifications** how they hear about their own sites, apps and sources: for
+each kind of message (sites and apps going down or coming back; source
+updates that failed or are waiting) a **Webhook** box and an **Email** box.
+The webhook takes the same formats as above; email goes to the account's
+address through the SMTP server under **System > Settings > Email** (the Email
+boxes are greyed out until it's set up) as a plain-text message with the same
+details and link. Someone who set a webhook before keeps getting everything
+there. Super admins also get a third row, **Everything this server reports**
+(what the server's webhook gets: backups, disk, failover, program updates and
+every site), by webhook, email or both. **Send a test** sends a made-up
+message each way chosen. When several of their sites go down at once they get
+one message listing just theirs, and nobody gets the same message twice at the
+same address. A mail server that's down is logged, never stops the other
+messages. For
 people who aren't super admins the address must be public: names that resolve
 to this server or a private network (10.x, 192.168.x, 127.x, link-local, …)
 are refused when saved and checked again before each message.

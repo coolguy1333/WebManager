@@ -1,5 +1,5 @@
 """Signing up and signing in without Google: with an email and a password,
-or with a GitHub account.
+with a link sent by email, or with a GitHub account.
 
 Both are off until a super admin turns them on (System → Settings → Sign-in),
 so an existing install behaves as before. Who may create an account follows
@@ -12,6 +12,10 @@ is on.
   allowed domain, they don't own). That needs email set up (mailer.py).
   Passwords are hashed with scrypt (Werkzeug). Forgot-password links work
   once and expire after an hour.
+- Email sign-in links: someone types their address and gets a link that
+  signs them in (no password). It works once, for 15 minutes, and opening it
+  only shows a button (a mail scanner following it changes nothing). An
+  address allowed to sign up gets a new account the same way. Needs email.
 - GitHub: uses the same GitHub OAuth App as Connect GitHub, asking only for
   the profile and email addresses (not repositories). Only GitHub-verified
   addresses count. An existing account with that address is linked.
@@ -45,9 +49,11 @@ PASSWORD_MIN = 10
 PASSWORD_MAX = 200
 VERIFY_MAX_AGE = 2 * 24 * 3600
 RESET_MAX_AGE = 3600
+LINK_MAX_AGE = 15 * 60
 GITHUB_SCOPE = "read:user user:email"
 SETTINGS = {
     "signin_password": "Email and password",
+    "signin_email_link": "Email sign-in links",
     "signin_github": "GitHub",
     "signup_open": "Anyone may sign up",
 }
@@ -60,7 +66,8 @@ CHECK_INBOX = ("If that address can have an account here, an email is on its way
 # ---------------------------------------------------------------------------
 def ensure_columns(database):
     columns = {row["name"] for row in database.execute("PRAGMA table_info(users)").fetchall()}
-    for column in ("email_verified_at", "github_login_id", "notify_webhook_url"):
+    # notify_prefs: which messages go to the webhook and which by email (JSON).
+    for column in ("email_verified_at", "github_login_id", "notify_webhook_url", "notify_prefs"):
         if column not in columns:
             database.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
     database.execute(
@@ -79,6 +86,7 @@ def policy(database) -> dict:
     return {
         "password_login": password,
         "password_signup": password and mailer.configured(database),
+        "email_link": _flag(database, "signin_email_link") and mailer.configured(database),
         "github": github_on,
         "open": _flag(database, "signup_open"),
         "mail": mailer.configured(database),
@@ -186,6 +194,23 @@ def send_reset(database, user):
     mailer.send(database, user["email"], "Reset your WebManager password", (
         f"Hello,\n\nSomeone (hopefully you) asked to reset the password for this address.\n\n{link}\n\n"
         "The link works once, for 1 hour. If you didn't ask, ignore this email: nothing changes.\n"))
+
+
+def _login_fingerprint(user) -> str:
+    # Changes whenever the person signs in, so a sign-in link works once.
+    return str(user["last_login_at"] or "") if user is not None else ""
+
+
+def send_signin_link(database, email, user):
+    """A link that signs this address in (``user`` None: makes the account)."""
+    token = _serializer("webmanager-signin-link").dumps(
+        {"e": email, "u": user["id"] if user is not None else None, "f": _login_fingerprint(user)})
+    link = public_url(url_for("accounts.email_link", token=token))
+    what = "sign in to WebManager" if user is not None else "create your WebManager account and sign in"
+    mailer.send(database, email, "Your WebManager sign-in link", (
+        f"Hello,\n\nUse this link to {what}:\n\n{link}\n\n"
+        "It works once, for 15 minutes. If you didn't ask for it, ignore this email: nobody can use it "
+        "without access to your inbox.\n"))
 
 
 def send_already_registered(database, email):
@@ -382,6 +407,84 @@ def password_login():
         flash("Confirm your email first: we've sent the link again.", "error")
         return back
     return _sign_in(user["id"], next_url)
+
+
+@bp.post("/email-link/send")
+def email_link_request():
+    """Email me a sign-in link. The answer never says whether the address
+    has an account."""
+    validate_csrf()
+    database = get_db()
+    if not policy(database)["email_link"]:
+        abort(404)
+    email = (request.form.get("email") or "").strip().lower()
+    if not mailer.EMAIL_RE.fullmatch(email):
+        flash("Enter your email address.", "error")
+        return redirect(url_for("auth.login"))
+    if not _limited("mail", _client_ip(), email):
+        user = database.execute("SELECT * FROM users WHERE email = ? COLLATE NOCASE", (email,)).fetchone()
+        from .auth import on_replica
+
+        try:
+            if user is not None and user["is_active"]:
+                send_signin_link(database, email, user)
+            elif user is None and not on_replica() and may_create(database, email):
+                send_signin_link(database, email, None)
+        except mailer.MailError as exc:
+            current_app.logger.warning("Sign-in link not sent: %s", exc)
+    return render_template("auth/check_inbox.html", title="Check your email", message=(
+        "If that address can sign in here, an email is on its way with a sign-in link. It works once, for 15 "
+        "minutes. It can take a minute; check your spam folder too."))
+
+
+@bp.route("/email-link", methods=("GET", "POST"))
+def email_link():
+    """The link in the email. Opening it shows a button; signing in is the
+    POST, so a mail scanner following the link changes nothing (and a
+    replica forwards it to the primary)."""
+    token = request.values.get("token", "")
+    database = get_db()
+    invalid = redirect(url_for("auth.login"))
+    if not policy(database)["email_link"]:
+        flash("Email sign-in links are turned off here.", "error")
+        return invalid
+    try:
+        data = _serializer("webmanager-signin-link").loads(token, max_age=LINK_MAX_AGE)
+    except BadSignature:
+        data = None
+    email = str(data.get("e") or "").lower() if isinstance(data, dict) else ""
+    if not email:
+        flash("That sign-in link has expired or isn't valid. Ask for a new one.", "error")
+        return invalid
+    user = database.execute("SELECT * FROM users WHERE email = ? COLLATE NOCASE", (email,)).fetchone()
+    if data.get("u") is not None:
+        valid = (user is not None and user["id"] == data["u"] and user["is_active"]
+                 and _login_fingerprint(user) == data.get("f"))
+    else:
+        valid = user is None and may_create(database, email)
+    if not valid:
+        flash("That sign-in link was already used or isn't valid any more. Ask for a new one.", "error")
+        return invalid
+    if request.method == "GET":
+        return render_template("auth/email_link.html", title="Sign in", token=token, email=email, new=user is None)
+    validate_csrf()
+    from .auth import on_replica, replica_refusal
+
+    if user is None:
+        if on_replica():
+            flash(replica_refusal(), "error")
+            return invalid
+        user_id = _create_user(database, email, "", "email", "email-link-only", verified=True)
+        database.commit()
+        return _sign_in(user_id)
+    if on_replica() and not user["is_admin"]:
+        flash(replica_refusal(), "error")
+        return invalid
+    if not user["email_verified_at"] and not on_replica():
+        # Following the emailed link proves the address.
+        database.execute("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = ?", (user["id"],))
+        database.commit()
+    return _sign_in(user["id"])
 
 
 @bp.route("/forgot", methods=("GET", "POST"))

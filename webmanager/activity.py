@@ -89,6 +89,8 @@ LABELS = {
     "accounts.signup": "Signed up",
     "accounts.verify": "Confirmed their email",
     "accounts.password_login": "Signed in with a password",
+    "accounts.email_link_request": "Asked for a sign-in link",
+    "accounts.email_link": "Signed in with an emailed link",
     "accounts.forgot": "Asked for a password reset",
     "accounts.reset": "Reset their password",
     "sharing.rename_team": "Renamed a team",

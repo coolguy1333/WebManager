@@ -18,7 +18,7 @@ from .access_control import (
     site_access_levels,
     can_delete_site,
 )
-from . import accounts, app_limits, cloudflare, github, notifications, own_domains, sharing
+from . import accounts, app_limits, cloudflare, github, mailer, notifications, own_domains, sharing
 from .watchdog import uptime_summary
 from .analytics import aggregate_analytics
 from .db import get_db
@@ -930,6 +930,8 @@ def account():
     from .plans import plan_for
 
     user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
+    prefs = notifications.user_prefs(user)
+    mail_ready = mailer.configured(database)
     owner = app_limits.owner_caps(database, user["id"], current_app.config)
     cloudflare_on = cloudflare.enabled(database)
     own = [
@@ -950,6 +952,12 @@ def account():
         cloudflare_on=cloudflare_on,
         saas_target=cloudflare.cname_target(database) if cloudflare_on else None,
         notify_url=notifications.user_url(database, user["id"]),
+        notify_prefs=prefs,
+        notify_groups={group: label for group, label in notifications.GROUPS.items()
+                       if group != "server" or user["is_admin"]},
+        notify_on=bool(prefs["email"] and mail_ready) or bool(prefs["webhook"] and notifications.user_url(
+            database, user["id"])),
+        mail_ready=mail_ready,
         github_ready=github.connect_ready(database),
         has_password=accounts.has_password(user),
         own_domains=own,
@@ -1017,18 +1025,31 @@ def welcome_seen():
 @bp.post("/account/notifications")
 @login_required
 def save_own_notifications():
-    """Your own webhook, for messages about your own sites and sources."""
+    """Your own webhook, and which messages go to it and which by email."""
     validate_csrf()
     database = get_db()
+    back = redirect(url_for("deployments.account") + "#notifications")
     try:
         url = notifications.save_user_url(database, g.user, request.form.get("webhook_url", ""))
+        if request.form.get("prefs") == "1":
+            user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
+            notifications.save_user_prefs(database, user, request.form, mailer.configured(database))
     except ValueError as exc:
+        database.rollback()
         flash(str(exc), "error")
-        return redirect(url_for("deployments.account") + "#notifications")
+        return back
     database.commit()
-    flash("Your notifications are on. Press Send a test to check the address." if url
-          else "Your notifications are off.", "success")
-    return redirect(url_for("deployments.account") + "#notifications")
+    user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
+    prefs = notifications.user_prefs(user)
+    ways = [way for way, on in (("by webhook", bool(url and prefs["webhook"])), ("by email", bool(prefs["email"])))
+            if on]
+    if prefs["webhook"] and not url and request.form.get("prefs") == "1":
+        flash("Saved. Add a webhook address too, or nothing goes to the webhook.", "warning")
+    elif ways:
+        flash(f"Your notifications are on ({' and '.join(ways)}). Press Send a test to check.", "success")
+    else:
+        flash("Your notifications are off.", "success")
+    return back
 
 
 @bp.post("/account/notifications/test")
@@ -1036,21 +1057,32 @@ def save_own_notifications():
 def test_own_notification():
     validate_csrf()
     database = get_db()
-    url = notifications.user_url(database, g.user["id"])
-    if not url:
-        flash("Save a webhook address first.", "error")
-        return redirect(url_for("deployments.account") + "#notifications")
-    pinned = None
-    try:
-        if not g.user["is_admin"]:
-            pinned = notifications.check_public(url)
-    except ValueError as exc:
-        flash(str(exc), "error")
-        return redirect(url_for("deployments.account") + "#notifications")
-    delivered, outcome = notifications.deliver(url, app=current_app, pinned_ip=pinned,
-                                               **notifications.sample_site_down(database))
-    flash(f"Test sent. {outcome}" if delivered else outcome, "success" if delivered else "error")
-    return redirect(url_for("deployments.account") + "#notifications")
+    back = redirect(url_for("deployments.account") + "#notifications")
+    user = database.execute("SELECT * FROM users WHERE id = ?", (g.user["id"],)).fetchone()
+    prefs = notifications.user_prefs(user)
+    url = notifications.user_url(database, g.user["id"]) if prefs["webhook"] else ""
+    email = user["email"] if prefs["email"] and mailer.configured(database) else ""
+    if not url and not email:
+        flash("Choose a way to get notifications (and save a webhook address for the webhook) first.", "error")
+        return back
+    sample = notifications.sample_site_down(database)
+    if url:
+        pinned = None
+        try:
+            if not g.user["is_admin"]:
+                pinned = notifications.check_public(url)
+        except ValueError as exc:
+            flash(str(exc), "error")
+        else:
+            delivered, outcome = notifications.deliver(url, app=current_app, pinned_ip=pinned, **sample)
+            flash(f"Webhook test sent. {outcome}" if delivered else outcome, "success" if delivered else "error")
+    if email:
+        if accounts._limited("mail", f"test:{email}"):
+            flash("Too many test emails. Try again in an hour.", "error")
+        else:
+            sent, outcome = notifications.send_email(current_app, email, sample)
+            flash(f"Email test sent. {outcome}" if sent else outcome, "success" if sent else "error")
+    return back
 
 
 @bp.post("/account/domains")

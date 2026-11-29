@@ -78,21 +78,34 @@
     <div class="card-header">
       <div>
         <h2>Notifications</h2>
-        <p>Get a message when one of your sites or apps stops answering or comes back, or an update of one of your sources fails or is waiting for you.</p>
+        <p>Get a message when one of your sites or apps stops answering or comes back, or an update of one of your sources fails or is waiting for you. Choose how: by webhook, by email, or both.</p>
       </div>
-      <span class="badge {{ 'badge-success' if notify_url else '' }}">{{ "On" if notify_url else "Off" }}</span>
+      <span class="badge {{ 'badge-success' if notify_on else '' }}">{{ "On" if notify_on else "Off" }}</span>
     </div>
     <form method="post" action="{{ url_for('deployments.save_own_notifications') }}" data-loading>
-      {{ ui.csrf() }}
+      {{ ui.csrf() }}<input type="hidden" name="prefs" value="1">
       <div class="card-body stack">
+        <fieldset class="stack notify-choices" data-notify-choices>
+          <legend class="faint">What you get, and how</legend>
+          {% for group, label in notify_groups.items() %}
+          <div class="notify-row" data-group="{{ group }}">
+            <span>{{ label }}</span>
+            <span class="notify-boxes">
+              <label class="check plain"><input type="checkbox" name="webhook_{{ group }}" value="1" {% if group in notify_prefs.webhook %}checked{% endif %}><span>Webhook</span></label>
+              <label class="check plain"><input type="checkbox" name="email_{{ group }}" value="1" {% if group in notify_prefs.email %}checked{% endif %} {% if not mail_ready %}disabled{% endif %}><span>Email</span></label>
+            </span>
+          </div>
+          {% endfor %}
+          <small class="hint">{% if mail_ready %}Emails go to <strong>{{ g.user.email }}</strong>.{% else %}Email alerts need email set up on this server; ask an administrator.{% endif %}</small>
+        </fieldset>
         <label class="field">
           <span>Your webhook address</span>
           <input type="url" name="webhook_url" value="{{ notify_url or '' }}" placeholder="https://discord.com/api/webhooks/…" maxlength="1000" autocomplete="off" spellcheck="false">
-          <small class="hint">A Discord or Slack webhook, an ntfy topic (like https://ntfy.sh/your-topic) or any address that accepts JSON. Messages include the details (which site, the problem, since when). Leave empty to turn them off.</small>
+          <small class="hint">A Discord or Slack webhook, an ntfy topic (like https://ntfy.sh/your-topic) or any address that accepts JSON. Messages include the details (which site, the problem, since when). Leave empty for no webhook.</small>
         </label>
       </div>
       <div class="card-footer end">
-        {% if notify_url %}<button class="btn" type="submit" formaction="{{ url_for('deployments.test_own_notification') }}" formnovalidate title="Sends a made-up site-down message marked TEST">Send a test</button>{% endif %}
+        {% if notify_on %}<button class="btn" type="submit" formaction="{{ url_for('deployments.test_own_notification') }}" formnovalidate title="Sends a made-up site-down message marked TEST to each way you chose">Send a test</button>{% endif %}
         <button class="btn btn-primary" type="submit">Save</button>
       </div>
     </form>
