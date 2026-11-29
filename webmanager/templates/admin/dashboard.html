@@ -909,6 +909,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
       <label class="check plain"><input type="radio" name="mail_mode" value="off" {% if chosen == "off" %}checked{% endif %}><span><strong>Off</strong><small>No email: sign-in links, password resets and email alerts aren't offered.</small></span></label>
     </fieldset>
     <label class="field"><span>Send from</span><input type="email" name="smtp_from" value="{{ signin.smtp.smtp_from }}" placeholder="webmanager@example.com" maxlength="254"><small class="hint">With the built-in server, use an address on a domain whose DNS you control.</small></label>
+    <label class="field"><span>Contact address <span class="hint">optional</span></span><input type="email" name="contact_email" value="{{ signin.contact_email }}" placeholder="{{ signin.smtp.smtp_from or 'help@example.com' }}" maxlength="254"><small class="hint">Shown at the bottom of every page. Empty: the Send from address (or nothing, without email).</small></label>
     <details class="inline-disclosure" {% if chosen == "smtp" %}open{% endif %} data-smtp-fields>
       <summary>{{ ui.icon('server', 14) }}Another mail server's details</summary>
       <div class="stack mt-16">
