@@ -1,5 +1,9 @@
-# PR titles become the squash-merge commit message, which release-please reads
-# to pick the next version, so they must follow conventional commits.
+# PRs are merged with a merge commit, so release-please reads every commit on
+# the branch (not the PR title) to pick the next version and write the
+# changelog. Every commit message must follow conventional commits; the
+# "Merge pull request #N from ..." commit itself isn't conventional, so
+# release-please ignores it. The PR title is still checked so the PR list reads
+# the same way.
 name: PR title
 
 on:
@@ -7,6 +11,7 @@ on:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
+  contents: read
   pull-requests: read
 
 jobs:
@@ -27,3 +32,14 @@ jobs:
             ci
             perf
             build
+
+  conventional-commits:
+    runs-on: ubuntu-latest
+    steps:
+      # Checks out the base branch (pull_request_target), so the config comes
+      # from main, not from the PR. The commits are read through the API.
+      - uses: actions/checkout@v4
+      # Merge commits are skipped by commitlint's default ignores.
+      - uses: wagoid/commitlint-github-action@v6
+        with:
+          configFile: commitlint.config.mjs
