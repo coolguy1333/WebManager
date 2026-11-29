@@ -402,6 +402,9 @@ def create_app(test_config=None):
     app.extensions["watchdog"] = watchdog.Watchdog(app)
     app.extensions["status_feed"] = status_api.StatusFeed(app)
     app.extensions["cloudflare_worker"] = cloudflare.Worker(app)
+    from . import mailserver
+
+    app.extensions["mail_worker"] = mailserver.Worker(app)
     mesh_hub = mesh.MeshHub(app, peer_urls, app.config["MESH_TOKEN"])
     for saved_url in mesh.load_saved_peers(app):
         # Servers added on the System page or that registered themselves.
@@ -448,6 +451,8 @@ def create_app(test_config=None):
         # Routes domains through Cloudflare when that's set up (it checks
         # each round, and does nothing on a replica).
         app.extensions["cloudflare_worker"].start()
+        # Delivers what the built-in mail server queued (does nothing otherwise).
+        app.extensions["mail_worker"].start()
         # Analytics reads from running totals kept by this thread.
         from .analytics import keep_index_fresh
 

@@ -1489,6 +1489,18 @@ def _signin_view(database):
     rules = accounts.policy(database)
     smtp = mailer.settings(database)
     smtp["smtp_password"] = "saved" if smtp["smtp_password"] else ""  # never shown
+    from . import cloudflare, mailserver
+
+    builtin = mailer.mode(database) == "builtin" and rules["mail"]
+    smtp["mode"] = mailer.mode(database)
+    smtp["builtin"] = {
+        "records": mailserver.records(database) if builtin else [],
+        "check": mailserver._json(database, mailserver.CHECK_SETTING) or {},
+        "outbox": mailserver.outbox() if builtin else [],
+        "cloudflare": builtin and cloudflare.enabled(database)
+        and bool(cloudflare.domain_zone(database, mailserver.sender_domain(database))),
+        "port": mailserver.SMTP_PORT,
+    }
     return {**rules, "github_on": get_setting(database, "signin_github") == "1",
             "email_link_on": get_setting(database, "signin_email_link") == "1", "smtp": smtp}
 
@@ -1541,13 +1553,69 @@ def test_mail():
     from . import mailer
 
     database = get_db()
+    subject, body = "WebManager test email", "This is a test email from WebManager. Email works.\n"
+    if mailer.configured(database) and mailer.mode(database) == "builtin":
+        from . import mailserver
+
+        if not mailer.EMAIL_RE.fullmatch(g.user["email"] or ""):
+            flash("Your account has no email address to send the test to.", "error")
+            return _settings_back("email")
+        try:
+            result = mailserver.send_now(database, g.user["email"], subject, body)
+        except mailserver.DeliveryError as exc:
+            advice = ""
+            if f"port {mailserver.SMTP_PORT}" in str(exc):
+                advice = (" This network (or its internet provider) probably blocks outgoing port 25, which "
+                          "the built-in mail server needs. Ask the provider to open it, or choose Another mail "
+                          "server instead.")
+            elif not exc.permanent:
+                advice = " It stays in the outbox and is tried again in a few minutes."
+            flash(f"The test email wasn't delivered: {exc}.{advice}", "error")
+        else:
+            flash(f"Sent a test email to {g.user['email']} ({result}). If it's in spam, check the DNS records "
+                  "below.", "success")
+        return _settings_back("email")
     try:
-        mailer.send(database, g.user["email"] or "", "WebManager test email",
-                    "This is a test email from WebManager. Email works.\n")
+        mailer.send(database, g.user["email"] or "", subject, body)
     except mailer.MailError as exc:
         flash(f"The test email wasn't sent: {exc}", "error")
     else:
         flash(f"Sent a test email to {g.user['email']}.", "success")
+    return _settings_back("email")
+
+
+@bp.post("/email/dns")
+@login_required
+def mail_dns_check():
+    """Look up the sender domain's SPF, DKIM and DMARC records."""
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    from . import mailserver
+
+    database = get_db()
+    outcome = mailserver.check(database)
+    database.commit()
+    missing = [kind for kind, state in outcome["records"].items() if state != "ok"]
+    flash("All three DNS records are in place." if not missing
+          else f"Still to fix: {', '.join(missing)}.", "success" if not missing else "warning")
+    return _settings_back("email")
+
+
+@bp.post("/email/cloudflare")
+@login_required
+def mail_dns_cloudflare():
+    """Add the sender domain's records in Cloudflare."""
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    from . import mailserver
+
+    database = get_db()
+    for level, message in mailserver.add_in_cloudflare(database):
+        flash(message, {"ok": "success"}.get(level, level))
+    mailserver.check(database)
+    database.commit()
     return _settings_back("email")
 
 
