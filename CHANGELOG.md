@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.8.0](https://github.com/coolguy1333/WebManager/compare/v2.7.0...v2.8.0) (2026-11-29)
+
+
+### Features
+
+* per-account webhooks ([#46](https://github.com/coolguy1333/WebManager/issues/46)) ([c10f61b](https://github.com/coolguy1333/WebManager/commit/c10f61b3a3e0a8a3a2656803d598c1e1e314460d))
+
 ## [2.7.0](https://github.com/coolguy1333/WebManager/compare/v2.6.0...v2.7.0) (2026-11-29)
 
 
