@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.10.0](https://github.com/coolguy1333/WebManager/compare/v2.9.1...v2.10.0) (2026-11-29)
+
+
+### Features
+
+* choose who can use each shared domain ([#52](https://github.com/coolguy1333/WebManager/issues/52)) ([250218a](https://github.com/coolguy1333/WebManager/commit/250218a7c0d1e346bcb3ac210e6cb445f1d86963))
+
 ## [2.9.1](https://github.com/coolguy1333/WebManager/compare/v2.9.0...v2.9.1) (2026-11-29)
 
 
