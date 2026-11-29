@@ -36,20 +36,7 @@ MAX_FAILED_ATTEMPTS = 10
 FAILED_ATTEMPT_WINDOW_SECONDS = 60
 MAX_TRACKED_FAILURES = 10_000
 
-_URL_CREDENTIALS_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@")
-_SECRET_VALUE_RE = re.compile(r"(?i)\b(token|key|password|secret)=[^\s&;,'\"]+")
-
-
-def scrub(text, limit: int | None = None) -> str | None:
-    """An error text safe to show a monitor: no user:pass@ in URLs, no values
-    after token=, key=, password= or secret=, and cut to ``limit``."""
-    if text is None:
-        return None
-    text = _URL_CREDENTIALS_RE.sub(r"\1", str(text))
-    text = _SECRET_VALUE_RE.sub(lambda match: f"{match.group(1)}=***", text)
-    if limit is not None and len(text) > limit:
-        text = text[: limit - 1] + "…"
-    return text
+from .redact import scrub  # noqa: E402,F401 - kept as status_api.scrub
 
 
 def _iso(value) -> str | None:

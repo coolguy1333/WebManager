@@ -175,7 +175,7 @@ Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
 - GitHub update checks with super-admin-approved installation
 - Automatic daily backups with one-click download and a `webmanager-restore` command
 - Watchdog that restarts a dead site web server, brings back an app that stops answering, and tracks each site's uptime
-- Notifications to a Discord, Slack or any webhook (site down or back, failed or waiting updates, failed backup, full disk)
+- Notifications to Discord, Slack, ntfy or any webhook, with the details in the message (site down or back, failed or waiting updates, failover, failed backup, full disk)
 - Activity log of every change (who, with their account's email next to their display name, what, the outcome) and of what WebManager did by itself
 - Deploy hooks: a secret per-source address that deploys the moment you push
 - Health checks on the System page and a `webmanager-doctor` command that say what is wrong and how to fix it
@@ -1948,11 +1948,55 @@ app, starts its container again. Each site's page shows its uptime from those
 checks. Turn it off with `WEBMANAGER_WATCHDOG_ENABLED=0`.
 
 **Notifications.** Under **System → Notifications**, paste a webhook address
-and press **Send a test**. Discord and Slack webhook addresses work as they
-are; any other address receives JSON (`title`, `text`, `level`, `server`). You
-are told when a site goes down or comes back, the site web server had to be
-restarted, a source update failed or is waiting for approval, WebManager was
-updated or an update failed, a backup failed, or the disk is nearly full.
+and press **Send a test** (it sends a made-up "site down" message marked
+TEST). You are told when a site goes down or comes back (several sites down in
+the same check come as one message), the site web server had to be restarted,
+a source update failed or is waiting for approval, WebManager was updated or an
+update failed, the group failed over, a backup failed, or the disk is nearly
+full. Each message carries the facts, so you don't need to open WebManager:
+for a site that went down, its address, kind, the problem (no answer or the
+HTTP code), since when, failed checks, the deployed commit and, for an app,
+the container's state, exit code, whether it ran out of memory, restarts,
+memory limit, last error and whether a restart was started.
+
+- **Discord**: an embed (colour by level, the details as fields, a footer with
+  the server, its role and WebManager's version, a link).
+- **Slack**: blocks with the details as fields, plus a plain-text fallback.
+- **ntfy** (an address whose host contains `ntfy`): a plain-text body with
+  `Title`, `Priority` (high for errors), `Tags` and `Click` headers.
+- **Anything else**: JSON. The original keys (`title`, `text`, `level`,
+  `server`, `content`) are unchanged; `event`, `time`, `role`, `version`,
+  `details` and `link` were added:
+
+  ```json
+  {
+    "title": "shop is down",
+    "text": "shop.example.com is not answering (HTTP 502).",
+    "level": "error",
+    "server": "web1",
+    "content": "🔴 **shop is down** (web1)\nshop.example.com is not answering (HTTP 502).",
+    "event": "site_down",
+    "time": "2026-11-28T21:04:00Z",
+    "role": "primary",
+    "version": "2.7.0",
+    "details": {"Site": "shop", "Address": "shop.example.com", "Kind": "app",
+                "Problem": "HTTP 502", "Down since": "2026-11-28 21:03:00 UTC",
+                "Container": "exited", "Exit code": "137", "Out of memory": "yes"},
+    "link": "https://webmanager.example.com/sites/7"
+  }
+  ```
+
+  Events: `site_down`, `site_down_many`, `site_back`, `gateway_restarted`,
+  `gateway_down`, `source_update_failed`, `source_update_waiting`,
+  `program_update_failed`, `program_updated`, `failover_promoted`,
+  `primary_down`, `primary_back`, `two_primaries`, `disk_low`,
+  `backup_failed`.
+
+Set **WebManager's address** next to the webhook to get `link`s straight to the
+site, Sources or System section; without it, messages have no link. Values
+never include app variables, tokens or repository addresses; credentials,
+`token=`/`key=`/`password=`/`secret=` values and terminal colour codes are
+removed, and long errors are cut to 500 characters.
 
 **Logs.** **System → Logs** lists every change made through
 the dashboard (who, what, and the message they were shown) and what WebManager

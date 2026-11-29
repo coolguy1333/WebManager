@@ -18,6 +18,7 @@ import sqlite3
 import tarfile
 import tempfile
 import threading
+import shutil
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,6 +36,12 @@ _lock = threading.Lock()
 
 class BackupError(RuntimeError):
     pass
+
+
+def _age(seconds) -> str:
+    from .watchdog import duration
+
+    return duration(seconds)
 
 
 def backup_dir(app) -> Path:
@@ -299,7 +306,22 @@ class BackupScheduler:
             activity.record_system(self.app, "Scheduled backup failed", str(exc), ok=False)
             notifier = self.app.extensions.get("notifier")
             if notifier is not None:
-                notifier.send("Backup failed", str(exc), level="error")
+                from .redact import scrub
+
+                try:
+                    free = shutil.disk_usage(backup_dir(self.app).parent if not backup_dir(self.app).exists()
+                                             else backup_dir(self.app)).free // (1024 * 1024)
+                except OSError:
+                    free = None
+                last_good = existing[0] if existing else None
+                notifier.send(
+                    "backup_failed", "Backup failed", scrub(str(exc), 500), "error",
+                    details=[("Error", scrub(str(exc), 500)),
+                             ("Free disk", f"{free} MB" if free is not None else None),
+                             ("Last good backup", f"{_age(last_good['age_seconds'])} ago ({last_good['created_at']} UTC)"
+                              if last_good else "none yet")],
+                    link=notifier.link("/admin/?section=updates"),
+                )
             return False
         self.last_failure = None
         activity.record_system(self.app, "Made the daily backup", path.name)

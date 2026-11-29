@@ -1,36 +1,63 @@
 """Tell people when something needs them: a site stopped answering, an update
-failed, a backup couldn't be made.
+failed, a backup couldn't be made. Each message carries the facts (which site,
+what went wrong, since when) so the reader doesn't have to open WebManager.
 
-One webhook address, set on the System page. Discord and Slack webhook
-addresses get the message in the shape each expects; anything else gets a
-small JSON document (``title``, ``text``, ``level``, ``server``), which ntfy,
-Mattermost, Teams workflows and home-grown receivers can all read.
+One webhook address, set on the System page, in the shape its service
+expects (chosen by the address):
+
+- Discord: an embed (title, description, colour by level, the details as
+  fields, time, a footer naming the server, its role and WebManager's
+  version, and a link).
+- Slack: blocks (header, the details as fields, a context line, a link) with
+  a plain-text fallback.
+- ntfy (host contains "ntfy"): a plain-text body with Title, Priority, Tags
+  and Click headers.
+- Anything else: JSON with ``title``, ``text``, ``level``, ``server`` and
+  ``content`` as before, plus ``event``, ``time``, ``role``, ``version``,
+  ``details`` (an object) and ``link``.
+
+Every value is scrubbed (redact.scrub): no credentials, secret values or
+terminal codes, and long errors are cut.
 """
 
 import http.client
 import json
+import re
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
+from email.header import Header
 from urllib.parse import urlsplit
 
 from . import peer_http
 from .db import get_db, get_setting
+from .redact import scrub
 
 SETTING = "notify_webhook_url"
+PUBLIC_URL_SETTING = "notify_public_url"
 TIMEOUT_SECONDS = 8
 ICONS = {"error": "🔴", "warning": "🟠", "ok": "🟢", "info": "🔵"}
+LEVELS = set(ICONS)
+COLOURS = {"error": 0xD93025, "warning": 0xF29900, "ok": 0x1E8E3E, "info": 0x1A73E8}
+NTFY_PRIORITY = {"error": "high", "warning": "default", "ok": "default", "info": "low"}
+NTFY_TAGS = {"error": "rotating_light", "warning": "warning", "ok": "white_check_mark", "info": "information_source"}
+EVENT_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
+VALUE_LIMIT = 500
+# Discord's limits for an embed.
+DISCORD_TITLE, DISCORD_DESCRIPTION, DISCORD_FIELDS = 256, 4096, 25
+DISCORD_FIELD_NAME, DISCORD_FIELD_VALUE, DISCORD_FOOTER, DISCORD_TOTAL = 256, 1024, 2048, 6000
 
 
 def validate_url(value: str) -> str:
-    """A cleaned-up webhook address, or ValueError with what's wrong."""
+    """A cleaned-up webhook (or WebManager) address, or ValueError with what's wrong."""
     url = (value or "").strip()
     if not url:
         return ""
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"} or not parts.hostname:
-        raise ValueError("Enter a webhook address that starts with https:// (or http://).")
+        raise ValueError("Enter an address that starts with https:// (or http://).")
     if parts.username or parts.password:
         raise ValueError("Put any token in the address's path, not before an @.")
     if len(url) > 1000:
@@ -38,23 +65,159 @@ def validate_url(value: str) -> str:
     return url
 
 
-def build_payload(url: str, title: str, text: str, level: str, server: str) -> dict:
-    host = (urlsplit(url).hostname or "").lower()
-    line = f"{ICONS.get(level, ICONS['info'])} **{title}** ({server})\n{text}".strip()
-    if host.endswith("discord.com") or host.endswith("discordapp.com"):
-        return {"content": line[:1900]}
-    if host.endswith("slack.com"):
-        return {"text": line.replace("**", "*")[:3000]}
-    return {"title": title, "text": text, "level": level, "server": server, "content": line[:1900]}
+def link_to(database, path: str) -> str | None:
+    """A full link into WebManager from its public address (System page),
+    or None when that isn't set."""
+    base = (get_setting(database, PUBLIC_URL_SETTING, "") or "").rstrip("/")
+    return f"{base}{path}" if base else None
 
 
-def deliver(url: str, title: str, text: str, level: str = "info") -> tuple[bool, str]:
-    """Send one message now. Returns (delivered, what happened)."""
-    payload = build_payload(url, title, text, level, socket.gethostname())
-    request = urllib.request.Request(
-        url, data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "User-Agent": "WebManager"}, method="POST",
+def clean_details(details) -> list[tuple[str, str]]:
+    """Ordered (label, value) pairs with every value scrubbed and cut; empty
+    values are left out."""
+    cleaned = []
+    for label, value in details or ():
+        if value is None or value == "":
+            continue
+        text = scrub(value, VALUE_LIMIT)
+        cleaned.append((scrub(label, 100) or "-", text))
+    return cleaned
+
+
+def _normalize(args, kwargs) -> dict:
+    """(event, title, text, level, details, link), accepting the old
+    (title, text, level) call too."""
+    names = ("event", "title", "text", "level", "details", "link")
+    new = "event" in kwargs or len(args) >= 4 or (
+        len(args) == 3 and EVENT_RE.fullmatch(str(args[0])) and args[2] not in LEVELS
     )
+    if not new:
+        old = dict(zip(("title", "text", "level"), args))
+        old.update(kwargs)
+        return {"event": "message", "title": old.get("title", ""), "text": old.get("text", ""),
+                "level": old.get("level", "info"), "details": old.get("details"), "link": old.get("link")}
+    values = dict(zip(names, args))
+    values.update(kwargs)
+    values.setdefault("level", "info")
+    values.setdefault("text", "")
+    return {name: values.get(name) for name in names}
+
+
+def _context(app=None) -> dict:
+    from . import version
+
+    role = "primary"
+    if app is not None:
+        from .replication import server_role
+
+        try:
+            role = server_role(app)["role"]
+        except Exception:  # noqa: BLE001 - never stop a message over this
+            pass
+    return {"server": socket.gethostname(), "role": role, "version": version.VERSION}
+
+
+def _iso(moment: float | None = None) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(moment if moment is not None else time.time()))
+
+
+def build_request(url: str, message: dict, context: dict) -> tuple[bytes, dict]:
+    """The body and headers for this webhook address."""
+    host = (urlsplit(url).hostname or "").lower()
+    title = scrub(message["title"], 250) or "WebManager"
+    text = scrub(message.get("text") or "", 3500) or ""
+    level = message.get("level") if message.get("level") in LEVELS else "info"
+    details = clean_details(message.get("details"))
+    link = message.get("link") or None
+    footer = f"{context['server']} · {context['role']} · WebManager {context['version']}"
+    when = message.get("time") or _iso()
+    line = f"{ICONS[level]} **{title}** ({context['server']})\n{text}".strip()
+    json_headers = {"Content-Type": "application/json", "User-Agent": "WebManager"}
+
+    if host.endswith("discord.com") or host.endswith("discordapp.com"):
+        return json.dumps({"embeds": [_discord_embed(title, text, level, details, link, footer, when)]}).encode(), \
+            json_headers
+    if host.endswith("slack.com"):
+        return json.dumps(_slack(title, text, level, details, link, footer, line)).encode(), json_headers
+    if "ntfy" in host:
+        body = "\n".join(filter(None, [text, "\n".join(f"{label}: {value}" for label, value in details)]))
+        headers = {
+            "Content-Type": "text/plain; charset=utf-8", "User-Agent": "WebManager",
+            "Title": _header_value(title), "Priority": NTFY_PRIORITY[level], "Tags": NTFY_TAGS[level],
+        }
+        if link:
+            headers["Click"] = link
+        return (body or title).encode("utf-8"), headers
+    payload = {
+        "title": title, "text": text, "level": level, "server": context["server"], "content": line[:1900],
+        "event": message.get("event") or "message", "time": when, "role": context["role"],
+        "version": context["version"], "details": dict(details), "link": link,
+    }
+    return json.dumps(payload).encode(), json_headers
+
+
+def _header_value(text: str) -> str:
+    """A header value urllib can send: as is when it's Latin-1, else RFC 2047
+    (which ntfy reads)."""
+    try:
+        text.encode("latin-1")
+        return text
+    except UnicodeEncodeError:
+        return Header(text, "utf-8").encode()
+
+
+def _discord_embed(title, text, level, details, link, footer, when) -> dict:
+    embed = {
+        "title": title[:DISCORD_TITLE],
+        "description": text[:DISCORD_DESCRIPTION],
+        "color": COLOURS[level],
+        "timestamp": when,
+        "footer": {"text": footer[:DISCORD_FOOTER]},
+        "fields": [
+            {"name": label[:DISCORD_FIELD_NAME], "value": value[:DISCORD_FIELD_VALUE], "inline": True}
+            for label, value in details[:DISCORD_FIELDS]
+        ],
+    }
+    if link:
+        embed["url"] = link
+
+    def total():
+        return (len(embed["title"]) + len(embed["description"]) + len(embed["footer"]["text"])
+                + sum(len(field["name"]) + len(field["value"]) for field in embed["fields"]))
+
+    while total() > DISCORD_TOTAL and embed["fields"]:
+        embed["fields"].pop()
+    if total() > DISCORD_TOTAL:
+        embed["description"] = embed["description"][: max(0, len(embed["description"]) - (total() - DISCORD_TOTAL))]
+    if not embed["fields"]:
+        del embed["fields"]
+    return embed
+
+
+def _slack(title, text, level, details, link, footer, line) -> dict:
+    blocks = [{"type": "header", "text": {"type": "plain_text", "text": f"{ICONS[level]} {title}"[:150]}}]
+    if text:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": text[:3000]}})
+    for start in range(0, min(len(details), 40), 10):
+        blocks.append({"type": "section", "fields": [
+            {"type": "mrkdwn", "text": f"*{label}*\n{value}"[:2000]} for label, value in details[start:start + 10]
+        ]})
+    blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": footer[:300]}]})
+    if link:
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": f"<{link}|Open in WebManager>"}})
+    fallback = line.replace("**", "*")
+    if details:
+        fallback += "\n" + "\n".join(f"{label}: {value}" for label, value in details)
+    return {"text": fallback[:3000], "blocks": blocks}
+
+
+def deliver(url: str, *args, app=None, **kwargs) -> tuple[bool, str]:
+    """Send one message now: deliver(url, event, title, text, level, details,
+    link), or the old deliver(url, title, text, level). Returns (delivered,
+    what happened)."""
+    message = _normalize(args, kwargs)
+    body, headers = build_request(url, message, _context(app))
+    request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
         # Redirects are not followed: the address is used exactly as entered.
         with peer_http.open_peer(request, timeout=TIMEOUT_SECONDS) as response:
@@ -62,14 +225,32 @@ def deliver(url: str, title: str, text: str, level: str = "info") -> tuple[bool,
     except urllib.error.HTTPError as exc:
         return False, f"The webhook answered HTTP {exc.code}. Check that the address is complete and still valid."
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
-        message, _hint = peer_http.explain_failure(exc, TIMEOUT_SECONDS)
+        message_text, _hint = peer_http.explain_failure(exc, TIMEOUT_SECONDS)
         reasons = {
             "Connection refused": "nothing is listening at that address and port",
             "Timed out": f"it didn't answer within {TIMEOUT_SECONDS} seconds",
             "Name not found": "that hostname could not be found",
         }
-        reason = reasons.get(message, message)
+        reason = reasons.get(message_text, message_text)
         return False, f"Could not reach the webhook: {reason}. Check the address, and that this server can reach it."
+
+
+def sample_site_down(database) -> dict:
+    """The "Send a test" message: a site_down with made-up facts, marked TEST."""
+    return {
+        "event": "site_down",
+        "title": "TEST: example-shop is down",
+        "text": "This is a test message from WebManager with made-up details. Real ones look like this.",
+        "level": "error",
+        "details": [
+            ("Site", "example-shop (TEST)"), ("Address", "shop.example.com"), ("Kind", "app"),
+            ("Problem", "HTTP 502"), ("Down since", _iso()), ("Failed checks", "3"),
+            ("Container", "exited"), ("Exit code", "137"), ("Out of memory", "yes"), ("Restarts", "4"),
+            ("Memory limit", "256 MB"), ("Last error", "Killed: out of memory"),
+            ("Restart started", "yes"), ("Deployed commit", "0123456789ab"),
+        ],
+        "link": link_to(database, "/"),
+    }
 
 
 class Notifier:
@@ -83,15 +264,25 @@ class Notifier:
         except Exception:  # noqa: BLE001
             return ""
 
-    def send(self, title: str, text: str, level: str = "info"):
-        """Queue a message; returns at once. Does nothing when no webhook is set."""
+    def link(self, path: str) -> str | None:
+        try:
+            with self.app.app_context():
+                return link_to(get_db(), path)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def send(self, *args, **kwargs):
+        """Queue a message; returns at once. Does nothing when no webhook is
+        set. send(event, title, text, level, details=None, link=None), or the
+        old send(title, text, level)."""
         url = self.url()
         if not url:
             return
+        message = _normalize(args, kwargs)
 
         def worker():
-            delivered, outcome = deliver(url, title, text, level)
+            delivered, outcome = deliver(url, app=self.app, **message)
             if not delivered:
-                self.app.logger.warning("Notification %r was not delivered: %s", title, outcome)
+                self.app.logger.warning("Notification %r was not delivered: %s", message["title"], outcome)
 
         threading.Thread(target=worker, name="webmanager-notify", daemon=True).start()

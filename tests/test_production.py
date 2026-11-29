@@ -158,7 +158,7 @@ class BackupTests(Fixture):
         with patch.object(backups, "create_backup", side_effect=backups.BackupError("disk full")):
             self.assertFalse(backups.BackupScheduler(self.app).run_once())
         self.assertEqual(self.entries()[-1]["ok"], 0)
-        self.assertEqual(sent[0][0], "Backup failed")
+        self.assertEqual(sent[0][:2], ("backup_failed", "Backup failed"))
 
     def test_admins_can_make_and_download_one_and_nobody_else_can(self):
         self.post("/admin/backups")
@@ -242,13 +242,15 @@ class BackupTests(Fixture):
 # ---------------------------------------------------------------------------
 class NotificationTests(Fixture):
     def test_each_service_gets_the_shape_it_expects(self):
-        discord = notifications.build_payload("https://discord.com/api/webhooks/1/x", "Docs is down", "no answer", "error", "srv")
-        self.assertEqual(list(discord), ["content"])
-        self.assertIn("Docs is down", discord["content"])
-        slack = notifications.build_payload("https://hooks.slack.com/services/T/B/x", "T", "b", "ok", "srv")
-        self.assertEqual(list(slack), ["text"])
-        generic = notifications.build_payload("https://example.com/hook", "T", "b", "info", "srv")
-        self.assertEqual((generic["title"], generic["text"], generic["level"], generic["server"]), ("T", "b", "info", "srv"))
+        context = {"server": "srv", "role": "primary", "version": "9.9.9"}
+        message = {"event": "site_down", "title": "Docs is down", "text": "no answer", "level": "error"}
+        discord, _ = notifications.build_request("https://discord.com/api/webhooks/1/x", message, context)
+        self.assertEqual(json.loads(discord)["embeds"][0]["title"], "Docs is down")
+        slack, _ = notifications.build_request("https://hooks.slack.com/services/T/B/x", message, context)
+        self.assertIn("blocks", json.loads(slack))
+        generic = json.loads(notifications.build_request("https://example.com/hook", message, context)[0])
+        self.assertEqual((generic["title"], generic["text"], generic["level"], generic["server"]),
+                         ("Docs is down", "no answer", "error", "srv"))
 
     def test_addresses_are_checked(self):
         self.assertEqual(notifications.validate_url("  "), "")
@@ -339,7 +341,14 @@ class WatchdogTests(Fixture):
     def setUp(self):
         super().setUp()
         self.sent = []
-        self.app.extensions["notifier"].send = lambda title, text, level="info": self.sent.append((title, level))
+        self.messages = []
+
+        def send(event, title, text, level="info", details=None, link=None):
+            self.sent.append((title, level))
+            self.messages.append({"event": event, "title": title, "text": text, "level": level,
+                                  "details": dict(details or []), "link": link})
+
+        self.app.extensions["notifier"].send = send
         self.dog = watchdog.Watchdog(self.app)
         self.runtime = self.app.extensions["runtime_manager"]
         patcher = patch.object(type(self.runtime), "nginx_binary", new="/usr/sbin/nginx")
