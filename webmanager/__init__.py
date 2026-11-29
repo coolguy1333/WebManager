@@ -9,7 +9,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import (
     accounts, activity, admin, auth, backups, config_sync, data_replication, db, deployments, domains, github, hooks, mesh, sharing,
-    cloudflare, notifications, replication, status_api, watchdog,
+    cloudflare, feedback, notifications, replication, status_api, watchdog,
 )
 from .data_replication import DataReplicationManager
 from .repository_refresh import RepositoryRefreshManager
@@ -237,6 +237,7 @@ def create_app(test_config=None):
     app.register_blueprint(config_sync.bp)
     app.register_blueprint(github.bp)
     app.register_blueprint(sharing.bp)
+    app.register_blueprint(feedback.bp)
     app.register_blueprint(accounts.bp)
     app.register_blueprint(accounts.callback_bp)
     app.register_blueprint(status_api.bp)
