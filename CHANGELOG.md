@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.9.1](https://github.com/coolguy1333/WebManager/compare/v2.9.0...v2.9.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* show administrators' teams on the Teams page ([#50](https://github.com/coolguy1333/WebManager/issues/50)) ([bc4af39](https://github.com/coolguy1333/WebManager/commit/bc4af3950ebef45b5fa6257b4dd652b1ed1b2d24))
+
 ## [2.9.0](https://github.com/coolguy1333/WebManager/compare/v2.8.0...v2.9.0) (2026-11-29)
 
 
