@@ -190,6 +190,8 @@ Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
 - Health endpoint for monitoring
 - Google OpenID Connect sign-in
 - Optional Google Workspace domain and email allowlists
+- A built-in mail server (sends straight to recipients' mail servers, DKIM-signed, queued and retried, with the SPF/DKIM/DMARC records shown, checked and added in Cloudflare), or any SMTP server
+- A feedback form for everyone, with a copy emailed to the sender, an inbox where super admins (and teams with "Answer feedback") reply and set the status, and an email to the sender for every reply and status change
 
 ## Requirements
 
@@ -696,9 +698,8 @@ turn on:
 
 - **Email and password.** People sign up with their email, confirm it through
   an emailed link before they can sign in, and reset a forgotten password the
-  same way. This needs **Email** set up in the same tab (an SMTP server, its
-  port and STARTTLS/SSL, optional username and password, and the From
-  address; **Send me a test email** checks it). Passwords are hashed with
+  same way. This needs **Email** set up in the same tab (see "Email" below;
+  **Send me a test email** checks it). Passwords are hashed with
   scrypt; reset links work once and expire after an hour; attempts are rate
   limited, and no message says whether an address has an account.
 - **Email sign-in links.** People type their address on the sign-in page and
@@ -726,6 +727,48 @@ admins: only they can sign in there (Google, GitHub once their account is
 linked on the primary, or a password), it has no **Create an account**, and
 everyone else is told to use the main server. Once promoted, it works like
 any primary.
+
+### Email
+
+**System > Settings > Email** chooses how WebManager sends email (sign-in
+and confirmation links, password resets, feedback, and alerts people choose
+to get by email):
+
+- **Built-in mail server.** WebManager sends each email itself, straight to
+  the recipient's mail server: it looks up the recipient domain's MX records,
+  connects on port 25, uses STARTTLS whenever it's offered, and signs every
+  message with DKIM (a 2048-bit key it makes when you choose this, kept
+  encrypted in the database so replicas sign with the same key). No email
+  provider or account is needed; only the **Send from** address, on a domain
+  whose DNS you control. Messages wait in a queue on this machine
+  (`mail-queue.sqlite3` in the data folder) and are delivered in the
+  background: a temporary refusal or an unreachable server is tried again
+  (after 5 and 15 minutes, then less often) for up to 2 days, a permanent
+  refusal stops at once. The **Outbox** lists the latest messages and what
+  happened to each.
+
+  For mail to arrive rather than land in spam, the sender domain needs three
+  DNS records, which the card shows with copy buttons: **SPF** (`v=spf1 ip4:<this
+  server's public address> ~all`, the address found automatically), **DKIM**
+  (`webmanager._domainkey.<domain>`, the public key) and **DMARC**
+  (`_dmarc.<domain>`, `v=DMARC1; p=none`). **Check DNS records** looks them up
+  at the domain's own nameservers; when the domain's zone is in WebManager's
+  Cloudflare account, **Add them in Cloudflare** adds the missing ones (an
+  existing SPF record is never changed: the card says what to add to it). It
+  also shows the server's reverse DNS name; ask the internet provider for one
+  if it has none.
+
+  Many home and cloud networks block outgoing port 25. **Send me a test
+  email** delivers at once and says so when it can't get through; then ask the
+  provider to open it, or use another mail server. The built-in server only
+  sends: it doesn't receive mail (a Cloudflare Tunnel can't carry incoming
+  SMTP anyway).
+- **Another mail server.** An SMTP server you already have (an email provider
+  such as Fastmail, Amazon SES or Gmail, or one on your network): host, port,
+  STARTTLS/SSL, optional username and password. Installs that set one up
+  before keep it as is.
+- **Off.** No email: sign-in links, password resets and email alerts aren't
+  offered.
 
 ### 3. Restrict who may sign in
 
@@ -772,6 +815,24 @@ sudo -u webmanager env \
 At the next matching Google sign-in, the old user record is upgraded in place. Its repositories, deployments, ports, and configurations remain attached to the same user ID.
 
 If this server is part of a [mesh](#multi-server-mesh-optional), run this command on the **primary** only — a replica's database is overwritten by the next sync, so a row created directly on a replica would simply disappear.
+
+### Feedback
+
+Everyone signed in has **Feedback** in the sidebar: what kind it is
+(something's broken, an idea, a question, something else), a subject, the
+message, optionally which of their sites it's about and how easy WebManager is
+to use (1 to 5). With email set up (**System > Settings > Email**) the sender
+gets a copy of everything they sent, with a link to the conversation.
+
+Super admins, and anyone in an administrators' team with the **Answer
+feedback** permission, see everyone's feedback under **Feedback → Inbox**
+(Waiting for a reply, Answered, Closed, All). Replying marks it Answered and
+emails the sender the reply; changing the status emails them too. The sender
+can reply back (it's then waiting for a reply again) or mark it solved. The
+people who answer feedback get an email about new feedback and replies; each
+can turn that off in the inbox. Nobody else can see someone's feedback, at
+most 10 can be sent per hour, emails go out in the background (a mail problem
+never loses feedback), and deleting an account deletes its feedback.
 
 ## Deploy a website
 

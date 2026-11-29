@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <p class="faint"><a href="{{ url_for('feedback.inbox') if can_answer and not mine else url_for('feedback.index') }}">← {{ "Feedback inbox" if can_answer and not mine else "Feedback" }}</a></p>
+    <h1>{{ item.subject }}</h1>
+    <p>{{ categories[item.category] }}{% if item.site_name %} · about <strong>{{ item.site_name }}</strong>{% endif %}{% if item.rating %} · ease of use {{ item.rating }} of 5 ({{ ratings[item.rating] }}){% endif %}{% if not mine %} · from {{ item.sender_name or item.sender_username }} <span class="faint">{{ item.sender_email }}</span>{% endif %}</p>
+  </div>
+  <span class="badge {{ {'open': 'badge-warning', 'answered': 'badge-success'}.get(item.status, '') }}" data-feedback-status="{{ item.status }}">{{ statuses[item.status] }}</span>
+</header>
+
+<div class="account-page">
+  <section class="card">
+    <div class="card-body">
+      <ol class="plain-list feedback-thread" data-feedback-thread>
+        {% for message in messages %}
+        <li class="{{ 'staff' if message.staff else '' }}">
+          <div class="hint"><strong>{{ message.display_name or message.username or "Someone" }}</strong>{% if message.staff %} <span class="badge badge-info">WebManager team</span>{% endif %} · {{ message.created_at|ago }}</div>
+          <div class="feedback-body">{{ message.body }}</div>
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+  </section>
+
+  <section class="card">
+    <form class="card-body stack" method="post" action="{{ url_for('feedback.reply', feedback_id=item.id) }}" data-loading>
+      {{ ui.csrf() }}
+      <label class="field"><span>{{ "Reply to " ~ (item.sender_name or item.sender_username) if not mine else "Add to this" }}</span><textarea name="body" rows="4" required maxlength="{{ message_max }}"></textarea>{% if not mine %}<small class="hint">They get it by email, with a link back here. Replying marks it Answered.</small>{% endif %}</label>
+      <div class="actions"><button class="btn btn-primary" type="submit" data-loading-text="Sending…">Send</button></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-body actions" data-feedback-actions>
+      {% if can_answer and not mine %}
+      {% for value, label in statuses.items() %}{% if value != item.status %}
+      <form method="post" action="{{ url_for('feedback.set_status', feedback_id=item.id) }}">{{ ui.csrf() }}<input type="hidden" name="status" value="{{ value }}"><button class="btn btn-sm" type="submit">Mark as {{ label|lower }}</button></form>
+      {% endif %}{% endfor %}
+      <span class="hint">{{ item.sender_name or item.sender_username }} is emailed when the status changes.</span>
+      {% elif item.status != "closed" %}
+      <form method="post" action="{{ url_for('feedback.set_status', feedback_id=item.id) }}">{{ ui.csrf() }}<input type="hidden" name="status" value="closed"><button class="btn btn-sm" type="submit">{{ ui.icon('check', 14) }}Mark as solved</button></form>
+      {% else %}
+      <form method="post" action="{{ url_for('feedback.set_status', feedback_id=item.id) }}">{{ ui.csrf() }}<input type="hidden" name="status" value="open"><button class="btn btn-sm" type="submit">Open it again</button></form>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}

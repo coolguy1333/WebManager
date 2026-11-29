@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>Feedback inbox</h1>
+    <p>Everyone's feedback. Reply and set its status; the sender gets an email for each.{% if not mail %} Email isn't set up, so nobody gets emails yet (System → Settings → Email).{% endif %}</p>
+  </div>
+  <div class="actions"><a class="btn btn-ghost" href="{{ url_for('feedback.index') }}">Send feedback</a></div>
+</header>
+
+<div class="account-page">
+  <nav class="tabs" aria-label="Status">
+    {% for value, label in [("open", statuses.open), ("answered", statuses.answered), ("closed", statuses.closed), ("all", "All")] %}
+    <a class="{{ 'active' if shown == value }}" href="{{ url_for('feedback.inbox', status=value) }}" {% if shown == value %}aria-current="page"{% endif %}>{{ label }}{% if value != "all" %} <span class="badge">{{ counts.get(value, 0) }}</span>{% endif %}</a>
+    {% endfor %}
+  </nav>
+  <section class="card">
+    <div class="card-body">
+      <ul class="plain-list feedback-list" data-feedback-inbox>
+        {% for item in rows %}
+        <li>
+          <a href="{{ url_for('feedback.view', feedback_id=item.id) }}"><strong>{{ item.subject }}</strong></a>
+          <span class="badge {{ {'open': 'badge-warning', 'answered': 'badge-success'}.get(item.status, '') }}">{{ statuses[item.status] }}</span>
+          <div class="hint">{{ item.sender_name or item.sender_username }} <span class="faint">{{ item.sender_email }}</span> · {{ categories[item.category] }}{% if item.site_name %} · {{ item.site_name }}{% endif %}{% if item.rating %} · ease {{ item.rating }}/5{% endif %} · {{ item.messages }} message{{ "" if item.messages == 1 else "s" }} · {{ item.updated_at|ago }}</div>
+        </li>
+        {% else %}<li class="hint">Nothing here.</li>{% endfor %}
+      </ul>
+    </div>
+  </section>
+  <section class="card">
+    <form class="card-body form-row" method="post" action="{{ url_for('feedback.email_choice') }}">
+      {{ ui.csrf() }}
+      <label class="check plain grow"><input type="checkbox" name="feedback_email" value="1" {% if emails_on %}checked{% endif %}><span><strong>Email me about new feedback and replies</strong><small>Goes to everyone who answers feedback: super admins, and administrators' teams with the "Answer feedback" permission.</small></span></label>
+      <button class="btn btn-sm" type="submit">Save</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

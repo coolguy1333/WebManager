@@ -9,7 +9,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import (
     accounts, activity, admin, auth, backups, config_sync, data_replication, db, deployments, domains, github, hooks, mesh, sharing,
-    cloudflare, notifications, replication, status_api, watchdog,
+    cloudflare, feedback, notifications, replication, status_api, watchdog,
 )
 from .data_replication import DataReplicationManager
 from .repository_refresh import RepositoryRefreshManager
@@ -237,6 +237,7 @@ def create_app(test_config=None):
     app.register_blueprint(config_sync.bp)
     app.register_blueprint(github.bp)
     app.register_blueprint(sharing.bp)
+    app.register_blueprint(feedback.bp)
     app.register_blueprint(accounts.bp)
     app.register_blueprint(accounts.callback_bp)
     app.register_blueprint(status_api.bp)
@@ -401,6 +402,9 @@ def create_app(test_config=None):
     app.extensions["watchdog"] = watchdog.Watchdog(app)
     app.extensions["status_feed"] = status_api.StatusFeed(app)
     app.extensions["cloudflare_worker"] = cloudflare.Worker(app)
+    from . import mailserver
+
+    app.extensions["mail_worker"] = mailserver.Worker(app)
     mesh_hub = mesh.MeshHub(app, peer_urls, app.config["MESH_TOKEN"])
     for saved_url in mesh.load_saved_peers(app):
         # Servers added on the System page or that registered themselves.
@@ -447,6 +451,8 @@ def create_app(test_config=None):
         # Routes domains through Cloudflare when that's set up (it checks
         # each round, and does nothing on a replica).
         app.extensions["cloudflare_worker"].start()
+        # Delivers what the built-in mail server queued (does nothing otherwise).
+        app.extensions["mail_worker"].start()
         # Analytics reads from running totals kept by this thread.
         from .analytics import keep_index_fresh
 
