@@ -531,6 +531,16 @@ def summary(database) -> dict:
 # ---------------------------------------------------------------------------
 # The tunnel's rules (pure functions, so they're easy to test)
 # ---------------------------------------------------------------------------
+def unrouted(rules: list, hostnames) -> set:
+    """The hostnames no rule in the tunnel matches (no exact rule, no
+    wildcard covering them): giving one of these a route can't change how
+    anything that works today is routed."""
+    exact = {_host(rule) for rule in rules if _host(rule) and not _host(rule).startswith("*")}
+    wildcards = [_host(rule) for rule in rules if _host(rule).startswith("*.")]
+    return {name for name in hostnames
+            if name not in exact and not any(_wildcard_covers(wildcard, name) for wildcard in wildcards)}
+
+
 def plan_ingress(rules: list, wanted: set, remove: set, service: str) -> tuple[list, set]:
     """The tunnel's new rules: WebManager's exact-host rules for ``wanted``
     first (an existing exact rule for one is adopted, its originRequest kept,
@@ -570,14 +580,16 @@ def plan_ingress(rules: list, wanted: set, remove: set, service: str) -> tuple[l
     return above + [fixed[host] for host in sorted(fixed)] + rest + [catch_all or dict(CATCH_ALL)], taken
 
 
-def service_conflict(rules: list, wanted: set, owned: set, service: str) -> str | None:
+def service_conflict(rules: list, wanted: set, owned: set, service: str, ignore=()) -> str | None:
     """The service the person's own routes for WebManager's hostnames use (an
     exact rule WebManager would adopt, or a wildcard its rules would jump
-    above), when the Service setting matches none of them; else None."""
+    above), when the Service setting matches none of them; else None.
+    ``ignore``: hostnames whose own routes say nothing about the Service (a
+    replica's address may well be routed straight to that replica)."""
     seen = Counter()
     for rule in rules:
         host = _host(rule)
-        if not host or host in owned or rule.get("path"):
+        if not host or host in owned or host in ignore or rule.get("path"):
             continue
         value = _service(rule.get("service"))
         if not value.startswith(("http://", "https://")):
@@ -782,14 +794,23 @@ class Syncer:
 
         owned = {hostname for hostname, row in rows.items() if row["ingress_added"]}
         rule_wanted = {hostname for hostname, plan in plans.items() if plan["rule"]}
-        conflict = service_conflict(self.rules, rule_wanted, owned, self.values["service"])
+        replicas = {hostname for hostname, info in wanted.items() if info.get("role") == "replica"}
+        conflict = service_conflict(self.rules, rule_wanted, owned, self.values["service"], ignore=replicas)
         local = bool(self.tunnel.get("local"))
-        hold = self.dry_run or bool(conflict)
+        hold = self.dry_run
+        # While the Service setting disagrees with the person's own routes,
+        # nothing that's routed today changes (no adopting, re-ordering or
+        # service fixes). Addresses nothing routes yet still get their route
+        # and DNS record: that can't break anything that works.
+        fresh = unrouted(self.rules, rule_wanted) if conflict else set(rule_wanted)
         result = {"added": 0, "removed": 0, "errors": 0, "paused": conflict}
 
         # DNS records and custom hostnames for wanted hostnames.
         if not hold:
-            for plan in plans.values():
+            for hostname, plan in plans.items():
+                if conflict and (hostname not in fresh and plan["kind"] == "tunnel_dns"
+                                 or (plan["dns_action"] or ("",))[0] == "replace"):
+                    continue
                 self._apply_dns(plan, result)
                 self._apply_custom(plan, result)
 
@@ -806,7 +827,8 @@ class Syncer:
                     forget.append(row)
 
         # The tunnel: at most one write for everything.
-        new_rules, taken = plan_ingress(self.rules, rule_wanted, remove, self.values["service"])
+        new_rules, taken = plan_ingress(self.rules, rule_wanted if not conflict else fresh, remove,
+                                        self.values["service"])
         final_rules, tunnel_error = self.rules, None
         if not hold and not local and new_rules != self.rules:
             config = dict(self.config)
@@ -832,7 +854,7 @@ class Syncer:
             plan["rule_ok"] = hostname in present
             plan["service"] = services.get(hostname)
             row = plan["row"]
-            if applied and plan["rule"]:
+            if applied and plan["rule"] and hostname in fresh:
                 # The rule is WebManager's now: made by it, or adopted.
                 plan["ingress_added"] = 1
                 if hostname in taken:

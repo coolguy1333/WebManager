@@ -236,6 +236,16 @@ def check_dns(inputs):
                 problems.append(f"{hostname} ({row['status'].replace('_', ' ')})")
         for item in routing["no_dns"]:
             problems.append(f"{item['hostname']} (a route in {item['tunnel']} with no DNS record)")
+        if routing.get("paused"):
+            return result(
+                "dns", title, WARN,
+                f"WebManager isn't changing existing Cloudflare routes: your own routes for its addresses use "
+                f"{routing['paused']}, but the Service setting is {routing.get('service')}. New addresses still "
+                "get routes."
+                + (f" Not reachable by name: {', '.join(problems[:10])}." if problems else ""),
+                f"If {routing['paused']} is how cloudflared reaches WebManager, set Service to it under System → "
+                "Settings → Cloudflare and press Sync now.",
+            )
         if problems:
             return result(
                 "dns", title, WARN,
@@ -427,7 +437,8 @@ def _cloudflare_routing(database):
                 for row in database.execute("SELECT * FROM cloudflare_routes")}
         made = cloudflare.report(database) or {}
         return {"wanted": sorted(cloudflare.desired_hostnames(database)), "rows": rows,
-                "no_dns": [item for item in made.get("no_dns", []) if item.get("state") != "added"]}
+                "no_dns": [item for item in made.get("no_dns", []) if item.get("state") != "added"],
+                "paused": made.get("paused"), "service": made.get("service")}
     except Exception:  # noqa: BLE001
         return None
 
