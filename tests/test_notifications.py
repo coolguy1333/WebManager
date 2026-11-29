@@ -4,6 +4,8 @@ details, one message for many sites down at once, how long a site was down,
 and links only when WebManager's address is set."""
 
 import json
+import subprocess
+import tempfile
 import time
 import unittest
 from email.header import decode_header
@@ -227,6 +229,30 @@ class EventDetailTests(WatchdogTests):
         details = self.details("program_updated")["details"]
         self.assertEqual((details["Old commit"], details["New commit"], details["Changes"]),
                          ("a" * 12, "c" * 12, "One\nTwo"))
+
+    def test_program_updated_lists_changes_without_merge_commits(self):
+        with tempfile.TemporaryDirectory() as repo:
+            def git(*arguments):
+                return subprocess.run(
+                    ["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                     "-c", "commit.gpgsign=false", *arguments],
+                    check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q", "-b", "main")
+            git("commit", "-q", "--allow-empty", "-m", "Start")
+            previous = git("rev-parse", "HEAD")
+            git("checkout", "-q", "-b", "feature")
+            git("commit", "-q", "--allow-empty", "-m", "fix: the header")
+            git("checkout", "-q", "main")
+            git("merge", "-q", "--no-ff", "-m", "Merge pull request #7 from someone/feature", "feature")
+            installed = git("rev-parse", "HEAD")
+            with patch.object(watchdog.update_status, "APP_DIR", repo):
+                for commit in (previous, installed):
+                    with patch.object(watchdog.update_status, "read_update_status",
+                                      return_value={"state": "current", "installed_commit": commit}):
+                        self.round(200)
+        details = self.details("program_updated")["details"]
+        self.assertEqual((details["Old commit"], details["New commit"], details["Changes"]),
+                         (previous[:12], installed[:12], "fix: the header"))
 
     def test_failover_messages_spell_out_the_checklist(self):
         situations = [
