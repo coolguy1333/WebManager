@@ -1124,6 +1124,80 @@ class ReplicaNameRoutingTests(CloudflareBase):
         self.assertIsNone(self.rule("replica2.webmanager.example"))
 
 
+    OTHER_TUNNEL = "99999999-8888-7777-6666-555555555555"
+
+    def dns_check(self):
+        from webmanager import health
+
+        with self.app.test_request_context():
+            return health.check_dns({**health.gather_inputs("wm.example")})
+
+    def test_a_replicas_own_route_straight_to_it_is_left_as_is(self):
+        from webmanager import server_aliases
+
+        self.fake.ingress = [{"hostname": "replica1.webmanager.example", "service": self.REPLICA,
+                              "originRequest": {"noTLSVerify": True}},
+                             {"service": "http_status:404"}]
+        self.configure(service="http://localhost:8081")
+        with patch.object(server_aliases, "is_this_server", return_value=False):
+            self.assign(self.REPLICA)
+            self.sync()
+            self.sync()
+        rule = self.rule("replica1.webmanager.example")
+        self.assertEqual(rule, {"hostname": "replica1.webmanager.example", "service": self.REPLICA,
+                                "originRequest": {"noTLSVerify": True}}, "not taken over or re-pointed")
+        route = self.routes(dashboard=True)["replica1.webmanager.example"]
+        self.assertEqual((route["rule_ok"], route["dns_ok"], route["status"], route["ingress_added"]),
+                         (1, 1, "live", 0))
+        others = {item["hostname"]: item for item in self.report()["others"]}
+        self.assertEqual(others["replica1.webmanager.example"]["verdict"], "keep")
+        self.assertIn("straight to that replica", others["replica1.webmanager.example"]["reason"])
+
+    def test_a_name_routed_by_another_tunnel_is_left_alone_and_webmanagers_unused_route_goes(self):
+        from webmanager import server_aliases
+
+        self.configure()
+        with patch.object(server_aliases, "is_this_server", return_value=False):
+            self.assign(self.REPLICA)
+            self.sync()  # WebManager routes replica1 in its tunnel, with its own record
+            self.assertIsNotNone(self.rule("replica1.webmanager.example"))
+            # The person moves it to the replica's own tunnel instead.
+            self.fake.other_tunnels[self.OTHER_TUNNEL] = {"name": "Replica", "ingress": [
+                {"hostname": "replica1.webmanager.example", "service": self.REPLICA},
+                {"service": "http_status:404"}]}
+            record = self.record(ZONE, "replica1.webmanager.example")
+            record.update(content=f"{self.OTHER_TUNNEL}.cfargotunnel.com")
+            with self.app.app_context():  # the list of other tunnels is cached for a while
+                get_db().execute("DELETE FROM app_settings WHERE key = ?", (cloudflare.OTHER_TUNNELS_SETTING,))
+                get_db().commit()
+            self.sync()
+            self.sync()
+        self.assertIsNone(self.rule("replica1.webmanager.example"), "WebManager's unused route is removed")
+        self.assertEqual(self.record(ZONE, "replica1.webmanager.example")["content"],
+                         f"{self.OTHER_TUNNEL}.cfargotunnel.com", "the record is left alone")
+        route = self.routes(dashboard=True)["replica1.webmanager.example"]
+        self.assertEqual((route["rule_ok"], route["dns_ok"], route["status"]), (1, 1, "live"))
+        self.assertEqual(route["service"], "tunnel Replica")
+        managed = {item["hostname"]: item for item in self.report()["managed"]}
+        self.assertIn("tunnel Replica, which routes it", managed["replica1.webmanager.example"]["dns"])
+        self.assertNotIn("replica1", self.dns_check()["detail"])
+
+    def test_a_record_pointing_somewhere_else_is_named_as_such(self):
+        from webmanager import server_aliases
+
+        self.fake.dns[ZONE] = [{"id": "a1", "type": "A", "name": "replica1.webmanager.example",
+                                "content": "203.0.113.7", "proxied": True}]
+        self.configure()
+        with patch.object(server_aliases, "is_this_server", return_value=False):
+            self.assign(self.REPLICA)
+            self.sync()
+        self.assertEqual(self.record(ZONE, "replica1.webmanager.example")["type"], "A", "never replaced")
+        check = self.dns_check()
+        self.assertEqual(check["status"], "warn")
+        self.assertIn("replica1.webmanager.example (its DNS record doesn't point at the tunnel)", check["detail"])
+        self.assertNotIn("replica1.webmanager.example (no DNS record", check["detail"])
+
+
 class NoWildcardDocsTests(unittest.TestCase):
     def test_nothing_recommends_a_wildcard_any_more(self):
         root = Path(__file__).resolve().parents[1]

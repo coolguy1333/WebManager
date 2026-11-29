@@ -18,9 +18,8 @@
     {% if g.user %}<a href="{{ url_for('feedback.index') }}">Feedback</a>
     <a href="{{ url_for('deployments.docs') }}">Docs</a>{% endif %}
     {% if footer.contact %}<a href="mailto:{{ footer.contact }}">Contact: {{ footer.contact }}</a>{% endif %}
-    <a href="{{ url_for('license_page') }}">License</a>
   </nav>
-  <p>WebManager {{ footer.version }}{% if footer.copyright %} · {{ footer.copyright }}{% endif %}</p>
+  <p><a href="{{ footer.project_url }}" rel="noopener" data-version-link>WebManager {{ footer.version }}</a>{% if footer.copyright %} · {{ footer.copyright }}{% endif %}</p>
 </footer>
 {% endmacro %}
 {% macro flashes(dismissible=True) %}
@@ -68,12 +67,6 @@
         </a>
         <a class="{{ 'active' if ep == 'sharing.teams' }}" href="{{ url_for('sharing.teams') }}" {% if ep == 'sharing.teams' %}aria-current="page"{% endif %}>
           {{ ui.icon('users') }}<span>Teams</span>
-        </a>
-        <a class="{{ 'active' if ep == 'deployments.docs' }}" href="{{ url_for('deployments.docs') }}" {% if ep == 'deployments.docs' %}aria-current="page"{% endif %}>
-          {{ ui.icon('code') }}<span>Docs</span>
-        </a>
-        <a class="{{ 'active' if ep and ep.startswith('feedback.') }}" href="{{ url_for('feedback.index') }}" {% if ep and ep.startswith('feedback.') %}aria-current="page"{% endif %}>
-          {{ ui.icon('mail') }}<span>Feedback</span>
         </a>
 
         {% if g.user.is_admin or has_permission("users.manage") or has_permission("groups.manage") or has_permission("access.manage") %}

@@ -197,7 +197,7 @@ Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
 - Google OpenID Connect sign-in
 - Optional Google Workspace domain and email allowlists
 - A built-in mail server (sends straight to recipients' mail servers, DKIM-signed, queued and retried, with the SPF/DKIM/DMARC records shown, checked and added in Cloudflare), or any SMTP server
-- A footer on every page with Feedback, Docs, the version, a contact address (System > Settings > Email; the Send from address by default) and the license (`/license`)
+- A footer on every page with Feedback, Docs, a contact address (System > Settings > Email; the Send from address by default), the version (it links to the project on GitHub) and the copyright notice; the full license is at `/license`
 - A feedback form for everyone, with a copy emailed to the sender, an inbox where super admins (and teams with "Answer feedback") reply and set the status, and an email to the sender for every reply and status change
 
 ## Requirements
@@ -562,7 +562,15 @@ record, straight away: a sync starts whenever a site, app, alias, domain,
 dashboard address or replica changes (and soon after WebManager starts), not
 only on the minute. Replica addresses (`replica1.<dashboard domain>`…) are
 routed to the primary's tunnel like the dashboard, and removed when the
-replica goes. WebManager also reads the routes of **every tunnel** the token
+replica goes. Two kinds of route you made yourself are left exactly as they
+are: an exact route for a replica address that sends it straight to that
+replica (another service than **Service**), and any address whose DNS record
+is a proxied CNAME to **another of your tunnels** that routes it (or is
+managed locally): that address counts as live ("through tunnel <name>"),
+and a route WebManager had made for it in its own tunnel is removed, since
+it's never used. A DNS record WebManager won't replace (say an A record) is
+reported as "its DNS record doesn't point at the tunnel", not as missing.
+WebManager also reads the routes of **every tunnel** the token
 can see: an exact route with no DNS record of its own can't be reached
 without a wildcard, so for WebManager's own tunnel it adds the proxied CNAME
 itself (and removes it again if that route goes), and for other tunnels the
@@ -849,7 +857,7 @@ If this server is part of a [mesh](#multi-server-mesh-optional), run this comman
 
 ### Feedback
 
-Everyone signed in has **Feedback** in the sidebar: what kind it is
+Everyone signed in has **Feedback** at the bottom of every page: what kind it is
 (something's broken, an idea, a question, something else), a subject, the
 message, optionally which of their sites it's about and how easy WebManager is
 to use (1 to 5). With email set up (**System > Settings > Email**) the sender
