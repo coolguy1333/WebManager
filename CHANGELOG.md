@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.15.0](https://github.com/coolguy1333/WebManager/compare/v2.14.0...v2.15.0) (2026-11-29)
+
+
+### Features
+
+* route every address without wildcards ([9bddeca](https://github.com/coolguy1333/WebManager/commit/9bddeca055574ac52b227cbf83129121c9e33f23))
+
+
+### Bug Fixes
+
+* make every emailed sign-in link single-use ([df269a8](https://github.com/coolguy1333/WebManager/commit/df269a8200de749b09e0246b8e8eda4fb60cb732))
+
 ## [2.14.0](https://github.com/coolguy1333/WebManager/compare/v2.13.0...v2.14.0) (2026-11-29)
 
 
