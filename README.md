@@ -6,13 +6,18 @@ WebManager is a self-hosted control panel for deploying static websites from Git
 
 ## Simple setup
 
-Before starting, point both the dashboard domain and its wildcard at the Debian
-server:
+Before starting, point the dashboard domain at the Debian server:
 
 ```text
 webmanager.example.com
-*.webmanager.example.com
 ```
+
+Every other address WebManager answers on (each site's, each replica's) needs
+its own DNS record too. Behind a Cloudflare Tunnel, set up **System > Settings
+> Cloudflare** and WebManager makes each one (an exact tunnel route and a DNS
+record) by itself as soon as the address appears; otherwise add an A record
+(or a CNAME to the dashboard's address) for each address you use. No wildcard
+record or route is needed.
 
 Then open a terminal in this project folder and run:
 
@@ -41,9 +46,10 @@ When prompted by the Google setup:
 4. Paste the exact **Authorized redirect URI** shown in the terminal.
 5. Paste the resulting client ID and secret back into the terminal.
 
-The wildcard DNS record gives deployments addresses such as
-`docs.webmanager.example.com`. HTTPS for those addresses requires a wildcard
-certificate or an upstream proxy/CDN that covers `*.webmanager.example.com`.
+Deployments get addresses such as `docs.webmanager.example.com`, each with its
+own DNS record. HTTPS for those addresses needs a certificate that covers
+them, for example from an upstream proxy/CDN such as Cloudflare (its free
+certificate covers names directly under the zone).
 
 When setup finishes, open:
 
@@ -243,35 +249,37 @@ a hostname) go to WebManager itself; requests for a hostname go to the site
 gateway as described below.
 
 Each deployed site receives one internal port from `8100` through `8999`.
-System Nginx accepts wildcard HTTP traffic on port `80` and forwards it to the
-loopback-only gateway on port `8090`. HTTPS can terminate at an upstream
-proxy/CDN, or at system Nginx after a wildcard certificate is installed.
-Dashboard HTTPS does not automatically cover deployed site names. The setup
-helper asks separately whether wildcard TLS covers
-`*.webmanager.example.com`; until it does, generated Open links use HTTP.
+System Nginx accepts HTTP traffic for any hostname on port `80` and forwards it
+to the loopback-only gateway on port `8090`, which serves only the exact
+hostnames WebManager stores. HTTPS can terminate at an upstream proxy/CDN, or
+at system Nginx with a certificate covering the site names. Dashboard HTTPS
+does not automatically cover deployed site names. The setup helper asks
+separately whether site addresses have HTTPS; until they do, generated Open
+links use HTTP.
 
 Cloudflare Tunnel can carry the dashboard and every hosted site through one
-local service. Route both the dashboard hostname and the wildcard hostname to
-the same tunnel service:
+local service, with one exact route (and one DNS record) per address:
 
 ```text
 webmanager.example.com   -> http://localhost:8080
-*.example.com            -> http://localhost:8080
+shop.example.com         -> http://localhost:8080
+docs.example.com         -> http://localhost:8080
 ```
 
-Nginx routes requests on port `8080` by their original hostname.
-The exact dashboard entry does not match subdomains. Both Cloudflare public
-hostnames are required. For a dashboard at `web.mhsit.club`, use
-`*.mhsit.club` for hosted sites such as `demo.mhsit.club`.
+You don't add these by hand: with **System > Settings > Cloudflare** set up,
+WebManager makes the route and a proxied DNS record for every address it
+answers on (the dashboard's, each site's and alias's, domain roots, and each
+replica's) as soon as it appears, and removes the ones it made when an address
+goes away. Nginx routes requests on port `8080` by their original hostname.
 
-Cloudflare's standard zone certificate commonly covers the zone apex and
-first-level wildcard only. Keeping site names directly under the zone, such as
-`demo.mhsit.club`, allows that normal wildcard coverage to apply.
+Cloudflare's free certificate covers the zone apex and names directly under
+it. Keeping site names directly under the zone, such as `demo.mhsit.club`,
+means that normal certificate covers them; a deeper name such as
+`a.b.mhsit.club` needs an Advanced Certificate (the routes report says so).
 
-When the zone-level wildcard `*.mhsit.club` is used, the dashboard Nginx
-server must have the exact `server_name web.mhsit.club`. Setup derives that
-name from the Google callback URL so the exact dashboard route takes priority
-over the wildcard site route.
+The dashboard Nginx server has the exact `server_name` of the dashboard
+(setup derives it from the Google callback URL), so the dashboard always
+answers on its own address.
 
 Super admins can add more interface hostnames under **Domains >
 Dashboard domains**. One is Primary and the others are aliases. For each
@@ -480,9 +488,9 @@ domain shows exactly what the last check got (a timeout, SERVFAIL, NXDOMAIN or
 the wrong value). WebManager refuses a domain someone already added, a blocked
 one, the dashboard's own address, and anything under or above a shared domain.
 The page shows how to point the domain at the server (a CNAME to the
-dashboard's hostname, or with Cloudflare routing on, see below); behind
-Cloudflare Tunnel without it a super admin also routes `domain` and `*.domain`
-to `http://localhost:8080`. Removing the domain, or deleting the account,
+dashboard's hostname for each address they use, or with Cloudflare routing on,
+see below); behind Cloudflare Tunnel without it a super admin also adds an
+exact route to `http://localhost:8080` for each address. Removing the domain, or deleting the account,
 first warns which sites use it, then moves them to the default shared domain
 under their own name, or stops them when that address is taken. Super admins
 see every own domain, with its owner, under **System > Domains**; one can't be
@@ -544,16 +552,35 @@ Your account and System > Domains show each hostname's state: Live, Waiting
 for Cloudflare, Needs your DNS change (with the exact record), or the error
 (Cloudflare's messages are scrubbed).
 
+**No wildcards needed.** Every address gets its own exact route and DNS
+record, straight away: a sync starts whenever a site, app, alias, domain,
+dashboard address or replica changes (and soon after WebManager starts), not
+only on the minute. Replica addresses (`replica1.<dashboard domain>`…) are
+routed to the primary's tunnel like the dashboard, and removed when the
+replica goes. WebManager also reads the routes of **every tunnel** the token
+can see: an exact route with no DNS record of its own can't be reached
+without a wildcard, so for WebManager's own tunnel it adds the proxied CNAME
+itself (and removes it again if that route goes), and for other tunnels the
+report and **Test** name it with the record to add, and the report has an
+**Add this record** button (it re-reads that tunnel first and only adds a
+proxied CNAME to it for a name with no record).
+
 The **routes report** under the settings (written by each sync and by
 **Test**) has three lists: what WebManager made (each address with its status,
-service and whether its DNS record exists); the tunnel's other routes, each
-marked **Safe to delete** (WebManager now covers everything it carries: for a
-wildcard, every DNS name under it that uses the tunnel is a Live WebManager
-address), **Keep** (with the names it still carries) or **Can't tell** (for
-example a zone the token can't read), plus whether each `*.domain` DNS record
-is still needed; and routes you must add yourself (zones the token can't see,
-records WebManager won't replace), with the exact hostname, service and DNS
-record. It also lists site addresses that aren't routed and why. **Test**
+service, whether its DNS record exists, and whether it's a site, the
+dashboard or a replica; a name two levels below its zone is flagged, since
+Cloudflare's free certificate doesn't cover it); the tunnel's other routes,
+each marked **Not needed**, **Keep** (with the names that rely on it) or
+**Can't tell** (for example a zone the token can't read), plus each wildcard
+DNS record the same way. A wildcard route is **Not needed** only when every
+WebManager address, replica address and exact tunnel route under it has its
+own route and every DNS name pointing at the tunnel has an exact route; a
+wildcard DNS record only when every one of those names has its own record.
+Otherwise it lists the names that still rely on it. The third list is routes
+you must add yourself (zones the token can't see, records WebManager won't
+replace, exact routes in other tunnels with no DNS record), with the exact
+hostname, service and DNS record. It also lists site addresses that aren't
+routed and why. **Test**
 changes nothing: it checks the token can read the tunnel and zone, that the
 tunnel isn't managed locally and that Cloudflare for SaaS has an active
 fallback origin, compares the Service setting with the service your other
@@ -669,21 +696,20 @@ new deployments, assigned to another site, or made the default. Existing sites
 using a newly blocked domain remain online and are marked so an administrator
 can move them without an unexpected outage.
 
-For every primary or additional domain used by a site, the **System → Domains** tab and
-site detail page display the required Cloudflare configuration:
+With **System > Settings > Cloudflare** set up, WebManager makes every route
+and DNS record itself. Without it, the **System → Domains** tab and each site's
+detail page show what to add by hand, one exact entry per address:
 
-1. For root hosting, add the exact published hostname `example.com` with no
-   subdomain or path.
-2. For site subdomains, separately add `*.example.com`.
-3. Send both entries to `http://localhost:8080`, or to
-   `http://WEBMANAGER-LAN-IP:8080` when `cloudflared` runs elsewhere.
-   Keep `:8080` on both routes. Omitting it uses port 80, where Debian's
-   default Nginx site may intercept the request.
-4. Confirm Cloudflare DNS has proxied Tunnel/CNAME records for the zone apex
-   and wildcard `*`.
-5. Verify root routing with
-   `curl -I -H 'Host: example.com' http://127.0.0.1:8080/`.
-6. Verify subdomain DNS with `nslookup test.example.com 1.1.1.1`.
+1. Add each published hostname (`example.com` for a site at the domain root,
+   `shop.example.com` for one on a subdomain) as its own exact route, with no
+   path.
+2. Send each to `http://localhost:8080`, or to `http://WEBMANAGER-LAN-IP:8080`
+   when `cloudflared` runs elsewhere. Keep `:8080`. Omitting it uses port 80,
+   where Debian's default Nginx site may intercept the request.
+3. Confirm each hostname has its own proxied Tunnel/CNAME DNS record.
+4. Verify routing with
+   `curl -I -H 'Host: shop.example.com' http://127.0.0.1:8080/`.
+5. Verify DNS with `nslookup shop.example.com 1.1.1.1`.
 
 System Nginx accepts candidate hostnames on port `8080`, but the internal
 loopback gateway serves only exact site hostnames stored by WebManager.
@@ -1169,9 +1195,11 @@ WEBMANAGER_REPLICA_OF=https://primary.example.com   # this server's primary; bla
   domain, `replica1.<dashboard domain>`, `replica2…` (in the order the primary
   first sees them), and the Servers list opens it there. The primary passes
   that name through to the replica over the local network, so it works from
-  anywhere the dashboard does, with no DNS or tunnel changes as long as names
-  under the dashboard domain reach the primary (as `*.<domain>` site
-  addresses do). **Sign in through the primary** then goes via the primary's
+  anywhere the dashboard does. With Cloudflare routing set up, WebManager gives
+  each replica address its own route to the primary's tunnel and its own DNS
+  record as soon as the replica is numbered (and removes them when it goes);
+  otherwise add a DNS record (and tunnel route) for it pointing at the
+  primary. **Sign in through the primary** then goes via the primary's
   public address. A site already named `replica1` keeps that name.
 - **Managing another server.** Each row in **System → Servers** has a
   **Manage** panel: turn app hosting on or off there (it installs Docker if
@@ -1473,19 +1501,18 @@ Create an `A` record:
 
 ```text
 webmanager.example.com -> SERVER_IPV4_ADDRESS
-*.webmanager.example.com -> SERVER_IPV4_ADDRESS
 ```
 
-Create an `AAAA` record too if the server uses public IPv6.
+Create an `AAAA` record too if the server uses public IPv6. Each deployed
+site's address (for example `docs.webmanager.example.com`) needs its own record
+the same way; **System > Health** lists any that don't resolve.
 
 Wait for DNS to resolve:
 
 ```bash
 getent hosts webmanager.example.com
-getent hosts test.webmanager.example.com
+getent hosts docs.webmanager.example.com
 ```
-
-The wildcard record is required for deployed site subdomains.
 
 ### 2. Update the dashboard Nginx server
 
@@ -1660,7 +1687,7 @@ Defaults below are the values in the installed file.
 | `WEBMANAGER_PORT` | `5000` | Internal Waitress dashboard port |
 | `WEBMANAGER_SITE_PORT_MIN` | `8100` | First assignable site port |
 | `WEBMANAGER_SITE_PORT_MAX` | `8999` | Last assignable site port |
-| `WEBMANAGER_SITE_GATEWAY_PORT` | `8090` | Loopback gateway used by wildcard system Nginx |
+| `WEBMANAGER_SITE_GATEWAY_PORT` | `8090` | Loopback gateway behind system Nginx (serves the exact site hostnames) |
 | `WEBMANAGER_SITE_BASE_DOMAIN` | empty | Base domain appended to each globally unique site slug |
 | `WEBMANAGER_SITE_PUBLIC_SCHEME` | `http` | Scheme of the public site and app addresses, including each app's `PUBLIC_URL`. Set it to `https` whenever the sites are served through Cloudflare (Tunnel or proxy) or another TLS proxy, or apps give out `http://` links and sign-in (OAuth) addresses. The System page warns when it is `http` but the dashboard is reached over https. Restart WebManager after changing it, then restart running apps: they keep the `PUBLIC_URL` they were started with (each app's page shows it, with a restart button when it is out of date) |
 | `WEBMANAGER_NGINX_BINARY` | `/usr/sbin/nginx` | Nginx executable used for deployed sites |
@@ -1873,7 +1900,8 @@ sudo webmanager-doctor
 
 It checks the web server in front of your sites, that each running site
 answers, the traffic log Analytics reads, free disk space, Google sign-in and
-cookie settings, wildcard DNS, Git, the updater, app hosting and other servers,
+cookie settings, that every address has its own DNS record (and tunnel route, with
+Cloudflare set up), Git, the updater, app hosting and other servers,
 and prints what is wrong with **what to do about it**. It works even when the
 dashboard or sign-in is broken. The same checks are on **System → Health
 checks** (press *Check again* after fixing something).

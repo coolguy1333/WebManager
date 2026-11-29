@@ -239,12 +239,13 @@
     {% if routing and can_manage %}
     <div class="prose">
       <h3>Cloudflare Tunnel routing</h3>
-      {% if routing|length > 1 %}<p><strong>Cloudflare Tunnel must route every domain used by this site.</strong></p>
-      {% elif routing[0].use_domain_root %}<p><strong>Cloudflare Tunnel must include this exact root hostname.</strong> A wildcard hostname does not cover the domain root.</p>
-      {% else %}<p><strong>Cloudflare Tunnel must include the wildcard hostname.</strong></p>{% endif %}
+      {% if routing|length > 1 %}<p><strong>Cloudflare Tunnel must route every address of this site.</strong> Each needs its own exact route and DNS record.</p>
+      {% elif routing[0].use_domain_root %}<p><strong>Cloudflare Tunnel must include this exact root hostname.</strong> It needs its own exact route and DNS record.</p>
+      {% else %}<p><strong>Cloudflare Tunnel must include this exact hostname.</strong> It needs its own exact route and DNS record.</p>{% endif %}
+      <p class="hint">With System → Settings → Cloudflare set up, WebManager makes these by itself as soon as the address appears.</p>
       <div class="code-lines mt-16">
         {% for route in routing %}
-        <div><span>{{ route.hostname }}</span><div>{% if route.use_domain_root %}Exact hostname{% else %}Wildcard <code>{{ route.wildcard }}</code>{% endif %} → <code>{{ route.origin }}</code></div></div>
+        <div><span>{{ route.hostname }}</span><div>Exact hostname → <code>{{ route.origin }}</code></div></div>
         <div><span>Local test</span><code>{{ route.local_test }}</code></div>
         {% endfor %}
       </div>

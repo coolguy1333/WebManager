@@ -493,6 +493,10 @@ class MeshHub:
                     runtime = self.app.extensions.get("runtime_manager")
                     if runtime is not None and runtime.nginx_binary:
                         runtime.apply_nginx_configs()
+                    # Its own tunnel route and DNS record, straight away.
+                    from . import cloudflare
+
+                    cloudflare.request_sync(self.app)
         except Exception:  # noqa: BLE001 - naming must never break polling
             self.app.logger.exception("Could not give %s its replica name", url)
 

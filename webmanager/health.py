@@ -216,33 +216,70 @@ def check_sign_in(inputs):
 
 
 def check_dns(inputs):
-    title = "Site addresses (DNS)"
-    base = inputs["base_domain"]
-    if not base:
-        return result(
-            "dns", title, WARN, "No base domain is set, so sites get plain port addresses instead of names.",
-            "Add a domain under Domains, or re-run setup.sh and enter one.",
-        )
-    probe = f"webmanager-check-{int(time.time()) % 100000}.{base}"
-    outcome = {}
+    """Every address WebManager answers on (sites, aliases, the dashboard,
+    replica addresses) has a DNS record of its own and, with Cloudflare set
+    up, its own tunnel route. No wildcard is needed or suggested."""
+    title = "Addresses (DNS and routes)"
+    names = sorted(set(inputs.get("served_hostnames") or ()))
+    routing = inputs.get("cloudflare")
+    if routing:
+        problems = []
+        for hostname in routing["wanted"]:
+            row = routing["rows"].get(hostname)
+            if row is None:
+                problems.append(f"{hostname} (not routed yet)")
+            elif row["kind"] == "tunnel_dns" and not (row["rule_ok"] and row["dns_ok"]):
+                missing = " and ".join(part for part, ok in (("DNS record", row["dns_ok"]),
+                                                             ("tunnel route", row["rule_ok"])) if not ok)
+                problems.append(f"{hostname} (no {missing})")
+            elif row["kind"] == "saas" and row["status"] != "live":
+                problems.append(f"{hostname} ({row['status'].replace('_', ' ')})")
+        for item in routing["no_dns"]:
+            problems.append(f"{item['hostname']} (a route in {item['tunnel']} with no DNS record)")
+        if problems:
+            return result(
+                "dns", title, WARN,
+                f"{len(problems)} address{'' if len(problems) == 1 else 'es'} can't be reached by name: "
+                + ", ".join(problems[:10]) + (f" and {len(problems) - 10} more" if len(problems) > 10 else "") + ".",
+                "Open System → Settings → Cloudflare: the routes report says what's missing and what to add; "
+                "Sync now makes WebManager's own routes again.",
+            )
+        return result("dns", title, OK, f"All {len(routing['wanted'])} addresses have their own DNS record and "
+                                         "tunnel route.")
+    if not names:
+        if not inputs["base_domain"]:
+            return result(
+                "dns", title, WARN, "No base domain is set, so sites get plain port addresses instead of names.",
+                "Add a domain under Domains, or re-run setup.sh and enter one.",
+            )
+        return result("dns", title, INFO, "No site addresses yet.")
+    resolved, lock = {}, threading.Lock()
 
-    def look():
+    def look(hostname):
         try:
-            outcome["addresses"] = {item[4][0] for item in socket.getaddrinfo(probe, None)}
-        except OSError as exc:
-            outcome["error"] = exc
+            found = bool(socket.getaddrinfo(hostname, None))
+        except (OSError, UnicodeError):
+            found = False
+        with lock:
+            resolved[hostname] = found
 
-    worker = threading.Thread(target=look, daemon=True)
-    worker.start()
-    worker.join(3)
-    if "addresses" in outcome:
-        return result("dns", title, OK, f"*.{base} resolves (to {', '.join(sorted(outcome['addresses'])[:3])}).")
-    return result(
-        "dns", title, WARN,
-        f"*.{base} doesn't resolve from this server, so new sites won't be reachable by name. "
-        "(Fine if you only use a Cloudflare Tunnel, which has its own routing.)",
-        f"Add a wildcard DNS record: *.{base} pointing at this server's address.",
-    )
+    checked = names[:40]
+    workers = [threading.Thread(target=look, args=(hostname,), daemon=True) for hostname in checked]
+    for worker in workers:
+        worker.start()
+    deadline = time.time() + 3
+    for worker in workers:
+        worker.join(max(0, deadline - time.time()))
+    missing = [hostname for hostname in checked if not resolved.get(hostname)]
+    if missing:
+        return result(
+            "dns", title, WARN,
+            f"{len(missing)} address{'' if len(missing) == 1 else 'es'} don't resolve from this server: "
+            + ", ".join(missing[:10]) + (f" and {len(missing) - 10} more" if len(missing) > 10 else "") + ".",
+            "Add a DNS record for each one (an A record to this server's address, or a CNAME to the dashboard's "
+            "address), or set up System → Settings → Cloudflare so WebManager makes them itself.",
+        )
+    return result("dns", title, OK, f"All {len(checked)} addresses resolve.")
 
 
 def check_updates(inputs):
@@ -361,6 +398,40 @@ def _is_ip(host):
         return False
 
 
+def _served_hostnames(database) -> list[str]:
+    """Every address WebManager answers on: sites and their aliases, the
+    dashboard's addresses and the replicas'."""
+    from . import server_aliases
+    from .domains import dashboard_hostnames
+
+    names = set()
+    try:
+        for site in database.execute("SELECT * FROM sites").fetchall():
+            names.update(name.lower() for name in site_hostnames(database, site))
+        names.update(name.lower() for name in dashboard_hostnames(database))
+        names.update(name.lower() for name in server_aliases.hostnames(database))
+    except Exception:  # noqa: BLE001 - a missing table must not hide every other check
+        pass
+    return sorted(name for name in names if name and not _is_ip(name))
+
+
+def _cloudflare_routing(database):
+    """What the Cloudflare routes say, when that's set up (else None)."""
+    from . import cloudflare
+
+    try:
+        if not cloudflare.enabled(database):
+            return None
+        rows = {row["hostname"].lower(): {"kind": row["kind"], "status": row["status"],
+                                          "rule_ok": bool(row["rule_ok"]), "dns_ok": bool(row["dns_ok"])}
+                for row in database.execute("SELECT * FROM cloudflare_routes")}
+        made = cloudflare.report(database) or {}
+        return {"wanted": sorted(cloudflare.desired_hostnames(database)), "rows": rows,
+                "no_dns": [item for item in made.get("no_dns", []) if item.get("state") != "added"]}
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def gather_inputs(request_host=""):
     """Everything the checks need, read on the request thread (database,
     config, caches) so the checks themselves can run in parallel threads."""
@@ -404,6 +475,8 @@ def gather_inputs(request_host=""):
         "unrestricted": not (app.config["GOOGLE_ALLOWED_DOMAINS"] or app.config["GOOGLE_ALLOWED_EMAILS"]),
         "request_host": (request_host or "").split(":")[0].lower(),
         "base_domain": base,
+        "served_hostnames": _served_hostnames(database),
+        "cloudflare": _cloudflare_routing(database),
         "update_status": update_status.read_update_status(),
         "updater_active": update_status.updater_active(),
         "auto_install": update_status.auto_install_enabled(),

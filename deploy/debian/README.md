@@ -37,24 +37,27 @@ This directory contains:
 | `webmanager.env` | Default production environment |
 | `nginx-dashboard.conf` | Dashboard reverse-proxy configuration |
 
-Setup also generates `/etc/nginx/sites-available/webmanager-sites` for wildcard
-deployment subdomains. Configure wildcard DNS and wildcard HTTPS coverage for
-the dashboard domain before publishing sites.
+Setup also generates `/etc/nginx/sites-available/webmanager-sites`, which sends
+every site address to the gateway (it serves only the exact hostnames
+WebManager stores). Each site address needs its own DNS record and HTTPS
+coverage; no wildcard is needed.
 
-For Cloudflare Tunnel, route both the dashboard hostname and a wildcard public
-hostname such as `*.webmanager.example.com` to `http://localhost:8080`.
-WebManager routes the shared tunnel traffic by hostname.
+For Cloudflare Tunnel, set up **System > Settings > Cloudflare** in WebManager:
+it gives the dashboard and every site, alias, domain root and replica address
+its own exact route to `http://localhost:8080` and its own proxied DNS record,
+as soon as the address appears. WebManager routes the shared tunnel traffic by
+hostname.
 
 After installation, super administrators can add more deployment domains from
-**Domains** (under Administration). The page shows the Cloudflare Tunnel hostname, origin,
-wildcard DNS record, and verification command required for each domain. No
+**Domains** (under Administration). The page shows the Cloudflare Tunnel hostnames, origin,
+DNS records and verification command for each domain (made automatically with
+Cloudflare routing set up). No
 additional root-owned Nginx edit is needed. Super administrators can also keep
 an exact-and-subdomain blocklist there to prevent selected domains from being
 used for new assignments.
 
-Sites may use either a subdomain or the domain root. Root hosting requires an
-additional Cloudflare Tunnel published hostname and proxied DNS record for the
-zone apex; the wildcard record alone does not match it.
+Sites may use either a subdomain or the domain root. Each address, the zone apex
+included, has its own Cloudflare Tunnel route and proxied DNS record.
 
 Interactive `setup.sh` asks for the initial deployment domain and stores it as
 the default. Reinstalls preserve the configured value.
