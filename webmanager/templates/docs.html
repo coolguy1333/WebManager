@@ -472,7 +472,7 @@
     <ul>
       <li><strong>Health</strong>: checks that say what to do about anything wrong, plus CPU, memory and disk.</li>
       <li><strong>Updates</strong>: install WebManager updates, or let them install by themselves. In a group of servers the primary goes first, then each replica in turn.</li>
-      <li><strong>Servers</strong>: other servers in the group, replication, promoting a replica, and <strong>Sync status</strong>.</li>
+      <li><strong>Servers</strong>: other servers in the group, replication, promoting a replica, and <strong>Sync status</strong>. Each replica's name (<code>replica1.</code> the dashboard domain…) shows next to it; a name is released once its address is this server, reports as a primary, or hasn't reported as a replica for 7 days.</li>
       <li><strong>Settings</strong>: who may sign in, cookies, http/https for sites, backups, app limits and more.</li>
       <li><strong>Backups</strong>, <strong>Site updates</strong>, <strong>App hosting</strong>, <strong>Logs</strong> (every change and who made it) and <strong>Notifications</strong>: a Discord, Slack, ntfy or any webhook address gets a message with the facts (which site, the problem, since when, the container's state for an app, the failed commit or the error), and links into WebManager when its address is set there. Other webhooks get JSON with <code>title</code>, <code>text</code>, <code>level</code>, <code>server</code>, <code>content</code>, plus <code>event</code>, <code>time</code>, <code>role</code>, <code>version</code>, <code>details</code> and <code>link</code>.</li>
     </ul>

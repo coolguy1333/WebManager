@@ -189,6 +189,7 @@ class Watchdog:
                 self._retry_failed_apps(database, runtime)
                 self._watch_sources(database)
                 self._prune_unverified_domains(database)
+                self._release_replica_names(database)
             self._watch_program_update()
             self._watch_disk()
             self._watch_failover()
@@ -211,6 +212,37 @@ class Watchdog:
                                        "Not verified within 7 days: " + ", ".join(removed), ok=True)
         except Exception:  # noqa: BLE001 - never stop the watchdog round
             self.app.logger.exception("Could not remove unverified domains")
+
+    def _release_replica_names(self, database):
+        """Release replica numbers whose address isn't a replica any more
+        (this server, a server that now reports as primary, or one silent for
+        server_aliases.STALE_DAYS days), then stop passing their names on and
+        remove the Cloudflare routes WebManager made for them."""
+        from . import cloudflare, server_aliases
+
+        if self._is_replica:
+            return
+        hub = self.app.extensions.get("mesh_hub")
+        try:
+            released = server_aliases.prune(database, hub.roles() if hub is not None else {})
+        except Exception:  # noqa: BLE001 - never stop the watchdog round
+            self.app.logger.exception("Could not release replica names")
+            return
+        if not released:
+            return
+        domain = server_aliases.base_domain(database) or "<dashboard domain>"
+        for number, url, reason in released:
+            if hub is not None:
+                hub._named.discard(url)
+            activity.record_system(self.app, "Released a replica name",
+                                   f"{server_aliases.PREFIX}{number}.{domain} ({url}): {reason}.", ok=True)
+        runtime = self.app.extensions.get("runtime_manager")
+        if runtime is not None and runtime.nginx_binary:
+            try:
+                runtime.apply_nginx_configs()
+            except Exception:  # noqa: BLE001
+                self.app.logger.exception("Web server not refreshed after releasing replica names")
+        cloudflare.request_sync(self.app)
 
     def _retry_failed_apps(self, database, runtime):
         """Start apps that failed to start again, with a growing delay, so a

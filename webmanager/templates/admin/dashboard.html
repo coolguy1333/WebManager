@@ -566,7 +566,8 @@
       <div class="site-name" role="cell">
         {% set peer_link = peer_links.get(peer.url, peer.url) %}
         <a href="{{ peer_link }}" target="_blank" rel="noopener noreferrer">{{ peer.hostname }}{{ ui.icon('external', 12) }}</a>
-        <small>{% if peer_link != peer.url %}{{ peer_link.split('://', 1)[1] }} · {% endif %}{{ peer.url }}</small>
+        {% if peer_link != peer.url %}<span class="badge badge-info" data-replica-name title="Its replica name">{{ peer_link.split('://', 1)[1] }}</span>{% endif %}
+        <small>{{ peer.url }}{% if peer.role %} · {{ peer.role }}{% endif %}</small>
         {% if peer.removable %}
         <form method="post" action="{{ url_for('admin.remove_server') }}" data-confirm="Stop tracking {{ peer.url }}? It keeps running; it just leaves this list.">
           {{ ui.csrf() }}<input type="hidden" name="url" value="{{ peer.url }}">
@@ -688,7 +689,23 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
       </form>
     </div>
     {% endif %}
-  </section>
+    {% if replica_names %}
+  <div class="card mt-16" data-replica-names>
+    <div class="card-body stack">
+      <h3>Replica names</h3>
+      <p class="hint">Each replica gets a name under the dashboard domain, routed through the primary. A name is released when its address is this server, now reports as a primary, or hasn't reported as a replica for 7 days.</p>
+      <ul class="plain-list cf-list">
+        {% for item in replica_names %}
+        <li data-replica-number="{{ item.number }}">
+          <div class="cf-head"><code>{{ item.hostname or ("replica" ~ item.number) }}</code> <span class="faint">→</span> <strong>{{ item.server }}</strong>{% if item.role %} <span class="badge">{{ item.role }}</span>{% endif %}</div>
+          <div class="hint">{{ item.url }}{% if item.last_seen_at %} · last reported as a replica {{ item.last_seen_at|ago }}{% endif %}{% if item.releases %} · released {{ item.releases if item.releases.startswith("in ") else "next minute: " ~ item.releases }}{% endif %}</div>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+  </div>
+  {% endif %}
+</section>
 </section>
 </div>
 
@@ -974,7 +991,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
   {% else %}
   <p class="hint">From the {{ "Test" if report.source == "test" else "sync" }} {{ report.at|ago }}. Service: <code>{{ report.service }}</code>. Tunnel CNAME target: <code>{{ report.target }}</code>.</p>
   {% if report.paused %}
-  <div class="alert warning" data-cloudflare-paused>{{ ui.icon('alert') }}<div class="alert-body"><strong>WebManager isn't changing the tunnel or DNS yet.</strong> Your own routes for WebManager's addresses use <code>{{ report.paused }}</code>, but the Service setting is <code>{{ report.service }}</code>. Changing WebManager's routes to the setting could take working addresses down, so it waits. If <code>{{ report.paused }}</code> is how cloudflared reaches WebManager, set Service to it and press Sync now.</div></div>
+  <div class="alert warning" data-cloudflare-paused>{{ ui.icon('alert') }}<div class="alert-body"><strong>WebManager isn't changing existing routes yet.</strong> Your own routes for WebManager's addresses use <code>{{ report.paused }}</code>, but the Service setting is <code>{{ report.service }}</code>. Changing routes that work today to the setting could take them down, so it waits; addresses nothing routes yet still get their route and DNS record. If <code>{{ report.paused }}</code> is how cloudflared reaches WebManager, set Service to it and press Sync now.</div></div>
   {% endif %}
   {% if report.local %}
   <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">The tunnel is managed locally (a config file), so WebManager can't change its routes. Add the routes listed under "Routes you must add yourself", or migrate the tunnel to the dashboard.</div></div>
