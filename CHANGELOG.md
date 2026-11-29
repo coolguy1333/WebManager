@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.14.0](https://github.com/coolguy1333/WebManager/compare/v2.13.0...v2.14.0) (2026-11-29)
+
+
+### Features
+
+* add a built-in mail server ([fd28d45](https://github.com/coolguy1333/WebManager/commit/fd28d45129f4e56db8cdd78a63421bc2e64579bb))
+* add a feedback form with email copies, replies and status emails ([3b61658](https://github.com/coolguy1333/WebManager/commit/3b61658c965556200cead2176ae96d7fe4381068))
+
 ## [2.13.0](https://github.com/coolguy1333/WebManager/compare/v2.12.0...v2.13.0) (2026-11-29)
 
 

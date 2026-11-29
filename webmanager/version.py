@@ -2,4 +2,4 @@
 bumps it (see the annotation below) when its release PR is merged, from the
 conventional-commit messages on main (fix: patch, feat: minor, feat!: major)."""
 
-VERSION = "2.13.0"  # x-release-please-version
+VERSION = "2.14.0"  # x-release-please-version
