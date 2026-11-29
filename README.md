@@ -197,7 +197,7 @@ Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
 - Google OpenID Connect sign-in
 - Optional Google Workspace domain and email allowlists
 - A built-in mail server (sends straight to recipients' mail servers, DKIM-signed, queued and retried, with the SPF/DKIM/DMARC records shown, checked and added in Cloudflare), or any SMTP server
-- A footer on every page with Feedback, Docs, the version, a contact address (System > Settings > Email; the Send from address by default) and the license (`/license`)
+- A footer on every page with Feedback, Docs, a contact address (System > Settings > Email; the Send from address by default), the version (it links to the project on GitHub) and the copyright notice; the full license is at `/license`
 - A feedback form for everyone, with a copy emailed to the sender, an inbox where super admins (and teams with "Answer feedback") reply and set the status, and an email to the sender for every reply and status change
 
 ## Requirements
@@ -849,7 +849,7 @@ If this server is part of a [mesh](#multi-server-mesh-optional), run this comman
 
 ### Feedback
 
-Everyone signed in has **Feedback** in the sidebar: what kind it is
+Everyone signed in has **Feedback** at the bottom of every page: what kind it is
 (something's broken, an idea, a question, something else), a subject, the
 message, optionally which of their sites it's about and how easy WebManager is
 to use (1 to 5). With email set up (**System > Settings > Email**) the sender

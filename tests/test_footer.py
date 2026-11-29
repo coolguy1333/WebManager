@@ -1,5 +1,6 @@
-"""Every page ends with Feedback, Docs, the version, a contact address and
-the license; and signing out works from a phone."""
+"""Every page ends with Feedback, Docs, a contact address, the version
+(linking to the project on GitHub) and the copyright notice; Feedback and
+Docs are only there, not in the sidebar; and signing out works from a phone."""
 
 import re
 import unittest
@@ -24,16 +25,27 @@ class FooterTests(AccountsBase):
                 footer = self.footer(path)
                 self.assertIn('href="/feedback"', footer)
                 self.assertIn('href="/docs"', footer)
-                self.assertIn('href="/license"', footer)
-                self.assertIn(f"WebManager {version.VERSION}", footer)
+                self.assertNotIn("/license", footer)
+                self.assertIn(f'<a href="https://github.com/coolguy1333/WebManager" rel="noopener" '
+                              f'data-version-link>WebManager {version.VERSION}</a>', footer)
                 self.assertIn("© 2026 Lawson Fingland", footer)
                 self.assertNotIn("&lt;", footer)
 
     def test_signed_out_pages_have_it_without_the_signed_in_links(self):
         footer = self.footer("/auth/login")
-        self.assertIn('href="/license"', footer)
+        self.assertNotIn("/license", footer)
+        self.assertIn('href="https://github.com/coolguy1333/WebManager"', footer)
         self.assertIn(f"WebManager {version.VERSION}", footer)
         self.assertNotIn('href="/feedback"', footer)
+
+    def test_feedback_and_docs_are_not_in_the_sidebar(self):
+        self.login_user(self.admin)
+        page = self.client.get("/").get_data(as_text=True)
+        sidebar = re.search(r'<aside class="sidebar".*?</aside>', page, re.S).group(0)
+        self.assertNotIn('href="/feedback"', sidebar)
+        self.assertNotIn('href="/docs"', sidebar)
+        self.assertNotIn("<span>Feedback</span>", page)
+        self.assertNotIn("<span>Docs</span>", page)
 
     def test_the_contact_address(self):
         self.login_user(self.admin)
