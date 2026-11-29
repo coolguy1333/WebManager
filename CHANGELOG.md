@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.0](https://github.com/coolguy1333/WebManager/compare/v2.6.0...v2.7.0) (2026-11-29)
+
+
+### Features
+
+* notifications carry the details ([#44](https://github.com/coolguy1333/WebManager/issues/44)) ([9058bbe](https://github.com/coolguy1333/WebManager/commit/9058bbe68b556068a89d7a4c1330358202b3d9ab))
+
 ## [2.6.0](https://github.com/coolguy1333/WebManager/compare/v2.5.0...v2.6.0) (2026-11-28)
 
 
