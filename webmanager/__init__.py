@@ -9,7 +9,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import (
     accounts, activity, admin, auth, backups, config_sync, data_replication, db, deployments, domains, github, hooks, mesh, sharing,
-    notifications, replication, status_api, watchdog,
+    cloudflare, notifications, replication, status_api, watchdog,
 )
 from .data_replication import DataReplicationManager
 from .repository_refresh import RepositoryRefreshManager
@@ -248,6 +248,16 @@ def create_app(test_config=None):
     app.extensions["config_sync_manager"] = config_sync_manager
     replication.register_write_forwarding(app)
 
+    @app.after_request
+    def _cloudflare_follows_changes(response):
+        """A saved change to sites, aliases or domains: ask the Cloudflare
+        worker to sync soon (it never makes the request wait)."""
+        if request.method == "POST" and response.status_code < 400 and request.blueprint in (
+            "deployments", "admin"
+        ):
+            cloudflare.request_sync(app)
+        return response
+
     @app.template_filter("ago")
     def relative_time(value):
         """Render stored UTC timestamps ("YYYY-MM-DD HH:MM:SS") as relative text."""
@@ -390,6 +400,7 @@ def create_app(test_config=None):
     app.extensions["backup_scheduler"] = backups.BackupScheduler(app)
     app.extensions["watchdog"] = watchdog.Watchdog(app)
     app.extensions["status_feed"] = status_api.StatusFeed(app)
+    app.extensions["cloudflare_worker"] = cloudflare.Worker(app)
     mesh_hub = mesh.MeshHub(app, peer_urls, app.config["MESH_TOKEN"])
     for saved_url in mesh.load_saved_peers(app):
         # Servers added on the System page or that registered themselves.
@@ -433,6 +444,9 @@ def create_app(test_config=None):
             app.extensions["backup_scheduler"].start()
         if app.config["WATCHDOG_ENABLED"]:
             app.extensions["watchdog"].start()
+        # Routes domains through Cloudflare when that's set up (it checks
+        # each round, and does nothing on a replica).
+        app.extensions["cloudflare_worker"].start()
         # Analytics reads from running totals kept by this thread.
         from .analytics import keep_index_fresh
 

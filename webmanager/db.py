@@ -284,6 +284,9 @@ def migrate_structure(database, local_defaults=False):
     from . import accounts
 
     accounts.ensure_columns(database)
+    from . import cloudflare
+
+    cloudflare.ensure_tables(database)
     if local_defaults:
         _migrate_domains(database)
         _migrate_dashboard_domains(database)

@@ -128,11 +128,14 @@
           <ol class="plain-steps mt-16">
             <li>At your DNS provider, add a <strong>CNAME</strong> record for <code>{{ domain.name }}</code> pointing to <code>{{ point_to or "this server's address (ask an administrator)" }}</code>. If your provider doesn't allow a CNAME on a bare domain, use its <em>ALIAS</em>, <em>ANAME</em> or <em>CNAME flattening</em> record instead.</li>
             <li>For addresses like <code>blog.{{ domain.name }}</code>, also add a CNAME for <code>*.{{ domain.name }}</code> to the same place.</li>
-            <li>If this server is behind Cloudflare Tunnel or another proxy, ask an administrator to route <code>{{ domain.name }}</code> and <code>*.{{ domain.name }}</code> to it.</li>
+            {% if cloudflare_on %}<li>Once it's verified, each address your sites use on it is routed through Cloudflare by itself; its state shows here.</li>{% else %}<li>If this server is behind Cloudflare Tunnel or another proxy, ask an administrator to route <code>{{ domain.name }}</code> and <code>*.{{ domain.name }}</code> to it.</li>{% endif %}
             <li>Choose <strong>{{ domain.name }}</strong> as the address when you deploy, or in a site's Settings.</li>
           </ol>
         </details>
         {% if domain.sites %}<p class="hint">Used by: {% for site in domain.sites %}<a href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ site.name }}</a>{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+        {% if cloudflare_on and domain.verified_at %}
+        {% if domain.routes %}<p class="faint">Routing through Cloudflare:</p>{{ ui.cloudflare_routes(domain.routes) }}{% elif domain.sites %}<p class="hint">Routing through Cloudflare starts within a minute.</p>{% endif %}
+        {% endif %}
         {% endif %}
         <div class="actions">
           <form method="post" action="{{ url_for('deployments.remove_own_domain', domain_id=domain.id) }}" data-confirm="Remove {{ domain.name }}? {{ domain.removal_warning }}">

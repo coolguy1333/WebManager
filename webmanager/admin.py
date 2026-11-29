@@ -381,6 +381,7 @@ def dashboard():
         join_address=request.host_url.rstrip("/"),
         replication=(_replication_status() if active_section == "updates" else None),
         github_app=(_github_app_view(get_db()) if active_section == "updates" and super_admin else None),
+        cloudflare_view=(_cloudflare_view(get_db()) if active_section == "updates" and super_admin else None),
         signin=(_signin_view(get_db()) if active_section == "updates" and super_admin else None),
         sync_status=(
             {"rows": config_sync.status_rows(current_app), "per_server": config_sync.PER_SERVER}
@@ -425,6 +426,9 @@ def domains_dashboard():
         ORDER BY is_primary DESC, name COLLATE NOCASE
         """
     ).fetchall()
+    from . import cloudflare
+
+    cloudflare_on = cloudflare.enabled(database)
     chosen = {}
     for row in database.execute(
         """
@@ -451,6 +455,7 @@ def domains_dashboard():
             "chosen_group_ids": chosen.get(domain["id"], {}).get("group_ids", set()),
             "chosen_group_names": chosen.get(domain["id"], {}).get("group_names", []),
             "chosen_people": chosen.get(domain["id"], {}).get("people", []),
+            "routes": cloudflare.routes_for_domain(database, domain["id"]) if cloudflare_on else [],
         }
         for domain in domain_rows
     ]
@@ -460,6 +465,7 @@ def domains_dashboard():
         active_section="domains",
         domains=domains,
         access_choices=ACCESS_CHOICES,
+        cloudflare_on=cloudflare_on,
         groups=database.execute("SELECT id, name FROM groups ORDER BY name COLLATE NOCASE").fetchall(),
         dashboard_domains=dashboard_domain_rows,
         blocked_domains=sorted(blocked),
@@ -1540,6 +1546,66 @@ def test_mail():
     else:
         flash(f"Sent a test email to {g.user['email']}.", "success")
     return _settings_back("email")
+
+
+def _cloudflare_view(database):
+    from . import cloudflare
+
+    return {"settings": cloudflare.settings(database), "enabled": cloudflare.enabled(database),
+            "summary": cloudflare.summary(database)}
+
+
+@bp.post("/cloudflare")
+@login_required
+def cloudflare_settings():
+    """Super admins: routing domains through Cloudflare."""
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    from . import cloudflare
+
+    database = get_db()
+    try:
+        on = cloudflare.save_settings(database, request.form)
+    except ValueError as exc:
+        database.rollback()
+        flash(str(exc), "error")
+    else:
+        database.commit()
+        if on:
+            cloudflare.request_sync(current_app)  # routes the domains that already exist
+        flash("Cloudflare settings saved. Domains are routed in the background; press Test to check access."
+              if on else "Cloudflare routing is turned off. Routes already made stay in Cloudflare.", "success")
+    return redirect(url_for("admin.dashboard", section="updates") + "#cloudflare")
+
+
+@bp.post("/cloudflare/test")
+@login_required
+def cloudflare_test():
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    from . import cloudflare
+
+    for level, message in cloudflare.test(get_db()):
+        flash(message, {"ok": "success", "warning": "warning"}.get(level, "error"))
+    return redirect(url_for("admin.dashboard", section="updates") + "#cloudflare")
+
+
+@bp.post("/cloudflare/sync")
+@login_required
+def cloudflare_sync():
+    validate_csrf()
+    if not is_admin():
+        abort(403)
+    from . import cloudflare
+
+    if not cloudflare.enabled(get_db()):
+        flash("Set up Cloudflare first.", "error")
+    else:
+        cloudflare.request_sync(current_app)
+        flash("Syncing with Cloudflare in the background. Refresh in a minute to see each route's state.", "success")
+    return redirect(url_for("admin.dashboard", section="updates") + "#cloudflare")
 
 
 def _github_app_view(database):
