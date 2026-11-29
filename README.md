@@ -197,6 +197,7 @@ Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
 - Google OpenID Connect sign-in
 - Optional Google Workspace domain and email allowlists
 - A built-in mail server (sends straight to recipients' mail servers, DKIM-signed, queued and retried, with the SPF/DKIM/DMARC records shown, checked and added in Cloudflare), or any SMTP server
+- A footer on every page with Feedback, Docs, the version, a contact address (System > Settings > Email; the Send from address by default) and the license (`/license`)
 - A feedback form for everyone, with a copy emailed to the sender, an inbox where super admins (and teams with "Answer feedback") reply and set the status, and an email to the sender for every reply and status change
 
 ## Requirements
