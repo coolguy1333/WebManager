@@ -1992,6 +1992,15 @@ memory limit, last error and whether a restart was started.
   `primary_down`, `primary_back`, `two_primaries`, `disk_low`,
   `backup_failed`.
 
+**Your own notifications.** Everyone can also set their own webhook under
+**Your account → Notifications** (same formats, with Send a test). It gets the
+messages about their own sites, apps and sources only: a site going down or
+coming back, and source updates that failed or are waiting. When several of
+their sites go down at once they get one message listing just theirs. For
+people who aren't super admins the address must be public: names that resolve
+to this server or a private network (10.x, 192.168.x, 127.x, link-local, …)
+are refused when saved and checked again before each message.
+
 Set **WebManager's address** next to the webhook to get `link`s straight to the
 site, Sources or System section; without it, messages have no link. Values
 never include app variables, tokens or repository addresses; credentials,

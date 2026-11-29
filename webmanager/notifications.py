@@ -2,8 +2,14 @@
 failed, a backup couldn't be made. Each message carries the facts (which site,
 what went wrong, since when) so the reader doesn't have to open WebManager.
 
-One webhook address, set on the System page, in the shape its service
-expects (chosen by the address):
+The server's webhook, set on the System page, gets everything. Each person
+can also set their own webhook on Your account and gets the messages about
+their own sites, apps and sources there (a site's owner; a source's owner).
+A person's webhook must be a public address: the server never posts to its
+own network for someone who isn't a super admin.
+
+Each address gets the message in the shape its service expects (chosen by the
+address):
 
 - Discord: an embed (title, description, colour by level, the details as
   fields, time, a footer naming the server, its role and WebManager's
@@ -21,6 +27,7 @@ terminal codes, and long errors are cut.
 """
 
 import http.client
+import ipaddress
 import json
 import re
 import socket
@@ -62,6 +69,39 @@ def validate_url(value: str) -> str:
         raise ValueError("Put any token in the address's path, not before an @.")
     if len(url) > 1000:
         raise ValueError("That address is too long.")
+    return url
+
+
+def check_public(url: str):
+    """Refuse a webhook address that points at this server or a private
+    network (for people who aren't super admins). Raises ValueError."""
+    host = (urlsplit(url).hostname or "").strip("[]").lower()
+    if not host or host == "localhost" or host.endswith(".localhost"):
+        raise ValueError("Use a public webhook address, not this server.")
+    try:
+        addresses = {info[4][0] for info in socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)}
+    except (socket.gaierror, UnicodeError, OSError):
+        raise ValueError("That webhook's host name could not be found.") from None
+    for address in addresses:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if not ip.is_global:
+            raise ValueError("That webhook address is on a private network. Use a public address "
+                             "(like a Discord, Slack or ntfy.sh webhook).")
+
+
+def user_url(database, user_id) -> str:
+    row = database.execute("SELECT notify_webhook_url, is_active FROM users WHERE id = ?", (user_id,)).fetchone()
+    return (row["notify_webhook_url"] or "") if row is not None and row["is_active"] else ""
+
+
+def save_user_url(database, user, value: str) -> str:
+    """Store someone's own webhook (blank turns it off). Raises ValueError."""
+    url = validate_url(value)
+    if url and not user["is_admin"]:
+        check_public(url)
+    database.execute("UPDATE users SET notify_webhook_url = ? WHERE id = ?", (url or None, user["id"]))
     return url
 
 
@@ -271,18 +311,41 @@ class Notifier:
         except Exception:  # noqa: BLE001
             return None
 
-    def send(self, *args, **kwargs):
-        """Queue a message; returns at once. Does nothing when no webhook is
-        set. send(event, title, text, level, details=None, link=None), or the
-        old send(title, text, level)."""
-        url = self.url()
-        if not url:
-            return
+    def send(self, *args, owners=(), admin: bool = True, **kwargs):
+        """Queue a message; returns at once. send(event, title, text, level,
+        details=None, link=None), or the old send(title, text, level). It goes
+        to the server's webhook (unless ``admin`` is False) and to the own
+        webhook of each person in ``owners`` (once per address)."""
         message = _normalize(args, kwargs)
+        targets = []
+        server_url = self.url() if admin else ""
+        if server_url:
+            targets.append((server_url, False))
+        if owners:
+            try:
+                with self.app.app_context():
+                    database = get_db()
+                    for user_id in dict.fromkeys(owner for owner in owners if owner):
+                        url = user_url(database, user_id)
+                        if url and url not in (target for target, _ in targets):
+                            row = database.execute("SELECT is_admin FROM users WHERE id = ?", (user_id,)).fetchone()
+                            targets.append((url, not (row and row["is_admin"])))
+            except Exception:  # noqa: BLE001 - never stop the server's own message
+                self.app.logger.exception("Could not look up people's webhooks")
+        if not targets:
+            return
 
         def worker():
-            delivered, outcome = deliver(url, app=self.app, **message)
-            if not delivered:
-                self.app.logger.warning("Notification %r was not delivered: %s", message["title"], outcome)
+            for url, must_be_public in targets:
+                if must_be_public:
+                    try:
+                        check_public(url)  # again: its DNS may point somewhere else now
+                    except ValueError as exc:
+                        self.app.logger.warning("Notification %r not sent to a person's webhook: %s",
+                                                message["title"], exc)
+                        continue
+                delivered, outcome = deliver(url, app=self.app, **message)
+                if not delivered:
+                    self.app.logger.warning("Notification %r was not delivered: %s", message["title"], outcome)
 
         threading.Thread(target=worker, name="webmanager-notify", daemon=True).start()

@@ -52,7 +52,7 @@
         <div><span class="faint">Websites</span><ul><li><a href="#static-folders">How the folder is found</a></li><li><a href="#static-serving">How files are served</a></li><li><a href="#example-static">Example website</a></li></ul></div>
         {% if apps_enabled %}<div><span class="faint">Apps</span><ul><li><a href="#apps">What an app needs</a></li><li><a href="#manifest">webmanager.json</a></li><li><a href="#app-env">Variables and secrets</a></li><li><a href="#app-data">The /data folder</a></li><li><a href="#app-running">How apps run and update</a></li><li><a href="#app-logs">Logs</a></li><li><a href="#app-limits">Memory, CPU and limits</a></li><li><a href="#example-node">Example Node app</a></li><li><a href="#example-python">Example Python app</a></li></ul></div>{% endif %}
         <div><span class="faint">Updates and addresses</span><ul><li><a href="#updates">New commits and auto-deploy</a></li><li><a href="#deploy-hooks">Deploy on push</a></li><li><a href="#sites">Addresses</a></li><li><a href="#own-domains">Your own domains</a></li></ul></div>
-        <div><span class="faint">More</span><ul><li><a href="#analytics">Visitors</a></li><li><a href="#sharing">Sharing and teams</a></li><li><a href="#troubleshooting">Troubleshooting</a></li>{% if super_admin %}<li><a href="#people">Running the server</a></li>{% endif %}</ul></div>
+        <div><span class="faint">More</span><ul><li><a href="#analytics">Visitors</a></li><li><a href="#notifications">Notifications</a></li><li><a href="#sharing">Sharing and teams</a></li><li><a href="#troubleshooting">Troubleshooting</a></li>{% if super_admin %}<li><a href="#people">Running the server</a></li>{% endif %}</ul></div>
       </div>
     </div>
   </nav>
@@ -361,6 +361,17 @@
 
   {% call topic("analytics", "See who visits", "activity") %}
     <p><a href="{{ url_for('deployments.analytics') }}">Analytics</a> shows visits, visitors, popular pages and errors for the sites you can see, over 7, 30 or 90 days. Each site's own page shows its last 30 days and its uptime.</p>
+  {% endcall %}
+
+  {% call topic("notifications", "Get told when something breaks", "alert") %}
+    <p>On <a href="{{ url_for('deployments.account') }}#notifications">Your account</a>, paste a webhook address and press <strong>Save</strong>, then <strong>Send a test</strong>. You get a message when one of your sites or apps stops answering or comes back, or an update of one of your sources fails or is waiting for approval, with the details: the address, the problem, since when, and for an app the container's state and whether it ran out of memory.</p>
+    <ul>
+      <li><strong>Discord</strong>: channel settings → <em>Integrations</em> → <em>Webhooks</em> → <em>New webhook</em> → <em>Copy URL</em>.</li>
+      <li><strong>Slack</strong>: an incoming webhook address.</li>
+      <li><strong>ntfy</strong>: a topic address, like <code>https://ntfy.sh/your-own-long-topic</code>, then subscribe to it in the ntfy app.</li>
+      <li>Anything else gets JSON with <code>title</code>, <code>text</code>, <code>level</code>, <code>event</code>, <code>details</code> and <code>link</code>.</li>
+    </ul>
+    <p>The address must be public (not one on this server's own network). Leave it empty to stop the messages.</p>
   {% endcall %}
 
   {% call topic("sharing", "Share a site, and teams", "users") %}

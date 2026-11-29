@@ -20,6 +20,7 @@ SELF_SERVICE = {
     "deployments.account", "auth.logout", "deployments.inspect_repository",
     "deployments.dashboard", "deployments.docs", "deployments.new_site", "deployments.analytics",
     "deployments.test_source", "deployments.add_own_domain",
+    "deployments.save_own_notifications", "deployments.test_own_notification",
     "github.connect", "github.callback", "github.disconnect", "github.repositories",
     "sharing.teams", "sharing.create_team",
     "accounts.change_password",
