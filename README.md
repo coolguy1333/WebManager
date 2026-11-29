@@ -190,6 +190,7 @@ Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
 - Health endpoint for monitoring
 - Google OpenID Connect sign-in
 - Optional Google Workspace domain and email allowlists
+- A feedback form for everyone, with a copy emailed to the sender, an inbox where super admins (and teams with "Answer feedback") reply and set the status, and an email to the sender for every reply and status change
 
 ## Requirements
 
@@ -772,6 +773,24 @@ sudo -u webmanager env \
 At the next matching Google sign-in, the old user record is upgraded in place. Its repositories, deployments, ports, and configurations remain attached to the same user ID.
 
 If this server is part of a [mesh](#multi-server-mesh-optional), run this command on the **primary** only — a replica's database is overwritten by the next sync, so a row created directly on a replica would simply disappear.
+
+### Feedback
+
+Everyone signed in has **Feedback** in the sidebar: what kind it is
+(something's broken, an idea, a question, something else), a subject, the
+message, optionally which of their sites it's about and how easy WebManager is
+to use (1 to 5). With email set up (**System > Settings > Email**) the sender
+gets a copy of everything they sent, with a link to the conversation.
+
+Super admins, and anyone in an administrators' team with the **Answer
+feedback** permission, see everyone's feedback under **Feedback → Inbox**
+(Waiting for a reply, Answered, Closed, All). Replying marks it Answered and
+emails the sender the reply; changing the status emails them too. The sender
+can reply back (it's then waiting for a reply again) or mark it solved. The
+people who answer feedback get an email about new feedback and replies; each
+can turn that off in the inbox. Nobody else can see someone's feedback, at
+most 10 can be sent per hour, emails go out in the background (a mail problem
+never loses feedback), and deleting an account deletes its feedback.
 
 ## Deploy a website
 

@@ -287,6 +287,9 @@ def migrate_structure(database, local_defaults=False):
     from . import cloudflare
 
     cloudflare.ensure_tables(database)
+    from . import feedback
+
+    feedback.ensure_tables(database)
     if local_defaults:
         _migrate_domains(database)
         _migrate_dashboard_domains(database)
@@ -370,6 +373,11 @@ def _seed_permissions(database):
             "apps.host",
             "Host apps",
             "Deploy apps that run their own server code in containers on this server.",
+        ),
+        (
+            "feedback.manage",
+            "Answer feedback",
+            "Read everyone's feedback, reply to it and set its status.",
         ),
     )
     database.executemany(

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>Feedback</h1>
+    <p>Tell us what's broken, what you'd like, or ask a question. Someone who looks after WebManager answers here{% if mail %}, and you get a copy of what you send and every reply by email{% endif %}.</p>
+  </div>
+  {% if can_answer %}<div class="actions"><a class="btn" href="{{ url_for('feedback.inbox') }}">{{ ui.icon('mail', 14) }}Inbox{% if waiting %} <span class="badge badge-warning">{{ waiting }} waiting</span>{% endif %}</a></div>{% endif %}
+</header>
+
+<div class="account-page">
+  <section class="card" id="send">
+    <div class="card-header"><div><h2>Send feedback</h2></div></div>
+    <form class="card-body stack" method="post" action="{{ url_for('feedback.submit') }}" data-loading data-feedback-form>
+      {{ ui.csrf() }}
+      <fieldset class="stack feedback-kinds">
+        <legend class="faint">What is it?</legend>
+        <div class="form-row">
+          {% for value, label in categories.items() %}
+          <label class="check plain"><input type="radio" name="category" value="{{ value }}" required {% if form.category == value %}checked{% endif %}><span>{{ label }}</span></label>
+          {% endfor %}
+        </div>
+      </fieldset>
+      <label class="field"><span>Subject</span><input name="subject" value="{{ form.subject or '' }}" required minlength="3" maxlength="{{ subject_max }}" placeholder="In a few words"></label>
+      <label class="field"><span>Message</span><textarea name="message" rows="6" required maxlength="{{ message_max }}" placeholder="What happened, what you expected, or what you'd like">{{ form.message or '' }}</textarea></label>
+      <div class="form-row">
+        <label class="field grow"><span>Which site? <span class="hint">optional</span></span>
+          <select name="site_id"><option value="">None in particular</option>{% for site in sites %}<option value="{{ site.id }}" {% if form.site_id == site.id|string %}selected{% endif %}>{{ site.name }}</option>{% endfor %}</select>
+        </label>
+        <label class="field grow"><span>How easy is WebManager to use? <span class="hint">optional</span></span>
+          <select name="rating"><option value="">Rather not say</option>{% for value, label in ratings.items() %}<option value="{{ value }}" {% if form.rating == value|string %}selected{% endif %}>{{ value }} · {{ label }}</option>{% endfor %}</select>
+        </label>
+      </div>
+      <div class="actions"><button class="btn btn-primary" type="submit" data-loading-text="Sending…">{{ ui.icon('mail', 14) }}Send feedback</button></div>
+    </form>
+  </section>
+
+  <section class="card" id="yours">
+    <div class="card-header"><div><h2>Your feedback</h2></div></div>
+    <div class="card-body">
+      <ul class="plain-list feedback-list" data-feedback-mine>
+        {% for item in mine %}
+        <li>
+          <a href="{{ url_for('feedback.view', feedback_id=item.id) }}"><strong>{{ item.subject }}</strong></a>
+          <span class="badge {{ {'open': 'badge-warning', 'answered': 'badge-success'}.get(item.status, '') }}">{{ statuses[item.status] }}</span>
+          <div class="hint">{{ categories[item.category] }} · {{ item.messages }} message{{ "" if item.messages == 1 else "s" }} · updated {{ item.updated_at|ago }}</div>
+        </li>
+        {% else %}<li class="hint">Nothing yet.</li>{% endfor %}
+      </ul>
+    </div>
+  </section>
+</div>
+{% endblock %}

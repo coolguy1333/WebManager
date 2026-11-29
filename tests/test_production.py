@@ -81,7 +81,8 @@ class ActivityTests(Fixture):
     def test_every_action_in_the_dashboard_has_a_plain_name(self):
         endpoints = {
             rule.endpoint for rule in self.app.url_map.iter_rules()
-            if "POST" in rule.methods and rule.endpoint.split(".")[0] in {"deployments", "admin", "auth", "github", "sharing", "accounts"}
+            if "POST" in rule.methods and rule.endpoint.split(".")[0] in {"deployments", "admin", "auth", "github", "sharing", "accounts",
+                                                                                "feedback"}
         }
         self.assertEqual(sorted(endpoints - set(activity.LABELS)), [])
         self.assertEqual(sorted(set(activity.LABELS) - endpoints), [], "labels for actions that no longer exist")
