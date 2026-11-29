@@ -154,26 +154,34 @@ def _back():
 @bp.get("/teams")
 @login_required
 def teams():
+    from .access_control import LEVEL_LABELS, admin_teams_for, site_access_levels, site_access_sources
+
     database = get_db()
-    shared_with_me = database.execute(
-        """
-        SELECT DISTINCT sites.id, sites.name, sites.kind, owners.display_name, owners.email, owners.username,
-               MAX(CASE site_shares.role WHEN 'operator' THEN 2 ELSE 1 END) AS level
-        FROM site_shares
-        JOIN sites ON sites.id = site_shares.site_id
-        JOIN users AS owners ON owners.id = sites.user_id
-        LEFT JOIN team_members ON team_members.team_id = site_shares.team_id
-        WHERE site_shares.user_id = ? OR team_members.user_id = ?
-        GROUP BY sites.id
-        ORDER BY sites.name COLLATE NOCASE
-        """,
-        (g.user["id"], g.user["id"]),
-    ).fetchall()
+    # The same sites, at the same levels, as the Sites list
+    # (access_control.site_access_levels), with where each comes from.
+    levels = site_access_levels(database, g.user["id"])
+    sources = site_access_sources(database, g.user["id"])
+    shared_with_me = []
+    if sources:
+        rows = database.execute(
+            f"""
+            SELECT sites.id, sites.name, sites.kind FROM sites
+            WHERE sites.id IN ({",".join("?" for _ in sources)}) ORDER BY sites.name COLLATE NOCASE
+            """,
+            tuple(sources),
+        ).fetchall()
+        shared_with_me = [
+            {"id": row["id"], "name": row["name"], "kind": row["kind"], "level": levels[row["id"]],
+             "sources": sources[row["id"]]}
+            for row in rows
+        ]
     return render_template(
         "teams.html",
         title="Teams and sharing",
         teams=teams_for(database, g.user["id"]),
+        admin_teams=admin_teams_for(database, g.user["id"]),
         shared_with_me=shared_with_me,
+        level_labels=LEVEL_LABELS,
         roles=ROLES,
         max_teams=MAX_TEAMS,
     )
