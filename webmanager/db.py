@@ -310,10 +310,16 @@ def _migrate_users(database):
         "max_sites": "INTEGER",
         "max_sources": "INTEGER",
         "max_apps": "INTEGER",
+        # When the person saw the getting-started guide (/welcome).
+        "welcomed_at": "TEXT",
     }
     for column, definition in additions.items():
         if column not in columns:
             database.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
+            if column == "welcomed_at":
+                # Everyone who uses WebManager today has found their way
+                # already: only people who sign up from now on see the guide.
+                database.execute("UPDATE users SET welcomed_at = CURRENT_TIMESTAMP")
 
     database.execute(
         """

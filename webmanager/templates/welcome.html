@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui with context %}
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>Welcome to WebManager, {{ first_name }}!</h1>
+    <p>Here's how to get something online. It takes a couple of minutes.</p>
+  </div>
+</header>
+
+<div class="account-page welcome">
+  <section class="card" id="website">
+    <div class="card-header"><div><h2>{{ ui.icon('globe') }} Put a website online</h2></div></div>
+    <div class="card-body stack">
+      <ol class="plain-steps">
+        <li><strong>Paste a link</strong> to a GitHub repository (or any Git address).</li>
+        <li><strong>WebManager finds the website</strong> in it: the folder with your <code>index.html</code>.</li>
+        <li><strong>Pick an address</strong>, and it goes live.</li>
+      </ol>
+      <div class="actions">
+        <a class="btn btn-primary" href="{{ url_for('deployments.new_site') }}">{{ ui.icon('plus', 14) }}Add a site</a>
+        <a class="btn btn-ghost" href="{{ url_for('deployments.docs') }}#deploy">How it works</a>
+      </div>
+    </div>
+  </section>
+
+  {% if show_apps %}
+  <section class="card" id="apps">
+    <div class="card-header"><div><h2>{{ ui.icon('box') }} Run an app</h2></div></div>
+    <div class="card-body stack">
+      <p>An app is a project that runs its own server (Node, Python and so on) in a container, with its own settings and storage.</p>
+      <div class="actions">
+        <a class="btn" href="{{ url_for('deployments.new_site') }}">{{ ui.icon('plus', 14) }}Add an app</a>
+        <a class="btn btn-ghost" href="{{ url_for('deployments.docs') }}#sites-vs-apps">Website or app?</a>
+        <a class="btn btn-ghost" href="{{ url_for('deployments.docs') }}#apps">Building an app</a>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if github_ready %}
+  <section class="card" id="github">
+    <div class="card-header"><div><h2>{{ ui.icon('git') }} Connect GitHub</h2></div>{% if github %}<span class="badge badge-success">Connected</span>{% endif %}</div>
+    <div class="card-body stack">
+      {% if github %}
+      <p>Connected as <strong>@{{ github.login }}</strong>. Your private repositories work, and your sites update when you push.</p>
+      {% else %}
+      <p>Connect your GitHub account to deploy private repositories and keep your sites updated automatically.</p>
+      <div class="actions"><a class="btn" href="{{ url_for('github.connect') }}">{{ ui.icon('git', 14) }}Connect GitHub</a></div>
+      {% endif %}
+    </div>
+  </section>
+  {% elif g.user.is_admin %}
+  <p class="hint" id="github-setup">GitHub isn't set up yet: <a href="{{ url_for('admin.dashboard', section='updates') }}#github-app">set it up under System → Settings → GitHub</a> so people can deploy private repositories.</p>
+  {% endif %}
+
+  <section class="card">
+    <div class="card-body stack">
+      <p>Questions later? The <a href="{{ url_for('deployments.docs') }}">Docs</a> explain everything, and <a href="{{ url_for('deployments.account') }}">Your account</a> shows your plan and settings. You can open this page again from either.</p>
+      <form class="actions" method="post" action="{{ url_for('deployments.welcome_seen') }}">
+        {{ ui.csrf() }}
+        <button class="btn btn-primary" type="submit" name="go" value="start">Get started {{ ui.icon('arrow-right', 14) }}</button>
+        <button class="btn btn-ghost" type="submit" name="go" value="skip">Skip for now</button>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}

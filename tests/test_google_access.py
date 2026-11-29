@@ -73,7 +73,7 @@ class GoogleSignInWithoutAllowListsTests(Case):
     def test_the_first_account_on_an_empty_database_is_created(self):
         self.assertEqual(self.users(), [])
         response = self.google_callback()
-        self.assertEqual(response.headers["Location"], "/")
+        self.assertEqual(response.headers["Location"], "/welcome")  # a new account sees the guide
         (user,) = self.users()
         self.assertEqual(user["email"], "alice@example.com")
         self.assertEqual(user["is_admin"], 1)
@@ -95,7 +95,7 @@ class GoogleSignInWithAllowListsTests(Case):
         self.add_user("owner", "owner@example.com", "owner-sub", is_admin=True)
         self.app.config["GOOGLE_ALLOWED_EMAILS"] = "someone@example.org, Alice@Example.com"
         response = self.google_callback()
-        self.assertEqual(response.headers["Location"], "/")
+        self.assertEqual(response.headers["Location"], "/welcome")  # a new account sees the guide
         self.assertEqual(self.users()[-1]["email"], "alice@example.com")
         self.assertEqual(self.users()[-1]["is_admin"], 0)
 
