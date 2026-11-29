@@ -565,7 +565,13 @@ class ServiceGuardTests(CloudflareBase):
         self.own_zone_site()
         self.fake.calls.clear()
         self.sync()
-        self.assertEqual(self.writes(), [], "nothing is changed while the services disagree")
+        # shop is routed today (by the wildcard): nothing about it changes.
+        self.assertIsNone(self.rule("shop.alice-shop.test"), "no rule jumps above the working wildcard")
+        self.assertIsNone(self.record(OWN_ZONE, "shop.alice-shop.test"))
+        self.assertEqual(self.fake.hostnames(), ["*.alice-shop.test", None])
+        # The dashboard isn't routed by anything: it gets its route and record all the same.
+        self.assertIsNotNone(self.rule(DASHBOARD))
+        self.assertEqual(self.record(ZONE, DASHBOARD)["content"], TARGET)
         self.assertEqual(self.report()["paused"], "http://localhost:8081")
         self.login_user(self.admin)
         page = self.client.get("/admin/?section=updates").get_data(as_text=True)
@@ -856,8 +862,13 @@ class MaintainerSetupTests(CloudflareBase):
         before = [dict(rule) for rule in self.fake.ingress]
         self.fake.calls.clear()
         self.sync()
-        self.assertEqual(self.writes(), [], "a Service setting that disagrees changes nothing")
-        self.assertEqual(self.fake.ingress, before)
+        # A Service setting that disagrees changes nothing that's routed today:
+        # every existing rule is still there, unchanged and in the same order.
+        self.assertEqual([rule for rule in self.fake.ingress if rule in before], before)
+        self.assertEqual(self.rule("cards.team.test")["service"], "http://localhost:80")
+        self.assertEqual(self.record(mine, "mine.test")["content"], DASHBOARD, "nothing replaced")
+        added = [rule["hostname"] for rule in self.fake.ingress if rule not in before]
+        self.assertEqual(sorted(added), sorted([DASHBOARD, "mine.test"]), "only addresses nothing routed")
         self.assertEqual(self.report()["paused"], "http://localhost:8081")
 
         self.configure(service="http://localhost:8081")
@@ -1024,6 +1035,93 @@ class NoWildcardTests(CloudflareBase):
         wake.assert_called_once()
         with self.app.app_context():
             self.assertEqual(server_aliases.load(get_db()), {1: "http://192.168.10.117:8080"})
+
+
+class ReplicaNameRoutingTests(CloudflareBase):
+    REPLICA = "http://192.168.10.116:8080"
+
+    def assign(self, url, seen=None):
+        from webmanager import server_aliases
+
+        with self.app.app_context():
+            server_aliases.assign(get_db(), url)
+            if seen is not None:
+                values = server_aliases.load_seen(get_db())
+                values[url] = seen
+                server_aliases._save_seen(get_db(), values)
+                get_db().commit()
+
+    def test_a_hand_made_route_straight_to_the_replica_does_not_pause_the_sync(self):
+        from webmanager import server_aliases
+
+        # No wildcards left: the only route of the person's own is replica1,
+        # sent straight to the replica (a different service from Service).
+        self.fake.ingress = [{"hostname": "replica1.webmanager.example", "service": self.REPLICA},
+                             {"service": "http_status:404"}]
+        self.configure(service="http://localhost:8081")
+        with patch.object(server_aliases, "is_this_server", return_value=False):
+            self.assign(self.REPLICA)
+            self.assign("http://192.168.10.20:8080")  # a second replica name
+            self.own_zone_site()
+            self.sync()
+        self.assertIsNone(self.report()["paused"])
+        routes = self.routes(dashboard=True)
+        for name in ("replica2.webmanager.example", "shop.alice-shop.test"):
+            self.assertEqual((routes[name]["rule_ok"], routes[name]["dns_ok"], routes[name]["status"]), (1, 1, "live"))
+
+    def test_new_addresses_get_routes_even_while_existing_ones_are_held(self):
+        from webmanager import server_aliases
+
+        self.fake.ingress = [{"hostname": "*.alice-shop.test", "service": "http://localhost:8081"},
+                             {"service": "http_status:404"}]
+        self.configure(service="http://localhost:80")
+        with patch.object(server_aliases, "is_this_server", return_value=False):
+            self.assign(self.REPLICA)
+            self.own_zone_site()
+            self.sync()
+        self.assertEqual(self.report()["paused"], "http://localhost:8081")
+        routes = self.routes(dashboard=True)
+        self.assertEqual(routes["replica1.webmanager.example"]["status"], "live", "nothing routed it, so it's added")
+        self.assertIsNone(self.rule("shop.alice-shop.test"), "the wildcard still carries shop, untouched")
+        self.login_user(self.admin)
+        from webmanager import health
+
+        with self.app.test_request_context():
+            check = health.check_dns({**health.gather_inputs("wm.example")})
+        self.assertEqual(check["status"], "warn")
+        self.assertIn("isn't changing existing Cloudflare routes", check["detail"])
+
+    def test_a_released_name_loses_only_the_route_webmanager_made(self):
+        from webmanager import server_aliases
+
+        with patch.object(server_aliases, "is_this_server", return_value=False):
+            self.assign(self.REPLICA)
+            self.configure()
+            self.sync()
+            self.assertIsNotNone(self.rule("replica1.webmanager.example"))
+            # The replica stops reporting for over a week: its name is released.
+            with self.app.app_context():
+                server_aliases._save_seen(get_db(), {self.REPLICA: 1000.0})
+                get_db().commit()
+                self.app.extensions["watchdog"]._release_replica_names(get_db())
+                self.assertEqual(server_aliases.load(get_db()), {})
+            self.sync()
+        self.assertIsNone(self.rule("replica1.webmanager.example"))
+        self.assertIsNone(self.record(ZONE, "replica1.webmanager.example"))
+        self.assertNotIn("replica1.webmanager.example", self.routes(dashboard=True))
+
+    def test_a_promoted_servers_own_old_number_is_never_routed(self):
+        from webmanager import server_aliases
+
+        self.configure()
+        with patch.object(server_aliases, "is_this_server", side_effect=lambda url: url.endswith(".20:8080")):
+            self.assign(self.REPLICA)
+            self.assign("http://192.168.10.20:8080")  # this server, numbered before it was promoted
+            self.sync()
+        routes = self.routes(dashboard=True)
+        self.assertIn("replica1.webmanager.example", routes)
+        self.assertNotIn("replica2.webmanager.example", routes)
+        self.assertIsNone(self.rule("replica2.webmanager.example"))
 
 
 class NoWildcardDocsTests(unittest.TestCase):
