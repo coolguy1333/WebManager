@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.11.0](https://github.com/coolguy1333/WebManager/compare/v2.10.0...v2.11.0) (2026-11-29)
+
+
+### Features
+
+* route domains through Cloudflare automatically ([#54](https://github.com/coolguy1333/WebManager/issues/54)) ([ab6adf2](https://github.com/coolguy1333/WebManager/commit/ab6adf282b22247fb8290599b64f7793a4a30d21))
+
 ## [2.10.0](https://github.com/coolguy1333/WebManager/compare/v2.9.1...v2.10.0) (2026-11-29)
 
 
