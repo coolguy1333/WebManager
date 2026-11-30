@@ -15,9 +15,9 @@ from tests import test_app as base
 class NormalizePeerUrlTests(unittest.TestCase):
     def test_accepts_bare_addresses(self):
         cases = {
-            "http://192.168.10.30:8080": "http://192.168.10.30:8080",
+            "http://198.51.100.30:8080": "http://198.51.100.30:8080",
             "https://b.example/": "https://b.example",
-            "192.168.10.30:8080": "http://192.168.10.30:8080",
+            "198.51.100.30:8080": "http://198.51.100.30:8080",
             "  HTTP://b.example  ": "http://b.example",
             "http://[fd00::5]:8080": "http://[fd00::5]:8080",
         }
@@ -94,22 +94,22 @@ class ServerSharingTests(unittest.TestCase):
     def test_added_servers_are_saved_listed_and_removable(self):
         self.post("/admin/servers/sharing")
         with patch.object(mesh.MeshHub, "probe", return_value=(True, None, None)):
-            self.post("/admin/servers/add", url="192.168.10.30:8080")
+            self.post("/admin/servers/add", url="198.51.100.30:8080")
 
-        self.assertIn("http://192.168.10.30:8080", self.hub.urls)
-        entry = [e for e in self.hub.entries() if e["url"] == "http://192.168.10.30:8080"][0]
+        self.assertIn("http://198.51.100.30:8080", self.hub.urls)
+        entry = [e for e in self.hub.entries() if e["url"] == "http://198.51.100.30:8080"][0]
         self.assertTrue(entry["removable"])
-        self.assertEqual(mesh.load_saved_peers(self.app), ["http://192.168.10.30:8080"])
+        self.assertEqual(mesh.load_saved_peers(self.app), ["http://198.51.100.30:8080"])
 
-        self.post("/admin/servers/remove", url="http://192.168.10.30:8080")
-        self.assertNotIn("http://192.168.10.30:8080", self.hub.urls)
+        self.post("/admin/servers/remove", url="http://198.51.100.30:8080")
+        self.assertNotIn("http://198.51.100.30:8080", self.hub.urls)
         self.assertEqual(mesh.load_saved_peers(self.app), [])
 
     def test_a_server_that_is_not_answering_is_still_added_with_an_explanation(self):
         self.post("/admin/servers/sharing")
         with patch.object(mesh.MeshHub, "probe", return_value=(False, "Connection refused.", "Check the port.")):
-            response = self.post("/admin/servers/add", url="http://192.168.10.31:8080")
-        self.assertIn("http://192.168.10.31:8080", self.hub.urls)
+            response = self.post("/admin/servers/add", url="http://198.51.100.31:8080")
+        self.assertIn("http://198.51.100.31:8080", self.hub.urls)
         page = self.client.get(response.headers["Location"]).get_data(as_text=True)
         self.assertIn("isn&#39;t answering yet", page)
 
@@ -128,7 +128,7 @@ class ServerSharingTests(unittest.TestCase):
     def test_token_and_servers_survive_a_restart(self):
         self.post("/admin/servers/sharing")
         with patch.object(mesh.MeshHub, "probe", return_value=(True, None, None)):
-            self.post("/admin/servers/add", url="http://192.168.10.30:8080")
+            self.post("/admin/servers/add", url="http://198.51.100.30:8080")
         token = self.hub.token
 
         root = Path(self.temp_directory.name)
@@ -145,7 +145,7 @@ class ServerSharingTests(unittest.TestCase):
         )
         hub = again.extensions["mesh_hub"]
         self.assertEqual(hub.token, token)
-        self.assertEqual(hub.urls, ["http://192.168.10.30:8080"])
+        self.assertEqual(hub.urls, ["http://198.51.100.30:8080"])
         self.assertEqual(again.config["MESH_TOKEN"], token)
 
 
@@ -173,17 +173,17 @@ class RegisterEndpointTests(unittest.TestCase):
 
     def test_a_server_that_answers_is_listed(self):
         with patch.object(mesh.MeshHub, "probe", return_value=(True, None, None)) as probe:
-            response = self.register({"url": "http://192.168.10.40:8080/"})
+            response = self.register({"url": "http://198.51.100.40:8080/"})
         self.assertEqual(response.status_code, 200)
-        probe.assert_called_once_with("http://192.168.10.40:8080")
-        self.assertIn("http://192.168.10.40:8080", self.hub.urls)
-        self.assertEqual(mesh.load_saved_peers(self.app), ["http://192.168.10.40:8080"])
+        probe.assert_called_once_with("http://198.51.100.40:8080")
+        self.assertIn("http://198.51.100.40:8080", self.hub.urls)
+        self.assertEqual(mesh.load_saved_peers(self.app), ["http://198.51.100.40:8080"])
 
     def test_an_address_that_does_not_answer_is_not_kept(self):
         with patch.object(mesh.MeshHub, "probe", return_value=(False, "Connection refused.", None)):
-            response = self.register({"url": "http://192.168.10.41:8080"})
+            response = self.register({"url": "http://198.51.100.41:8080"})
         self.assertEqual(response.status_code, 400)
-        self.assertNotIn("http://192.168.10.41:8080", self.hub.urls)
+        self.assertNotIn("http://198.51.100.41:8080", self.hub.urls)
 
     def test_junk_is_rejected(self):
         for body in ({}, {"url": "ftp://x"}, {"url": "http://b.example/path"}, [], "nope"):

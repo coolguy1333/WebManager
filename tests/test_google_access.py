@@ -199,7 +199,7 @@ class InsecureCookieWarningTests(Case):
         super().setUp()
         self.login_user(self.add_user("root", is_admin=True))
         self.app.config["SITE_PUBLIC_SCHEME"] = "http"
-        self.app.config["GOOGLE_REDIRECT_URI"] = "http://192.168.10.20:8080/auth/google/callback"
+        self.app.config["GOOGLE_REDIRECT_URI"] = "http://198.51.100.20:8080/auth/google/callback"
 
     def page(self, headers=None):
         return html.unescape(self.client.get("/admin/?section=updates", headers=headers or {}).get_data(as_text=True))

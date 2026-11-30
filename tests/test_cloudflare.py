@@ -902,7 +902,7 @@ class NoWildcardTests(CloudflareBase):
 
         self.configure()
         with self.app.app_context():
-            server_aliases.assign(get_db(), "http://192.168.10.116:8080")
+            server_aliases.assign(get_db(), "http://198.51.100.116:8080")
         self.sync()
         route = self.routes(dashboard=True)["replica1.webmanager.example"]
         self.assertEqual((route["status"], route["dashboard"], route["rule_made"], route["dns_made"]),
@@ -914,7 +914,7 @@ class NoWildcardTests(CloudflareBase):
         self.login_user(self.admin)
         self.assertIn(">Replica</span>", self.client.get("/admin/?section=updates").get_data(as_text=True))
         with self.app.app_context():
-            server_aliases.remove(get_db(), "http://192.168.10.116:8080")
+            server_aliases.remove(get_db(), "http://198.51.100.116:8080")
         self.sync()
         self.assertNotIn("replica1.webmanager.example", self.routes(dashboard=True))
         self.assertIsNone(self.rule("replica1.webmanager.example"))
@@ -1013,7 +1013,7 @@ class NoWildcardTests(CloudflareBase):
         with self.app.app_context():
             get_db().execute("UPDATE dashboard_domains SET name = 'hub.webmanager.example' WHERE is_primary = 1")
             get_db().commit()
-            server_aliases.assign(get_db(), "http://192.168.10.116:8080")
+            server_aliases.assign(get_db(), "http://198.51.100.116:8080")
         self.configure()
         self.sync()
         managed = {item["hostname"]: item for item in self.report()["managed"]}
@@ -1031,14 +1031,14 @@ class NoWildcardTests(CloudflareBase):
         wake.assert_called()
         hub = mesh.MeshHub(self.app, [], "")
         with patch.object(cloudflare, "request_sync") as wake:
-            hub._name_replica("http://192.168.10.117:8080")
+            hub._name_replica("http://198.51.100.117:8080")
         wake.assert_called_once()
         with self.app.app_context():
-            self.assertEqual(server_aliases.load(get_db()), {1: "http://192.168.10.117:8080"})
+            self.assertEqual(server_aliases.load(get_db()), {1: "http://198.51.100.117:8080"})
 
 
 class ReplicaNameRoutingTests(CloudflareBase):
-    REPLICA = "http://192.168.10.116:8080"
+    REPLICA = "http://198.51.100.116:8080"
 
     def assign(self, url, seen=None):
         from webmanager import server_aliases
@@ -1061,7 +1061,7 @@ class ReplicaNameRoutingTests(CloudflareBase):
         self.configure(service="http://localhost:8081")
         with patch.object(server_aliases, "is_this_server", return_value=False):
             self.assign(self.REPLICA)
-            self.assign("http://192.168.10.20:8080")  # a second replica name
+            self.assign("http://198.51.100.20:8080")  # a second replica name
             self.own_zone_site()
             self.sync()
         self.assertIsNone(self.report()["paused"])
@@ -1116,7 +1116,7 @@ class ReplicaNameRoutingTests(CloudflareBase):
         self.configure()
         with patch.object(server_aliases, "is_this_server", side_effect=lambda url: url.endswith(".20:8080")):
             self.assign(self.REPLICA)
-            self.assign("http://192.168.10.20:8080")  # this server, numbered before it was promoted
+            self.assign("http://198.51.100.20:8080")  # this server, numbered before it was promoted
             self.sync()
         routes = self.routes(dashboard=True)
         self.assertIn("replica1.webmanager.example", routes)

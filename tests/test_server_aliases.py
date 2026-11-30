@@ -12,8 +12,8 @@ from webmanager.db import get_db
 
 from tests import test_app as base
 
-REPLICA = "http://192.168.10.116:8080"
-OTHER = "http://192.168.10.117:8080"
+REPLICA = "http://198.51.100.116:8080"
+OTHER = "http://198.51.100.117:8080"
 TOKEN = "s3cret-s3cret-s3cret"
 
 
@@ -56,7 +56,7 @@ class ReplicaNameTests(unittest.TestCase):
             self.assertEqual(server_aliases.assign(self.db(), OTHER), (2, True))
             self.assertEqual(server_aliases.assign(self.db(), REPLICA), (1, False))
             self.assertTrue(server_aliases.remove(self.db(), REPLICA))
-            self.assertEqual(server_aliases.assign(self.db(), "http://192.168.10.118:8080"), (1, True))
+            self.assertEqual(server_aliases.assign(self.db(), "http://198.51.100.118:8080"), (1, True))
             with self.assertRaises(ValueError):
                 server_aliases.assign(self.db(), "http://evil;}")
 
@@ -68,7 +68,7 @@ class ReplicaNameTests(unittest.TestCase):
                 server_aliases.public_urls(self.db(), "https"), {REPLICA: "https://replica1.webmanager.example"}
             )
             database = self.db()
-            database.execute("UPDATE dashboard_domains SET name = '192.168.10.20' WHERE is_primary = 1")
+            database.execute("UPDATE dashboard_domains SET name = '198.51.100.20' WHERE is_primary = 1")
             database.commit()
             self.assertEqual(server_aliases.routes(database), [], "no names under an IP address")
 
@@ -101,7 +101,7 @@ class ReplicaNameTests(unittest.TestCase):
         with self.app.app_context():
             server_aliases.assign(self.db(), REPLICA)
         manager = self.app.extensions["replication_manager"]
-        manager.primary_url = "http://192.168.10.20:8080"
+        manager.primary_url = "http://198.51.100.20:8080"
         self.addCleanup(setattr, manager, "primary_url", "")
         conf = self.nginx_conf()
         self.assertIn("server_name webmanager.example replica1.webmanager.example;", conf)
@@ -179,7 +179,7 @@ class SignInAtReplicaNameTests(unittest.TestCase):
 
     def test_signing_in_at_the_name_goes_through_the_primarys_public_address(self):
         manager = self.app.extensions["replication_manager"]
-        manager.primary_url = "http://192.168.10.20:8080"
+        manager.primary_url = "http://198.51.100.20:8080"
         try:
             response = self.client.get(
                 "/auth/via-primary", base_url="http://replica1.webmanager.example",
@@ -215,7 +215,7 @@ class StaleReplicaNameTests(ReplicaNameTests):
         with self.app.app_context():
             server_aliases.assign(self.db(), REPLICA)
             server_aliases.assign(self.db(), OTHER)
-            gone = "http://192.168.10.118:8080"
+            gone = "http://198.51.100.118:8080"
             server_aliases.assign(self.db(), gone)
             seen = server_aliases.load_seen(self.db())
             seen.update({REPLICA: now - 3600, OTHER: now - 60, gone: now - server_aliases.STALE_SECONDS - 1})

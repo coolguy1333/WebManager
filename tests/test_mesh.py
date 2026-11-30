@@ -237,8 +237,8 @@ class MeshEndpointTests(unittest.TestCase):
         admin_id = self.add_user("root", is_admin=True)
         self.login_user(admin_id)
         hub = self.app.extensions["mesh_hub"]
-        hub.urls = ["http://192.168.10.20"]
-        hub._remote["http://192.168.10.20"] = {
+        hub.urls = ["http://198.51.100.20"]
+        hub._remote["http://198.51.100.20"] = {
             "reachable": False,
             "error": "HTTP 404",
             "hint": "HTTP 404: that address answered, but it isn't reaching a WebManager.",
@@ -343,7 +343,7 @@ class PeerAddressTests(unittest.TestCase):
         # "not a url" used to pass as a hostname and crash "Add by address" (500).
         for bad in ("not a url", "http://bad host:8080", "http://under_score.example", "http://a..b", "http://[zz]:80"):
             self.assertIsNone(mesh.normalize_peer_url(bad), bad)
-        self.assertEqual(mesh.normalize_peer_url("192.168.10.116:8080"), "http://192.168.10.116:8080")
+        self.assertEqual(mesh.normalize_peer_url("198.51.100.116:8080"), "http://198.51.100.116:8080")
         self.assertEqual(mesh.normalize_peer_url("https://replica.example.com/"), "https://replica.example.com")
         self.assertEqual(mesh.normalize_peer_url("http://[::1]:8080"), "http://[::1]:8080")
 
@@ -352,6 +352,6 @@ class PeerAddressTests(unittest.TestCase):
 
         hub = mesh.MeshHub(None, [], token="x" * mesh.MIN_TOKEN_LENGTH)
         with patch.object(peer_http, "open_peer", side_effect=http.client.IncompleteRead(b"")):
-            ok, error, _hint = hub.probe("http://192.168.10.116:8080")
+            ok, error, _hint = hub.probe("http://198.51.100.116:8080")
         self.assertFalse(ok)
         self.assertTrue(error)
