@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.16.3](https://github.com/coolguy1333/WebManager/compare/v2.16.2...v2.16.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* let the update check's tests pass on any server ([81c445d](https://github.com/coolguy1333/WebManager/commit/81c445d9685003e373dc85977c87281716e3c48e))
+
 ## [2.16.2](https://github.com/coolguy1333/WebManager/compare/v2.16.1...v2.16.2) (2026-11-29)
 
 
