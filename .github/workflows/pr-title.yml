@@ -7,7 +7,9 @@
 name: PR title
 
 on:
-  pull_request_target:
+  # pull_request, not pull_request_target: GitHub now blocks pull_request_target on public repos by
+  # default, and every run since 12-05 failed at startup. The other repos use pull_request too.
+  pull_request:
     # Release PRs from release-please change only these files. GitHub doesn't run workflows for PRs a
     # workflow's GITHUB_TOKEN opened, so those runs never got a job and showed up as failed. The release
     # commit is still tested by the push to main. (A PR is skipped only if every file it changes is listed.)
@@ -46,8 +48,7 @@ jobs:
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","homelab"]') }}
     timeout-minutes: 5
     steps:
-      # Checks out the base branch (pull_request_target), so the config comes
-      # from main, not from the PR. The commits are read through the API.
+      # The commits are read through the API; the config comes from the PR's merge commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
