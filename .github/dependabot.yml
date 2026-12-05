@@ -1,0 +1,9 @@
+# Keeps the commit-SHA pins on the workflows' actions up to date.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
