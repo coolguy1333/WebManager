@@ -577,7 +577,18 @@ if [[ ! -r $REQUEST_FILE ]]; then
     AUTO_INSTALL=1
     APPROVED_COMMIT=$NEW_COMMIT
 else
-    APPROVED_COMMIT=$(tr -d '[:space:]' <"$REQUEST_FILE")
+    # Never through a link or anything but a plain file: the requests folder
+    # belongs to webmanager (see read_request in control.sh).
+    APPROVED_COMMIT=$(python3 -I -c '
+import os, stat, sys
+try:
+    descriptor = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+except OSError:
+    sys.exit(1)
+with os.fdopen(descriptor, "rb") as handle:
+    if stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+        sys.stdout.buffer.write(handle.read(128))
+' "$REQUEST_FILE" | tr -d '[:space:]') || APPROVED_COMMIT=""
     if [[ ! $APPROVED_COMMIT =~ ^[0-9a-f]{40}$ ]]; then
         rm -f "$REQUEST_FILE"
         write_status "error" "$INSTALLED_COMMIT" "$NEW_COMMIT" "The update approval was invalid."
