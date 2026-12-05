@@ -189,6 +189,11 @@ systemctl restart webmanager
 if runuser -u webmanager -g webmanager -G docker -- docker version --format '{{.Server.Version}}' >/dev/null 2>&1; then
     echo "App hosting is on. Check System in WebManager: it should say \"App hosting: On\"."
     echo "Then give people access with People & access > Teams > \"App hosts\"."
+    # Said again last, so it's in what the System page shows (the end of this output) too.
+    echo "WARNING: the webmanager account is now in the docker group, which is equivalent to root"
+    echo "on this machine: a bug that lets someone run code as WebManager gives them the whole"
+    echo "server. Keep WebManager on a dedicated VM or LXC container and grant \"Host apps\" only"
+    echo "to people you trust. Turn it off again with: sudo webmanager-enable-apps --disable"
 else
     echo "App hosting was enabled, but the webmanager account can't reach Docker yet." >&2
     echo "Check: systemctl status docker; getent group docker" >&2
