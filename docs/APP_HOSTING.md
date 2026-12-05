@@ -138,7 +138,11 @@ otherwise it's lost on reboot.
 - **Docker access is root-equivalent.** The `webmanager` service account can
   control Docker, so a bug that lets someone run code as WebManager would give
   them the whole server. Run WebManager in a dedicated VM or LXC container if
-  that matters to you.
+  that matters to you. `enable-apps.sh` (and the System page's switch, in its
+  output) prints this warning every time it turns app hosting on. Membership
+  of the `docker` group can't be limited to "only WebManager's containers";
+  if your sign-up is open to people you don't fully trust, keep app hosting
+  off or run WebManager somewhere a takeover costs you nothing.
 - **Only grant *Host apps* to people you trust** to run code on this machine.
   Static sites never run code; apps do.
 
