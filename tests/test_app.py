@@ -4203,7 +4203,10 @@ class SecurityRegressionTests(unittest.TestCase):
         ):
             with self.subTest(url=url), self.assertRaises(GitError):
                 check_repository_host(url)
-        check_repository_host("http://192.168.1.10/me/site.git")  # LAN Gitea is fine
+        # Private addresses only when a super admin listed the LAN Git server.
+        with self.assertRaises(GitError):
+            check_repository_host("http://192.168.1.10/me/site.git")
+        check_repository_host("http://192.168.1.10/me/site.git", "192.168.1.10")
 
     def test_non_admin_cannot_connect_internal_repository(self):
         user_id = self.add_user("alice")
