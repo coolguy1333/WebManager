@@ -76,6 +76,89 @@ def fake_ls_remote(stdout="", stderr="", returncode=0):
     return subprocess.CompletedProcess(args=[], returncode=returncode, stdout=stdout, stderr=stderr)
 
 
+def resolving(*addresses):
+    """A getaddrinfo answer with these addresses."""
+    import socket
+    return [(socket.AF_INET6 if ":" in a else socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, 0)) for a in addresses]
+
+
+class RepositoryHostGuardTests(unittest.TestCase):
+    """check_repository_host: for people who aren't super admins."""
+
+    def check(self, url, addresses, lan_hosts=""):
+        with patch.object(git_service.socket, "getaddrinfo", return_value=resolving(*addresses)):
+            return git_service.check_repository_host(url, lan_hosts)
+
+    def test_public_hosts_are_pinned_and_redirects_are_off(self):
+        options = self.check("https://github.com/you/site.git", ["140.82.112.3"])
+        self.assertEqual(options, ["-c", "http.followRedirects=false",
+                                   "-c", "http.curloptResolve=github.com:443:140.82.112.3"])
+        options = self.check("http://git.example.com:3000/you/site.git", ["2606:4700::1", "93.184.215.14"])
+        self.assertIn("http.curloptResolve=git.example.com:3000:[2606:4700::1],93.184.215.14", options)
+
+    def test_private_addresses_need_the_lan_allow_list(self):
+        for address in ("192.168.0.20", "10.1.2.3", "172.16.0.5", "100.100.1.1", "fd00::5"):
+            with self.subTest(address=address), self.assertRaises(git_service.GitError) as raised:
+                self.check("https://gitea.lan/you/site.git", [address])
+            self.assertIn("private network", str(raised.exception))
+        # Listed by name, or by address.
+        options = self.check("https://gitea.lan/you/site.git", ["192.168.0.20"], "gitea.lan")
+        self.assertIn("http.curloptResolve=gitea.lan:443:192.168.0.20", options)
+        self.check("http://192.168.0.20/you/site.git", ["192.168.0.20"], "other.lan,192.168.0.20")
+        # A listed name that resolves to another private address is still fine; an unlisted name
+        # resolving to a listed address too. Anything else isn't.
+        with self.assertRaises(git_service.GitError):
+            self.check("https://evil.example/you/site.git", ["192.168.0.21"], "gitea.lan,192.168.0.20")
+
+    def test_this_server_and_metadata_are_refused_even_when_listed(self):
+        for address in ("127.0.0.1", "169.254.169.254", "::1", "::ffff:127.0.0.1", "0.0.0.0"):
+            with self.subTest(address=address), self.assertRaises(git_service.GitError):
+                self.check("https://gitea.lan/you/site.git", [address], f"gitea.lan,{address}")
+        # One bad address among good ones is enough.
+        with self.assertRaises(git_service.GitError):
+            self.check("https://rebind.example/you/site.git", ["93.184.215.14", "127.0.0.1"])
+
+    def test_unpinnable_or_unresolvable_addresses_are_refused(self):
+        for url in ("git://example.com/you/site.git", "git@example.com:you/site.git",
+                    "ssh://git@example.com/you/site.git"):
+            with self.subTest(url=url), self.assertRaises(git_service.GitError):
+                self.check(url, ["93.184.215.14"])
+        import socket
+        with patch.object(git_service.socket, "getaddrinfo", side_effect=socket.gaierror("nope")), \
+                self.assertRaises(git_service.GitError) as raised:
+            git_service.check_repository_host("https://nowhere.example/you/site.git")
+        self.assertIn("can't find its host", str(raised.exception))
+
+    def test_git_runs_with_the_options_and_hides_its_own_errors(self):
+        options = ["-c", "http.followRedirects=false", "-c", "http.curloptResolve=x.example:443:93.184.215.14"]
+        failed = fake_ls_remote(stderr="fatal: unable to access: Failed to connect to 10.0.0.5 port 22: weird",
+                                returncode=128)
+        with patch.object(git_service.subprocess, "run", return_value=failed) as run:
+            result = git_service.test_repository_access("https://x.example/a.git", git_options=options)
+        self.assertEqual(run.call_args.args[0][1:5], options)
+        self.assertEqual(result["message"], git_service.GENERIC_GIT_ERROR)
+        self.assertNotIn("10.0.0.5", result["message"])
+        # Super admins (no options) still see Git's own words.
+        with patch.object(git_service.subprocess, "run", return_value=failed):
+            self.assertIn("10.0.0.5", git_service.test_repository_access("https://x.example/a.git")["message"])
+        redirected = fake_ls_remote(stderr="fatal: unable to access 'https://x.example/a.git/': "
+                                    "The requested URL returned error: 301", returncode=128)
+        with patch.object(git_service.subprocess, "run", return_value=redirected):
+            self.assertIn("redirect", git_service.test_repository_access(
+                "https://x.example/a.git", git_options=options)["message"])
+
+    def test_clone_runs_with_the_options_and_hides_its_own_errors(self):
+        import tempfile
+        options = ["-c", "http.followRedirects=false"]
+        failed = fake_ls_remote(stderr="fatal: something internal at 10.0.0.5", returncode=128)
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(git_service.subprocess, "run", return_value=failed) as run:
+            with self.assertRaises(git_service.GitError) as raised:
+                git_service.clone_repository("https://x.example/a.git", Path(folder) / "t", git_options=options)
+        self.assertEqual(run.call_args.args[0][1:3], options)
+        self.assertEqual(str(raised.exception), git_service.GENERIC_GIT_ERROR)
+
+
 class AccessTestTests(unittest.TestCase):
     LISTING = "ref: refs/heads/main\tHEAD\nabc\tHEAD\nabc\trefs/heads/main\ndef\trefs/heads/dev\n"
 
@@ -351,6 +434,60 @@ class SourcesPageTests(unittest.TestCase):
                 "_csrf_token": self.csrf(), "repository_url": "https://gitlab.com/you/private",
             }).get_data(as_text=True))
         self.assertIn("deploy key", body["message"])
+
+    def test_non_admin_sources_are_pinned_on_test_add_and_pull(self):
+        result = {"ok": True, "message": "Connected.", "default_branch": "main", "branches": ["main"]}
+        public = resolving("140.82.112.3")
+        with patch.object(git_service.socket, "getaddrinfo", return_value=public), \
+                patch("webmanager.deployments.test_repository_access", return_value=result) as tested:
+            self.client.post("/sources/test", headers={"Accept": "application/json"}, data={
+                "_csrf_token": self.csrf(), "repository_url": "https://github.com/you/site.git",
+            })
+        self.assertIn("http.curloptResolve=github.com:443:140.82.112.3", tested.call_args.kwargs["git_options"])
+        with patch.object(git_service.socket, "getaddrinfo", return_value=public), \
+                patch("webmanager.deployments.clone_repository") as clone, \
+                patch("webmanager.deployments.repository_commit", return_value="a" * 40), \
+                patch("webmanager.deployments.find_index_folders", return_value=[]):
+            self.client.post("/repositories/inspect", data={
+                "_csrf_token": self.csrf(), "repository_url": "https://github.com/you/site.git",
+            })
+        self.assertIn("http.followRedirects=false", clone.call_args.kwargs["git_options"])
+        # Scheduled pulls check the owner's source again.
+        with self.app.app_context():
+            database = get_db()
+            with patch.object(git_service.socket, "getaddrinfo", return_value=resolving("192.168.0.20")), \
+                    self.assertRaises(git_service.GitError):
+                git_service.owner_git_options(database, self.alice, "https://gitea.lan/you/site.git")
+            root = self.add_user("root", "root@example.com", is_admin=True)
+            self.assertIsNone(git_service.owner_git_options(database, root, "https://gitea.lan/you/site.git"))
+
+    def test_lan_git_hosts_setting_lets_non_admins_use_a_lan_server(self):
+        result = {"ok": True, "message": "Connected.", "default_branch": "main", "branches": ["main"]}
+        lan = resolving("192.168.0.20")
+        with patch.object(git_service.socket, "getaddrinfo", return_value=lan), \
+                patch("webmanager.deployments.test_repository_access", return_value=result) as tested:
+            body = json.loads(self.client.post("/sources/test", headers={"Accept": "application/json"}, data={
+                "_csrf_token": self.csrf(), "repository_url": "https://gitea.lan/you/site.git",
+            }).get_data(as_text=True))
+            self.assertFalse(body["ok"])
+            self.assertIn("private network", body["message"])
+            tested.assert_not_called()
+            self.app.config["LAN_GIT_HOSTS"] = "gitea.lan"
+            body = json.loads(self.client.post("/sources/test", headers={"Accept": "application/json"}, data={
+                "_csrf_token": self.csrf(), "repository_url": "https://gitea.lan/you/site.git",
+            }).get_data(as_text=True))
+        self.assertTrue(body["ok"])
+
+    def test_admins_keep_running_git_unpinned(self):
+        self.admin()
+        result = {"ok": True, "message": "Connected.", "default_branch": "main", "branches": ["main"]}
+        with patch("webmanager.deployments.test_repository_access", return_value=result) as tested, \
+                patch("webmanager.deployments.check_repository_host") as checked:
+            self.client.post("/sources/test", headers={"Accept": "application/json"}, data={
+                "_csrf_token": self.csrf(), "repository_url": "https://192.168.0.20/you/site.git",
+            })
+        checked.assert_not_called()
+        self.assertIsNone(tested.call_args.kwargs["git_options"])
 
     def test_test_connection_needs_csrf(self):
         response = self.client.post("/sources/test", data={"repository_url": "https://github.com/a/b"})

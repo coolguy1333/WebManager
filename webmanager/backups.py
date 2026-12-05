@@ -221,7 +221,7 @@ def reclone_missing_sources(app) -> int:
     a new machine, or a lost disk), then start the sites that use them.
     Returns how many came back."""
     from .db import get_db
-    from .git_service import GitError, clone_repository, repository_commit
+    from .git_service import GitError, clone_repository, owner_git_options, repository_commit
     from . import github
 
     restored = 0
@@ -234,10 +234,14 @@ def reclone_missing_sources(app) -> int:
         for repository in missing:
             target = Path(repository["local_path"])
             try:
+                git_options = owner_git_options(
+                    database, repository["user_id"], repository["url"], app.config.get("LAN_GIT_HOSTS") or "",
+                )
                 clone_repository(
                     repository["url"], target, repository["branch"],
                     max_bytes=app.config.get("MAX_REPOSITORY_BYTES") or None,
                     git_env=github.git_env_for(database, repository["user_id"], repository["url"]),
+                    git_options=git_options,
                 )
                 database.execute(
                     """

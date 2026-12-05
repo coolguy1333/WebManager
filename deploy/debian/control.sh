@@ -44,6 +44,27 @@ PY
     mv -f "$temporary" "$STATUS_FILE"
 }
 
+read_request() {
+    # read_request FILE MAX_BYTES: print at most MAX_BYTES of FILE. The requests
+    # folder belongs to webmanager, so a link (or a FIFO, or a hard link to a
+    # root file) could be swapped in after any earlier check: open it without
+    # following links, check what was opened, and fail on anything but a plain
+    # file. `head FILE` would follow a link.
+    python3 -I -c '
+import os, stat, sys
+path, limit = sys.argv[1], int(sys.argv[2])
+try:
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+except OSError:
+    sys.exit(1)
+with os.fdopen(descriptor, "rb") as handle:
+    info = os.fstat(handle.fileno())
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        sys.exit(1)
+    sys.stdout.buffer.write(handle.read(limit))
+' "$1" "$2"
+}
+
 env_setting() {
     sed -n "s/^$1=//p" "$ENV_FILE" 2>/dev/null | tail -n 1
 }
@@ -70,7 +91,11 @@ webmanager_answers() {
 apply_settings() {
     local request changed
     request=$(mktemp "$STATE_DIR/settings-request.XXXXXX")
-    head -c 16385 "$SETTINGS_REQUEST_FILE" >"$request"
+    if ! read_request "$SETTINGS_REQUEST_FILE" 16385 >"$request"; then
+        rm -f "$SETTINGS_REQUEST_FILE" "$request"
+        write_status error settings "The request was not a plain file, so nothing was changed."
+        return 1
+    fi
     rm -f "$SETTINGS_REQUEST_FILE"
     if [[ $(env_setting WEBMANAGER_DASHBOARD_SETTINGS) == "0" ]]; then
         rm -f "$request"
@@ -111,7 +136,8 @@ apply_settings() {
     return 1
 }
 
-# Only a plain file the web app wrote; never follow a link to somewhere else.
+# Only a plain file the web app wrote; never follow a link to somewhere else
+# (checked here, and again by read_request when the file is opened).
 SETTINGS_RESULT=0
 if [[ -L $SETTINGS_REQUEST_FILE ]]; then
     rm -f "$SETTINGS_REQUEST_FILE"
@@ -123,7 +149,7 @@ if [[ ! -f $REQUEST_FILE || -L $REQUEST_FILE ]]; then
     rm -f "$REQUEST_FILE"
     exit "$SETTINGS_RESULT"
 fi
-REQUEST=$(head -c 16 "$REQUEST_FILE" | tr -d '[:space:]')
+REQUEST=$(read_request "$REQUEST_FILE" 16 | tr -d '[:space:]') || REQUEST=""
 rm -f "$REQUEST_FILE"
 
 case $REQUEST in

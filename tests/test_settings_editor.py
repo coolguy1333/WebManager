@@ -77,11 +77,20 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual(settings_editor.normalize("WEBMANAGER_GOOGLE_ALLOWED_EMAILS", "a_b-c@sub.example.org"),
                          "a_b-c@sub.example.org")
 
+    def test_lan_git_hosts(self):
+        key = "WEBMANAGER_LAN_GIT_HOSTS"
+        self.assertEqual(settings_editor.normalize(key, "Gitea, gitea.lan. 192.168.0.20 gitea"),
+                         "gitea,gitea.lan,192.168.0.20")
+        self.assertEqual(settings_editor.normalize(key, ""), "")
+        for raw in ("192.168.0.0/24", "fd00::1", "999.1.1.1", "bad_host", "a$(id)", "-x.lan"):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                settings_editor.normalize(key, raw)
+
     def test_every_value_that_can_be_written_is_plain(self):
         """Whatever normalize returns for any setting holds only these characters."""
         samples = {"flag": ["on", "off"], "choice": ["http", "https"], "int": ["1", "365"],
                    "float": ["0.05", "2", "1.5"], "emails": ["me@example.com,first.last+tag@example.co.uk"],
-                   "domains": ["example.com,a-b.example.org"]}
+                   "domains": ["example.com,a-b.example.org"], "hosts": ["gitea,gitea.lan,192.168.0.20"]}
         for setting in settings_editor.SETTINGS:
             for raw in samples[setting["kind"]]:
                 try:
@@ -347,6 +356,44 @@ class ControlHelperTests(unittest.TestCase):
         status = json.loads((self.state / "control-status.json").read_text(encoding="utf-8"))
         self.assertIn("WEBMANAGER_DASHBOARD_SETTINGS=0", status["message"])
         self.assertEqual(self.env.read_text(encoding="utf-8"), "WEBMANAGER_DASHBOARD_SETTINGS=0\n")
+
+    def test_requests_are_never_read_through_links(self):
+        """The requests folder belongs to webmanager: a link (or a hard link to
+        a root file) put there must never be read."""
+        secret = Path(self.tmp.name) / "secret"
+        secret.write_text('{"WEBMANAGER_BACKUP_KEEP": "3"}', encoding="utf-8")
+        self.env.write_text(ENV_TEXT, encoding="utf-8")
+        before = self.env.read_text(encoding="utf-8")
+        requests = self.state / "requests"
+        cases = (("symlink", lambda path: path.symlink_to(secret)),
+                 ("hard link", lambda path: os.link(secret, path)))
+        for name, make in cases:
+            with self.subTest(name):
+                make(requests / "settings")
+                result = subprocess.run(["bash", str(self.script)], capture_output=True, text=True, timeout=60,
+                                        env={**os.environ, "PATH": self.path})
+                self.assertFalse((requests / "settings").exists(), result.stderr)
+                self.assertEqual(self.env.read_text(encoding="utf-8"), before)
+                self.assertTrue(secret.exists())
+        # The read itself refuses a link even when the earlier -L check is gone (the race).
+        script = self.script.read_text(encoding="utf-8").replace("if [[ -L $SETTINGS_REQUEST_FILE ]]; then",
+                                                                   "if false; then")
+        self.script.write_text(script, encoding="utf-8")
+        (requests / "settings").symlink_to(secret)
+        subprocess.run(["bash", str(self.script)], capture_output=True, text=True, timeout=60,
+                       env={**os.environ, "PATH": self.path})
+        status = json.loads((self.state / "control-status.json").read_text(encoding="utf-8"))
+        self.assertIn("not a plain file", status["message"])
+        self.assertEqual(self.env.read_text(encoding="utf-8"), before)
+        fifo = requests / "apps"
+        os.mkfifo(fifo)
+        script = script.replace("if [[ ! -f $REQUEST_FILE || -L $REQUEST_FILE ]]; then", "if false; then")
+        self.script.write_text(script, encoding="utf-8")
+        result = subprocess.run(["bash", str(self.script)], capture_output=True, text=True, timeout=60,
+                                env={**os.environ, "PATH": self.path})
+        self.assertEqual(result.returncode, 1)
+        status = json.loads((self.state / "control-status.json").read_text(encoding="utf-8"))
+        self.assertIn("not understood", status["message"])
 
     def test_the_path_unit_watches_settings_requests(self):
         unit = (ROOT / "deploy" / "debian" / "webmanager-control.path").read_text(encoding="utf-8")

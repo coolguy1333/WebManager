@@ -877,7 +877,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
           </label>
           {% else %}
           <label class="field"><span>{{ setting.label }}</span>
-            <input name="{{ setting.key }}" value="{{ value|replace(',', ', ') }}" autocomplete="off" spellcheck="false" placeholder="{{ 'you@gmail.com, someone@example.com' if setting.kind == 'emails' else 'example.com' }}">
+            <input name="{{ setting.key }}" value="{{ value|replace(',', ', ') }}" autocomplete="off" spellcheck="false" placeholder="{{ 'you@gmail.com, someone@example.com' if setting.kind == 'emails' else ('gitea.lan, 192.168.0.20' if setting.kind == 'hosts' else 'example.com') }}">
             <small class="hint">{{ setting.help }} <code>{{ setting.key }}</code></small>
           </label>
           {% endif %}
