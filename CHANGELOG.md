@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.16.4](https://github.com/coolguy1333/WebManager/compare/v2.16.3...v2.16.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* harden Git source checks and root helper request reads ([b708c34](https://github.com/coolguy1333/WebManager/commit/b708c34f66d6480f5a59f6bdd2dde54528c65f56))
+* pin non-admin Git sources to checked public addresses ([477d57b](https://github.com/coolguy1333/WebManager/commit/477d57b472db96f45d086ccef7e91503dcc43e92))
+* read root helper request files without following links ([ead033c](https://github.com/coolguy1333/WebManager/commit/ead033cd2a0f66b410cffedf8cbba8c60ac9e300))
+
 ## [2.16.3](https://github.com/coolguy1333/WebManager/compare/v2.16.2...v2.16.3) (2026-11-30)
 
 
