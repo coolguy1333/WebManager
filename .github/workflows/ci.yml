@@ -4,6 +4,10 @@ name: CI
 
 on:
   pull_request:
+    # Release PRs from release-please change only these files. GitHub doesn't run workflows for PRs a
+    # workflow's GITHUB_TOKEN opened, so those runs never got a job and showed up as failed. The release
+    # commit is still tested by the push to main. (A PR is skipped only if every file it changes is listed.)
+    paths-ignore: [".release-please-manifest.json", "CHANGELOG.md", "webmanager/version.py"]
   push:
     branches: [main]
 
@@ -13,6 +17,7 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
