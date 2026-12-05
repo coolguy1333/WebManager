@@ -59,36 +59,94 @@ def repository_host(url: str) -> str:
     return (urlparse(url).hostname or "").lower()
 
 
-def check_repository_host(url: str):
-    """Refuse repository URLs that point at this server or cloud metadata.
+def parse_lan_git_hosts(text) -> tuple[set[str], set[str]]:
+    """WEBMANAGER_LAN_GIT_HOSTS ("gitea.lan,192.168.0.20") as (host names,
+    IP addresses): the LAN Git servers a super admin lets everyone use."""
+    names, addresses = set(), set()
+    for item in str(text or "").replace(";", ",").replace(" ", ",").split(","):
+        item = item.strip().lower().rstrip(".")
+        if not item:
+            continue
+        try:
+            addresses.add(str(ipaddress.ip_address(item)))
+        except ValueError:
+            names.add(item)
+    return names, addresses
 
-    LAN addresses (e.g. a Gitea box at 192.168.x.x) stay allowed; loopback,
-    link-local (169.254.x.x metadata endpoints), multicast and unspecified
-    addresses are rejected so a signed-in user can't make the server probe
-    itself.
+
+def _never_allowed(ip) -> bool:
+    """This server itself, cloud metadata (169.254.x.x) and addresses that
+    reach nothing real: refused even for allow-listed LAN hosts."""
+    return ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified
+
+
+def check_repository_host(url: str, lan_hosts="") -> list[str]:
+    """Check a repository URL from someone who isn't a super admin, and return
+    the Git options that hold Git to what was checked.
+
+    Refused: this server (loopback), link-local (169.254.x.x metadata
+    endpoints), multicast and unspecified addresses, and private or other
+    non-public addresses (192.168.x.x, 10.x, 100.64.x.x…) unless the host or
+    its address is on the super admins' LAN Git host list (lan_hosts, see
+    parse_lan_git_hosts). git:// addresses are refused (only https can be
+    pinned).
+
+    Git would look the name up again and follow redirects, so a name that
+    resolves elsewhere a moment later, or a public page redirecting to
+    127.0.0.1, would get past a check done here alone. The returned options
+    turn redirects off and pin the host to the addresses checked here
+    (http.curloptResolve). Pass them to test_repository_access and
+    clone_repository as git_options.
     """
-    host = repository_host(url).strip("[]")
+    if is_ssh_url(url):
+        raise GitError(SSH_ADMIN_ONLY)
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"}:
+        raise GitError("Use the repository's https address.")
+    host = repository_host(url).strip("[]").rstrip(".")
     if not host:
         raise GitError("The repository URL has no host.")
     if host == "localhost" or host.endswith(".localhost"):
         raise GitError("Repositories on this server itself can't be used.")
     try:
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        raise GitError("The repository URL has an invalid port.") from None
+    try:
         addresses = {
             info[4][0]
-            for info in socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+            for info in socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
         }
     except (socket.gaierror, UnicodeError, OSError):
-        # Unresolvable names can't reach anything; let Git report the error.
-        return
-    for address in addresses:
+        addresses = set()
+    if not addresses:
+        # Git would look it up again and might get an answer this didn't check.
+        raise GitError("That address doesn't exist (the server can't find its host). Check for a typo.")
+    allowed_names, allowed_addresses = parse_lan_git_hosts(lan_hosts)
+    host_allowed = host in allowed_names
+    pinned = []
+    for address in sorted(addresses):
         ip = ipaddress.ip_address(address.split("%", 1)[0])
-        if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or (
-            ip.version == 6 and ip.ipv4_mapped and (ip.ipv4_mapped.is_loopback or ip.ipv4_mapped.is_link_local)
-        ):
+        if ip.version == 6 and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if _never_allowed(ip):
             raise GitError(
                 "That repository address points at this server or a reserved network "
                 "address, which isn't allowed."
             )
+        if not ip.is_global and not host_allowed and str(ip) not in allowed_addresses:
+            raise GitError(
+                "That repository is on a private network address, which only super admins can use. "
+                "Ask an administrator to add the Git server to the allowed LAN Git hosts."
+            )
+        pinned.append(f"[{ip}]" if ip.version == 6 else str(ip))
+    return [
+        "-c", "http.followRedirects=false",
+        "-c", f"http.curloptResolve={host}:{port}:{','.join(pinned)}",
+    ]
+
+
+GENERIC_GIT_ERROR = "Git couldn't read the repository at that address. Check the address, or ask an administrator."
 
 
 # A repository's web page (or a page inside it) pasted instead of its Git
@@ -141,20 +199,26 @@ def explain_git_error(detail: str, url: str = "", branch: str | None = None) -> 
         return "No repository at that address, or it's private. Check the address."
     if "could not resolve host" in text or "name or service not known" in text or "temporary failure in name resolution" in text:
         return "That address doesn't exist (the server can't find its host). Check for a typo."
+    if "returned error: 30" in text or "redirect" in text:
+        return ("The Git host answered with a redirect (the repository may have moved). "
+                "Use the repository's current address, ending in .git.")
     if "connection timed out" in text or "timed out" in text or "connection refused" in text or "no route to host" in text:
         return "The server couldn't reach that Git host. It may be down, or blocked from this server."
     return ""
 
 
 def test_repository_access(url: str, branch: str | None = None, timeout: int = 25,
-                           git_env: dict | None = None) -> dict:
+                           git_env: dict | None = None, git_options: list[str] | None = None) -> dict:
     """Can this server read the repository? {"ok", "message", "default_branch",
-    "branches"} (at most 20 branch names). Never raises."""
+    "branches"} (at most 20 branch names). Never raises. With git_options
+    (from check_repository_host, for people who aren't super admins) Git runs
+    with them and Git's own error output is never shown, only a plain
+    explanation or a generic message."""
     try:
         result = subprocess.run(
             # HEAD (which branch is the default) and every branch. Not --heads: it
             # would filter out HEAD and match no branch called "HEAD".
-            ["git", "-c", "protocol.file.allow=never", "ls-remote", "--symref", "--", url, "HEAD", "refs/heads/*"],
+            ["git", *(git_options or ()), "-c", "protocol.file.allow=never", "ls-remote", "--symref", "--", url, "HEAD", "refs/heads/*"],
             capture_output=True, text=True, timeout=timeout, check=False, env=_git_environment(git_env),
         )
     except FileNotFoundError:
@@ -167,7 +231,8 @@ def test_repository_access(url: str, branch: str | None = None, timeout: int = 2
         return {"ok": False, "message": f"Git couldn't run: {exc}", "default_branch": None, "branches": []}
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
-        return {"ok": False, "message": explain_git_error(detail, url, branch) or detail[-400:] or "Git couldn't read it.",
+        fallback = GENERIC_GIT_ERROR if git_options is not None else detail[-400:] or "Git couldn't read it."
+        return {"ok": False, "message": explain_git_error(detail, url, branch) or fallback,
                 "default_branch": None, "branches": []}
     default_branch, branches = None, []
     for line in result.stdout.splitlines():
@@ -235,13 +300,18 @@ def clone_repository(
     validate_staging=None,
     max_bytes: int | None = None,
     git_env: dict | None = None,
+    git_options: list[str] | None = None,
 ):
+    """Clone into target (replacing it once the clone checks out). With
+    git_options (from check_repository_host) Git runs with them and its own
+    error output isn't passed on, as in test_repository_access."""
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = target.parent / f".{target.name}.clone-{uuid.uuid4().hex}"
     backup = target.parent / f".{target.name}.backup-{uuid.uuid4().hex}"
 
     command = [
         "git",
+        *(git_options or ()),
         "-c",
         "protocol.file.allow=never",
         "clone",
@@ -277,7 +347,8 @@ def clone_repository(
 
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()
-        raise GitError(explain_git_error(detail, url, branch) or detail[-1200:] or "Git clone failed.")
+        fallback = GENERIC_GIT_ERROR if git_options is not None else detail[-1200:] or "Git clone failed."
+        raise GitError(explain_git_error(detail, url, branch) or fallback)
 
     _scrub_remote_credentials(staging, url)
     if max_bytes:
@@ -301,6 +372,15 @@ def clone_repository(
             raise GitError(f"Repository validation failed: {exc}") from exc
 
     activate_repository(staging, target, backup=backup)
+
+
+def owner_git_options(database, user_id, url: str, lan_hosts="") -> list[str] | None:
+    """For a source owned by user_id: None for super admins (Git runs as it
+    always has), else check_repository_host's options (raises GitError)."""
+    row = database.execute("SELECT is_admin FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is not None and row["is_admin"]:
+        return None
+    return check_repository_host(url, lan_hosts)
 
 
 def _tree_size(path: Path, stop_after: int) -> int:

@@ -11,6 +11,7 @@ from .git_service import (
     GitError,
     activate_repository,
     clone_repository,
+    owner_git_options,
     remove_repository_path,
     repository_commit,
     resolve_folder,
@@ -137,6 +138,11 @@ class RepositoryRefreshManager:
                 staged = False
 
                 try:
+                    # Checked again on every pull: a host can point somewhere else by now.
+                    git_options = owner_git_options(
+                        database, repository["user_id"], repository["url"],
+                        self.app.config.get("LAN_GIT_HOSTS") or "",
+                    )
                     clone_repository(
                         repository["url"],
                         pending,
@@ -148,6 +154,7 @@ class RepositoryRefreshManager:
                         ),
                         max_bytes=self.app.config.get("MAX_REPOSITORY_BYTES") or None,
                         git_env=github.git_env_for(database, repository["user_id"], repository["url"]),
+                        git_options=git_options,
                     )
                     staged = True
                     pending_commit = repository_commit(pending)

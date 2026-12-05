@@ -58,6 +58,10 @@ SETTINGS = [
              "Sites", config="SITE_PUBLIC_SCHEME", choices=("http", "https")),
     _setting("WEBMANAGER_AUTO_REFRESH_ENABLED", "Scheduled source update checks", "flag",
              "Check Git sources for updates on their schedules.", "Sites", config="AUTO_REFRESH_ENABLED"),
+    _setting("WEBMANAGER_LAN_GIT_HOSTS", "Allowed LAN Git hosts", "hosts",
+             "Comma-separated host names or IPv4 addresses, for example gitea.lan or 192.168.0.20. "
+             "Only these Git servers on private networks can be used by people who aren't super admins "
+             "(super admins can use any).", "Sites", config="LAN_GIT_HOSTS"),
     _setting("WEBMANAGER_MAX_REPOSITORY_MB", "Largest Git source (MB)", "int",
              "Bigger repositories are refused.", "Sites", config="MAX_REPOSITORY_BYTES", low=1, high=102400),
     _setting("WEBMANAGER_BACKUPS_ENABLED", "Daily backups", "flag",
@@ -87,6 +91,15 @@ SYNC_ONLY_SETTINGS = [
     _setting("WEBMANAGER_GOOGLE_CLIENT_SECRET", "Google client secret", "secret", "", "Sign-in",
              config="GOOGLE_CLIENT_SECRET"),
 ]
+# A one-word LAN host name (gitea), besides full names and IPv4 addresses.
+HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def _is_ipv4(text: str) -> bool:
+    parts = text.split(".")
+    return len(parts) == 4 and all(part.isdigit() and len(part) <= 3 and int(part) <= 255 for part in parts)
+
+
 GOOGLE_CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9-]{1,120}\.apps\.googleusercontent\.com$")
 SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
 BY_KEY = {setting["key"]: setting for setting in SETTINGS + SYNC_ONLY_SETTINGS}
@@ -136,6 +149,14 @@ def normalize(key: str, raw, allow_sync_only: bool = False) -> str:
         item = item.strip().lower()
         if not item or item in items:
             continue
+        if kind == "hosts":
+            item = item.rstrip(".")
+            numeric = re.fullmatch(r"[0-9.]+", item) is not None
+            if len(item) <= 253 and (_is_ipv4(item) if numeric else HOST_LABEL_RE.fullmatch(item) or DOMAIN_RE.fullmatch(item)):
+                if item not in items:
+                    items.append(item)
+                continue
+            raise ValueError(f"{label}: {item} isn't a host name or IPv4 address.")
         pattern = EMAIL_RE if kind == "emails" else DOMAIN_RE
         if len(item) > 254 or not pattern.fullmatch(item):
             raise ValueError(f"{label}: {item} isn't a valid {'email address' if kind == 'emails' else 'domain'}.")

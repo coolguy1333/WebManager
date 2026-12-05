@@ -177,7 +177,7 @@ Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by
 - Optional app hosting: run a repository with a `Dockerfile` and `webmanager.json` as a hardened container with dashboard-edited, encrypted variables ([details](docs/APP_HOSTING.md))
 - Root-domain hosting, per-site domain aliases, and a deployment-domain blocklist
 - Multiple dashboard hostnames (one primary plus aliases)
-- Repository URL guard for non-admins (blocks this server's own and link-local/metadata addresses; LAN Git servers stay allowed) and a repository size cap
+- Repository URL guard for non-admins (blocks this server's own, link-local/metadata and private-network addresses unless a super admin lists the LAN Git server in `WEBMANAGER_LAN_GIT_HOSTS`; Git is pinned to the checked address and doesn't follow redirects) and a repository size cap
 - Immediate start, stop, restart, update, and delete controls
 - Validated site updates with owner approval or automatic application
 - GitHub update checks with super-admin-approved installation
@@ -1722,6 +1722,7 @@ Defaults below are the values in the installed file.
 | `WEBMANAGER_GOOGLE_ALLOWED_EMAILS` | empty | Comma-separated verified Google emails allowed to sign in. With both lists empty, only existing accounts (and the first account on a new install) can sign in; no new accounts are created |
 | `WEBMANAGER_AUTO_REFRESH_ENABLED` | `1` | Enables the background repository scheduler |
 | `WEBMANAGER_AUTO_REFRESH_POLL_SECONDS` | `30` | How often the scheduler checks for due repositories |
+| `WEBMANAGER_LAN_GIT_HOSTS` | empty | Comma-separated host names or IPv4 addresses of LAN Git servers (for example `gitea.lan,192.168.0.20`) that people who aren't super admins may use as sources. Other private-network addresses (10.x, 172.16-31.x, 192.168.x, 100.64.x, fd00::/8…) are refused for them; super admins can use any. Also on **System > Settings** |
 | `WEBMANAGER_MAX_REPOSITORY_MB` | `1024` | Largest repository checkout accepted; bigger clones are rejected |
 | `WEBMANAGER_APPS_ENABLED` | `0` | Turns on [app hosting](docs/APP_HOSTING.md); use **System → App hosting** or `sudo webmanager-enable-apps` rather than editing by hand |
 | `WEBMANAGER_DASHBOARD_SETTINGS` | `1` | `0` turns off **System > Settings**, keeping this file a shell-only matter |
