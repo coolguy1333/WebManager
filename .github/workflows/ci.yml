@@ -16,7 +16,9 @@ permissions:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    # Homelab runner (CT 220 on HELP) for our own branches; PRs from forks run on GitHub's runner so
+    # outside code never runs in the homelab.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","homelab"]') }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
