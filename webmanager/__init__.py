@@ -120,6 +120,9 @@ def create_app(test_config=None):
         APP_MAX_MEMORY_MB=int(os.environ.get("WEBMANAGER_APP_MAX_MEMORY_MB", "4096")),
         APP_MAX_CPUS=float(os.environ.get("WEBMANAGER_APP_MAX_CPUS", "2")),
         APP_START_TIMEOUT=int(os.environ.get("WEBMANAGER_APP_START_TIMEOUT", "60")),
+        # LAN Git servers (host names or IPv4 addresses, comma-separated) that
+        # people who aren't super admins may use; other private addresses are refused.
+        LAN_GIT_HOSTS=os.environ.get("WEBMANAGER_LAN_GIT_HOSTS", "").strip(),
         MAX_REPOSITORY_BYTES=int(os.environ.get("WEBMANAGER_MAX_REPOSITORY_MB", "1024")) * 1024 * 1024,
         AUTO_REFRESH_ENABLED=_env_flag("WEBMANAGER_AUTO_REFRESH_ENABLED", "1"),
         AUTO_REFRESH_POLL_SECONDS=int(

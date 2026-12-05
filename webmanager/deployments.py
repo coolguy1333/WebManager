@@ -748,8 +748,7 @@ def inspect_repository():
             raise GitError("Branch name must be 200 characters or fewer.")
         url = validate_repo_url(raw_url)
         _refuse_ssh(database, url)
-        if not g.user["is_admin"]:
-            check_repository_host(url)
+        git_options = None if g.user["is_admin"] else check_repository_host(url, _lan_git_hosts())
     except GitError as exc:
         flash(str(exc), "error")
         return redirect(url_for("deployments.new_site"), code=303)
@@ -786,6 +785,7 @@ def inspect_repository():
             url, target, branch,
             max_bytes=current_app.config.get("MAX_REPOSITORY_BYTES") or None,
             git_env=github.git_env_for(database, g.user["id"], url),
+            git_options=git_options,
         )
         current_commit = repository_commit(target)
         candidates = find_index_folders(target)
@@ -1148,6 +1148,11 @@ def _ssh_refusal(database) -> str:
     return SSH_ADMIN_ONLY + " For a private repository, ask an administrator."
 
 
+def _lan_git_hosts() -> str:
+    """The LAN Git servers super admins let everyone use (WEBMANAGER_LAN_GIT_HOSTS)."""
+    return current_app.config.get("LAN_GIT_HOSTS") or ""
+
+
 def _refuse_ssh(database, url: str):
     """Only super admins may use the server's deploy key, so only they may add
     SSH addresses. Checked before any Git command runs."""
@@ -1197,9 +1202,9 @@ def test_source():
             raise GitError("Branch names are at most 200 characters.")
         url = validate_repo_url(url)
         _refuse_ssh(get_db(), url)
-        if not g.user["is_admin"]:
-            check_repository_host(url)
-        result = test_repository_access(url, branch, git_env=github.git_env_for(get_db(), g.user["id"], url))
+        git_options = None if g.user["is_admin"] else check_repository_host(url, _lan_git_hosts())
+        result = test_repository_access(url, branch, git_env=github.git_env_for(get_db(), g.user["id"], url),
+                                        git_options=git_options)
         if not result["ok"]:
             result["message"] += _private_hint(get_db(), url)
         elif github.git_env_for(get_db(), g.user["id"], url):
