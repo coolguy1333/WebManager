@@ -34,6 +34,7 @@ from webmanager.nginx import (
     route_site_config,
     validate_site_config,
 )
+from webmanager import services
 from webmanager.services import RuntimeErrorDetail, allocate_port
 
 
@@ -82,6 +83,21 @@ class WebManagerTestCase(unittest.TestCase):
         self.client = self.app.test_client()
         with self.app.app_context():
             self.google_oauth = oauth.google
+        # The site ports above (43099-43120) sit in Linux's ephemeral range, so on a busy shared CI
+        # runner another job's connection can briefly hold one and a test fails with "Port 43100 is
+        # already in use". Treat that range as free; other ports are still checked for real.
+        real_port_is_available = services.port_is_available
+
+        def port_is_available(port):
+            return 43099 <= port <= 43120 or real_port_is_available(port)
+
+        for target in (
+            "webmanager.services.port_is_available",
+            "webmanager.deployments.port_is_available",
+        ):
+            patcher = patch(target, side_effect=port_is_available)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def tearDown(self):
         self.temp_directory.cleanup()
