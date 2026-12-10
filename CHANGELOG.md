@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.17.0](https://github.com/coolguy1333/WebManager/compare/v2.16.4...v2.17.0) (2026-12-10)
+
+
+### Features
+
+* make system settings easier to scan ([2ce6c20](https://github.com/coolguy1333/WebManager/commit/2ce6c20f9b6901fa6a214845886946cb588f7dd9))
+* make the admin pages and settings easier to use ([b644d2f](https://github.com/coolguy1333/WebManager/commit/b644d2f7d5fc021f86f6822ee93ed3dc0b328296))
+* tidy the people, access, domains, apps and logs pages ([ce30349](https://github.com/coolguy1333/WebManager/commit/ce303490891ddce9bbec7795c557c112c5cc3f9d))
+
+
+### Bug Fixes
+
+* tidy loose ends left by the admin redesign ([729bccf](https://github.com/coolguy1333/WebManager/commit/729bccf024bba45e16266058c6bbe33d004e0c45))
+
 ## [2.16.4](https://github.com/coolguy1333/WebManager/compare/v2.16.3...v2.16.4) (2026-12-05)
 
 
