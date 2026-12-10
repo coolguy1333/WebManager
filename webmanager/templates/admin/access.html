@@ -95,7 +95,7 @@
         <span></span>
         <button class="btn btn-primary btn-sm" type="submit" data-loading-text="Saving…">Save pool</button>
       </div>
-      <div class="danger-zone">
+      <div class="record-danger">
         <span><strong>Delete pool</strong><small>Sites stay deployed; access given through the pool is removed.</small></span>
         <button class="btn btn-sm btn-danger-outline" type="submit" formaction="{{ url_for('admin.delete_pool', pool_id=pool.id) }}" formnovalidate data-confirm-button="Delete this pool? Sites stay deployed, but access inherited from the pool is removed.">{{ ui.icon('trash', 14) }}Delete pool</button>
       </div>

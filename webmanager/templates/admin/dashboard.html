@@ -137,7 +137,7 @@
         <button class="btn btn-primary btn-sm" type="submit" data-loading-text="Saving…">Save</button>
       </div>
       {% if super_admin and user.id != g.user.id %}
-      <div class="danger-zone">
+      <div class="record-danger">
         <span><strong>Delete account</strong><small>Can't be undone. Their sites and Git sources must be deleted first.</small></span>
         <button class="btn btn-sm btn-danger-outline" type="submit" formaction="{{ url_for('admin.delete_user', user_id=user.id) }}" formnovalidate data-confirm-button="Delete the account of {{ user.display_name or user.username }}? This can't be undone. Their sites and Git sources must be deleted first. Any domains they added to their own account are removed too; sites on them move to the default shared domain or are stopped.">{{ ui.icon('trash', 14) }}Delete</button>
       </div>
@@ -221,7 +221,7 @@
         <button class="btn btn-primary btn-sm" type="submit" data-loading-text="Saving…">Save</button>
       </div>
       {% if plan.id != default_plan %}
-      <div class="danger-zone">
+      <div class="record-danger">
         <span><strong>Delete plan</strong><small>Its people move to the default plan.</small></span>
         <button class="btn btn-sm btn-danger-outline" type="submit" formaction="{{ url_for('admin.delete_plan', plan_id=plan.id) }}" formnovalidate data-confirm-button="Delete the {{ plan.name }} plan? Its people move to the default plan.">{{ ui.icon('trash', 14) }}Delete</button>
       </div>
@@ -301,7 +301,7 @@
         <small class="faint">Members are picked on the People tab.</small>
         <button class="btn btn-primary btn-sm" type="submit" data-loading-text="Saving…">Save team</button>
       </div>
-      <div class="danger-zone">
+      <div class="record-danger">
         <span><strong>Delete team</strong><small>Its people lose the access it gave them.</small></span>
         <button class="btn btn-sm btn-danger-outline" type="submit" formaction="{{ url_for('admin.delete_group', group_id=group.id) }}" formnovalidate data-confirm-button="Delete this team? People will lose its access.">{{ ui.icon('trash', 14) }}Delete team</button>
       </div>
