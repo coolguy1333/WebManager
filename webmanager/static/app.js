@@ -872,6 +872,33 @@ if (docTopics.length) {
   });
 }
 
+// ---------- Sideways strips (tab rows, the settings list on a phone) ----------
+// A row that doesn't fit swipes sideways: fade whichever edge has more to see
+// and keep the current item in sight, on every page (System, Domains, Logs,
+// People & access...), not only where the tabs switch panels in place.
+const strips = [...document.querySelectorAll(".tabs, .settings-nav")];
+const markStripEdges = (strip) => {
+  const more = strip.scrollWidth - strip.clientWidth;
+  strip.toggleAttribute("data-more-before", more > 1 && strip.scrollLeft > 1);
+  strip.toggleAttribute("data-more-after", more > 1 && strip.scrollLeft < more - 1);
+};
+const keepInStrip = (strip, item) => {
+  if (strip && item && strip.scrollWidth > strip.clientWidth) {
+    const edge = 32;
+    const box = strip.getBoundingClientRect();
+    const rect = item.getBoundingClientRect();
+    if (rect.left < box.left + edge) strip.scrollLeft -= box.left + edge - rect.left;
+    else if (rect.right > box.right - edge) strip.scrollLeft += rect.right - (box.right - edge);
+  }
+  if (strip) markStripEdges(strip);
+};
+strips.forEach((strip) => {
+  strip.setAttribute("data-strip", "");
+  keepInStrip(strip, strip.querySelector("a.active, a[aria-current]"));
+  strip.addEventListener("scroll", () => markStripEdges(strip), { passive: true });
+});
+window.addEventListener("resize", () => strips.forEach(markStripEdges));
+
 // ---------- Tabs within a page (System) ----------
 // One panel shows at a time. A tab links to the first section of its panel,
 // so an address like ?section=updates#apps (or #backups after a form) opens
@@ -890,13 +917,11 @@ if (tabList) {
       tab.setAttribute("aria-selected", on ? "true" : "false");
       tab.tabIndex = on ? 0 : -1;
       if (on && focus) tab.focus();
-      // On a phone the strip scrolls sideways: keep the chosen tab in sight.
-      if (on && (tab.offsetLeft < tabList.scrollLeft
-          || tab.offsetLeft + tab.offsetWidth > tabList.scrollLeft + tabList.clientWidth)) {
-        tabList.scrollLeft = tab.offsetLeft - 16;
-      }
     });
+    // On a narrow screen the strip scrolls sideways: keep the chosen tab in sight.
+    keepInStrip(tabList, tabs.find((tab) => tab.dataset.tab === name));
     panels.forEach((panel) => { panel.hidden = panel.dataset.tabPanel !== name; });
+    strips.forEach(markStripEdges);
     try { window.sessionStorage.setItem(tabStoreKey, name); } catch { /* storage unavailable */ }
   };
   // Settings has sub-sections (This server, Sign-in methods, Email…): a list
@@ -910,12 +935,11 @@ if (tabList) {
     subtabs.forEach((link) => {
       if (link.dataset.subtab !== name) { link.removeAttribute("aria-current"); return; }
       link.setAttribute("aria-current", "true");
-      // On a phone the list is a sideways row: keep the chosen one in sight.
-      if (subnav.scrollWidth > subnav.clientWidth) {
-        subnav.scrollLeft = link.offsetLeft - subnav.offsetLeft - 16;
-      }
     });
     subpanels.forEach((panel) => { panel.hidden = panel.dataset.subpanel !== name; });
+    // On a phone the list is a sideways row: keep the chosen one in sight
+    // (after the panels switch, so the row is laid out).
+    keepInStrip(subnav, subtabs.find((link) => link.dataset.subtab === name));
   };
   if (subnav) {
     selectSub(null);
@@ -947,11 +971,25 @@ if (tabList) {
       fold.open = true;
     }
     const tab = tabs.find((item) => item.dataset.tab === found.name);
-    // A tab's (or settings sub-section's) own link stays at the top; a deeper
-    // link scrolls to its section.
-    if (tab && tab.getAttribute("href") !== `#${found.target.id}` && found.target !== sub) found.target.scrollIntoView();
+    // A tab's (or settings sub-section's) own link stays at the top, with the
+    // page header and the tabs in sight; a deeper link scrolls to its section.
+    if (tab && tab.getAttribute("href") !== `#${found.target.id}` && found.target !== sub) {
+      found.target.scrollIntoView();
+    } else {
+      window.scrollTo(0, 0);
+    }
     return true;
   };
+  // Opening the page at such an address: the browser jumps to the #fragment
+  // by itself as the page finishes loading, after this ran; undo that jump.
+  if (tabForHash()) {
+    window.addEventListener("load", () => {
+      const found = tabForHash();
+      const tab = found && tabs.find((item) => item.dataset.tab === found.name);
+      const own = tab && (tab.getAttribute("href") === `#${found.target.id}` || found.target.matches("[data-subpanel]"));
+      if (own) window.setTimeout(() => window.scrollTo(0, 0), 0);
+    }, { once: true });
+  }
   if (!fromHash()) {
     let remembered = null;
     try { remembered = window.sessionStorage.getItem(tabStoreKey); } catch { /* ignore */ }

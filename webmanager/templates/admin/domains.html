@@ -146,7 +146,7 @@
           {% endif %}
         </div>
         {% endif %}
-        <form class="danger-zone" method="post" action="{{ url_for('admin.delete_domain', domain_id=domain.id) }}" data-confirm="Remove {{ domain.name }} from WebManager?{% if domain.owner_user_id %} {{ domain.removal_warning }}{% endif %}">
+        <form class="record-danger" method="post" action="{{ url_for('admin.delete_domain', domain_id=domain.id) }}" data-confirm="Remove {{ domain.name }} from WebManager?{% if domain.owner_user_id %} {{ domain.removal_warning }}{% endif %}">
           {{ ui.csrf() }}
           <span><strong>Delete domain</strong><small>{% if domain.site_count and not domain.owner_user_id %}Move its {{ domain.site_count }} site{{ "" if domain.site_count == 1 else "s" }} to another domain first.{% elif domain.owner_user_id %}Removes it from its owner's account too.{% else %}No sites use it, so it can be removed.{% endif %}</small></span>
           <button class="btn btn-sm btn-danger-outline" type="submit" {% if domain.site_count and not domain.owner_user_id %}disabled title="Move assigned sites first"{% endif %}>{{ ui.icon('trash', 14) }}Delete</button>

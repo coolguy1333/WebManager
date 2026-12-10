@@ -579,8 +579,17 @@ details > summary::-webkit-details-marker { display: none; }
 .system-tabs a { padding: 10px 10px; }
 @media (max-width: 1439px) {
   .system-tabs a > .icon { display: none; }
-  .system-tabs { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
-  .system-tabs a:last-child { margin-right: 24px; }
+  /* Without scripts: a fixed fade on the right says there is more. */
+  .system-tabs:not([data-strip]) { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+}
+/* A row that scrolls sideways (app.js marks it): no scrollbar, and a fade on
+   whichever edge has more tabs past it, the left one included. */
+[data-strip] { --fade-before: 0px; --fade-after: 0px; scrollbar-width: none; }
+[data-strip]::-webkit-scrollbar { display: none; }
+[data-strip][data-more-before] { --fade-before: 32px; }
+[data-strip][data-more-after] { --fade-after: 32px; }
+[data-strip][data-more-before], [data-strip][data-more-after] {
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-before), #000 calc(100% - var(--fade-after)), transparent);
 }
 .system-tabs .nav-badge { margin-left: 2px; }
 .tab-panel[hidden] { display: none; }
@@ -1063,7 +1072,6 @@ fieldset.field legend { margin-bottom: 6px; }
 .jump-links { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.9rem; }
 .jump-links a { text-decoration: none; }
 .jump-links a:hover { text-decoration: underline; }
-.activity-list .list-row, .activity-list .list-head { grid-template-columns: 140px 180px 1fr; }
 @media (max-width: 720px) { .activity-list .list-row { grid-template-columns: 1fr; } .activity-list .list-head { display: none; } }
 .backup-list .list-row { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; }
 @media (max-width: 720px) { .backup-list .list-row { grid-template-columns: 1fr; } }
@@ -1316,15 +1324,15 @@ input.switch:disabled { opacity: 0.55; cursor: not-allowed; }
 .record-footer { padding-top: 14px; border-top: 1px solid var(--border); }
 .record-footer > .btn:last-child, .record-footer > form:last-child { margin-left: auto; }
 .record-footer form { margin: 0; }
-.danger-zone {
+.record-danger {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   margin: 0; padding: 10px 14px;
   border: 1px dashed color-mix(in srgb, var(--danger) 40%, transparent); border-radius: var(--radius);
   background: color-mix(in srgb, var(--danger-soft) 45%, transparent);
 }
-.danger-zone > span { display: flex; flex-direction: column; min-width: 0; flex: 1 1 220px; }
-.danger-zone strong { font-weight: 580; font-size: 0.88rem; }
-.danger-zone small { color: var(--text-muted); }
+.record-danger > span { display: flex; flex-direction: column; min-width: 0; flex: 1 1 220px; }
+.record-danger strong { font-weight: 580; font-size: 0.88rem; }
+.record-danger small { color: var(--text-muted); }
 
 /* "Add ..." forms: quieter than the records under them */
 .add-disclosure { border-style: dashed; box-shadow: none; background: transparent; }
@@ -1399,9 +1407,17 @@ input.switch:disabled { opacity: 0.55; cursor: not-allowed; }
   .record-meta > * { white-space: normal; }
   .person-record .record-tags { order: 4; flex: 1 1 100%; width: auto; }
   .record-footer > .btn:last-child { margin-left: auto; }
-  .danger-zone .btn { margin-left: auto; }
+  .record-danger .btn { margin-left: auto; }
   .log-search { width: 100%; }
   .log-search .search { flex: 1; width: auto; }
+  /* A record with no badges (most domains) doesn't keep an empty row for them. */
+  .record-tags:not(:has(*)) { display: none; }
+  /* Everyone / Disabled / Super admins stay on one row. */
+  .toolbar .segmented { flex-wrap: nowrap; }
+  .toolbar .segmented label { flex: 1 1 auto; min-width: 0; }
+  .toolbar .segmented span { padding: 6px 8px; }
+  /* A #section a link opens isn't hidden under the sticky top bar. */
+  .content [id] { scroll-margin-top: 64px; }
 }
 @media (max-width: 720px) {
   .activity-list .list-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
