@@ -4,22 +4,23 @@
 {% block content %}
 {{ system.header() }}
 {{ system.tabs("apps") }}
-<div class="section-title mb-16">
+<div class="section-title">
   <div>
-    <h2>Every app</h2>
-    <p>Every app on this server, across every person. For your own apps, use <a href="{{ url_for('deployments.dashboard', view='apps') }}">Apps</a> in the sidebar.</p>
+    <h2>Every app <span class="count-pill">{{ apps|length }}</span></h2>
+    <p>All apps on this server, across every person. Your own are under <a href="{{ url_for('deployments.dashboard', view='apps') }}">Apps</a> in the sidebar.</p>
   </div>
-  <div class="actions">
-    <span class="badge {{ 'badge-success' if apps_ready else 'badge' }}">{{ "App hosting: On" if apps_ready else "App hosting: Off" }}</span>
-    <span class="badge">{{ apps|length }} app{{ "" if apps|length == 1 else "s" }}</span>
-  </div>
+  <span class="badge {{ 'badge-success' if apps_ready else 'badge' }}">{{ "App hosting: On" if apps_ready else "App hosting: Off" }}</span>
 </div>
 
 {% if not apps_ready %}
-<div class="alert warning mb-24">{{ ui.icon('alert') }}<div class="alert-body"><strong>{{ apps_message }}</strong> Usage figures below won't update until the container runtime is reachable. See <a href="{{ url_for('deployments.docs') }}#app-hosting">Docs</a>.</div></div>
+<div class="alert warning mb-16">{{ ui.icon('alert') }}<div class="alert-body"><strong>{{ apps_message }}</strong> Usage figures below won't update until the container runtime is reachable. See <a href="{{ url_for('deployments.docs') }}#app-hosting">Docs</a>.</div></div>
 {% endif %}
 
 {% if apps %}
+<div class="alloc-line{{ ' is-over' if allocation.memory_over or allocation.cpus_over }}">
+  {{ ui.icon('alert' if allocation.memory_over or allocation.cpus_over else 'activity', 14) }}
+  <span>Limits set across all apps add up to {{ allocation.memory_mb }} MB{% if allocation.host_memory_mb %} of this server's {{ allocation.host_memory_mb }} MB{% endif %} and {{ allocation.cpus }} of {{ allocation.host_cpus }} CPU core{{ '' if allocation.host_cpus == 1 else 's' }}.{% if allocation.memory_over or allocation.cpus_over %} <strong>That is more than the server has</strong>; apps that get busy together may be slowed down or killed.{% endif %}</span>
+</div>
 <div class="list admin-apps-list" role="table" aria-label="Apps" data-apps-live data-apps-stats-url="{{ url_for('admin.apps_stats_json') }}">
   <div class="list-head" role="row">
     <span role="columnheader">App</span>
@@ -35,9 +36,9 @@
   <div class="list-row" role="row" data-app-row data-site-id="{{ site.id }}">
     <div class="site-name" role="cell">
       <a href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ site.name }}</a>
-      <small>{{ site.repository_name }} / {{ "root" if site.folder == "." else site.folder }}</small>
+      <small title="{{ site.repository_name }} / {{ 'root' if site.folder == '.' else site.folder }}">{{ site.repository_name }} / {{ "root" if site.folder == "." else site.folder }}</small>
     </div>
-    <div class="row-meta" role="cell">{{ site.owner_name or site.owner_email }}</div>
+    <div class="row-meta" role="cell" title="{{ site.owner_name or site.owner_email }}">{{ site.owner_name or site.owner_email }}</div>
     <div role="cell">{{ ui.status_badge(site.status) }}</div>
     <div role="cell" data-stat="cpu" data-label="CPU">{{ app_stats.cpu_percent ~ "%" if app_stats and app_stats.cpu_percent is not none else "—" }}</div>
     <div role="cell" data-stat="memory" data-label="Memory">{% if app_stats %}{{ app_stats.memory_used }} / {{ app_stats.memory_limit }}{% else %}—{% endif %}</div>
@@ -48,8 +49,10 @@
   </div>
   {% endfor %}
 </div>
-<p class="hint mt-16">Limits set across all apps add up to {{ allocation.memory_mb }} MB{% if allocation.host_memory_mb %} of this server's {{ allocation.host_memory_mb }} MB{% endif %} and {{ allocation.cpus }} of {{ allocation.host_cpus }} CPU core{{ '' if allocation.host_cpus == 1 else 's' }}.{% if allocation.memory_over or allocation.cpus_over %} <strong>That is more than the server has</strong>; apps that get busy together may be slowed down or killed.{% endif %} Change an app's limits from its page, under Resources.</p>
-<p class="hint">CPU, memory and network figures come from <code>docker stats</code> and only appear for running apps; they refresh every 2 seconds while this page is open.</p>
+<details class="more-info mt-16">
+  <summary>More info</summary>
+  <p class="hint">CPU, memory and network figures come from <code>docker stats</code> and only appear for running apps; they refresh every 2 seconds while this page is open. Change an app's limits from its page, under Resources.</p>
+</details>
 {% else %}
 <section class="card empty">
   <span class="record-icon">{{ ui.icon('box', 22) }}</span>

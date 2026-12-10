@@ -4,24 +4,21 @@
 {% block content %}
 {{ system.header() }}
 {{ system.tabs("domains") }}
-<div class="section-title mb-16">
-  <div><h2>Domains</h2><p>Domains that sites can be published on, the addresses WebManager itself answers on, and Cloudflare Tunnel setup.</p></div>
-  <span class="badge">{{ domains|length }} deployment domain{{ "" if domains|length == 1 else "s" }}</span>
-</div>
 
 {# ---------- Deployment domains ---------- #}
 <section class="mb-24">
   <div class="section-title">
     <div><h2>Deployment domains</h2><p>Sites are published as <code>site.domain</code> or at the domain root.</p></div>
+    <span class="badge">{{ domains|length }} deployment domain{{ "" if domains|length == 1 else "s" }}</span>
   </div>
 
   {% if domains and not domains|selectattr("is_default")|list %}
   <div class="alert warning mb-16">{{ ui.icon('alert') }}<div class="alert-body">No default deployment domain is set. Users must choose a domain when deploying a site.</div></div>
   {% endif %}
 
-  <details class="card disclosure mb-16" {% if not domains %}open{% endif %}>
+  <details class="card disclosure add-disclosure mb-16" {% if not domains %}open{% endif %}>
     <summary>{{ ui.icon('plus') }}Add domain<span class="chev">{{ ui.icon('chevron') }}</span></summary>
-    <form class="card-body stack" method="post" action="{{ url_for('admin.create_domain') }}" data-loading>
+    <form class="card-body record-body" method="post" action="{{ url_for('admin.create_domain') }}" data-loading>
       {{ ui.csrf() }}
       <div class="form-grid">
         <label class="field">
@@ -34,7 +31,7 @@
           <span><strong>Make default</strong><small>Preselect this domain for new deployments.</small></span>
         </label>
       </div>
-      <div class="record-actions"><span></span><button class="btn btn-primary" type="submit" data-loading-text="Adding…">Add domain</button></div>
+      <div class="record-actions record-footer"><span></span><button class="btn btn-primary btn-sm" type="submit" data-loading-text="Adding…">Add domain</button></div>
     </form>
   </details>
 
@@ -43,14 +40,12 @@
     <details class="record">
       <summary>
         <span class="record-icon">{{ ui.icon('link', 18) }}</span>
-        <span class="record-title"><strong>{{ domain.name }}</strong><small>and its subdomains</small></span>
+        <span class="record-title"><strong>{{ domain.name }}</strong><small>{% if domain.owner_user_id %}<span title="Only its owner and super admins can use it">Own domain of {{ domain.owner_email or domain.owner_username or "account #" ~ domain.owner_user_id }}</span>{% elif domain.access != "everyone" %}<span data-domain-access="{{ domain.access }}">{{ access_choices[domain.access] }}</span>{% else %}Everyone can use it{% endif %} · {{ domain.site_count }} site{{ "" if domain.site_count == 1 else "s" }}</small></span>
         <span class="record-tags">
-          {% if domain.owner_user_id %}<span class="badge" title="Only its owner and super admins can use it">Own domain of {{ domain.owner_email or domain.owner_username or "account #" ~ domain.owner_user_id }}</span>{% if not domain.verified_at %}<span class="badge badge-warning">Not verified</span>{% endif %}{% endif %}
+          {% if domain.owner_user_id and not domain.verified_at %}<span class="badge badge-warning">Not verified</span>{% endif %}
           {% if domain.is_default %}<span class="badge badge-accent">Default</span>{% endif %}
-          {% if not domain.owner_user_id and domain.access != "everyone" %}<span class="badge badge-info" data-domain-access="{{ domain.access }}">{{ access_choices[domain.access] }}</span>{% endif %}
           {% if domain.is_blocked %}<span class="badge badge-danger">Blocked</span>{% endif %}
-          {% if domain.is_dashboard %}<span class="badge badge-warning">Dashboard address reserved</span>{% endif %}
-          <span class="badge">{{ domain.site_count }} site{{ "" if domain.site_count == 1 else "s" }}</span>
+          {% if domain.is_dashboard %}<span class="badge badge-warning" title="The domain root opens WebManager; subdomains still work">Dashboard address reserved</span>{% endif %}
         </span>
         <span class="chev">{{ ui.icon('chevron') }}</span>
       </summary>
@@ -58,84 +53,104 @@
         {% if domain.is_blocked %}
         <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">This domain is blocked for new deployments and assignments. Existing sites remain online until moved.</div></div>
         {% endif %}
-        {% if cloudflare_on %}
-        <div class="mb-16" data-domain-routes>
-          <h3>Cloudflare routing</h3>
-          {% if domain.routes %}{{ ui.cloudflare_routes(domain.routes) }}{% else %}<p class="hint">No address on this domain is in use{% if domain.owner_user_id and not domain.verified_at %} (it isn't verified yet){% endif %}, so nothing is routed.</p>{% endif %}
-        </div>
+        {% if domain.is_dashboard %}
+        <p class="hint"><code>https://{{ domain.name }}</code> opens WebManager, so no site can use that exact root; subdomains such as <code>project.{{ domain.name }}</code> still work.</p>
         {% endif %}
         {% if not domain.owner_user_id %}
-        <form class="stack mb-16" method="post" action="{{ url_for('admin.domain_access', domain_id=domain.id) }}" data-loading id="access-{{ domain.id }}">
+        <form class="form-section" method="post" action="{{ url_for('admin.domain_access', domain_id=domain.id) }}" data-loading id="access-{{ domain.id }}">
           {{ ui.csrf() }}
-          <h3>Who can use it</h3>
-          <p class="hint">Super admins can always use every domain. Sites and aliases already on it keep their address and can still be edited when this changes; people without access just can't put new ones on it.{% if domain.is_default %} The default domain stays usable by everyone.{% endif %}</p>
+          <h3 class="form-section-title">Who can use it</h3>
           <div class="form-row">
             {% for value, label in access_choices.items() %}
             <label class="check plain"><input type="radio" name="access" value="{{ value }}" {% if domain.access == value %}checked{% endif %} {% if domain.is_default and value != "everyone" %}disabled{% endif %}><span>{{ label }}</span></label>
             {% endfor %}
           </div>
-          {% if groups %}
-          <fieldset class="stack"><legend class="faint">Admin teams (for "Chosen teams and people")</legend>
-            <div class="form-row">{% for group in groups %}<label class="check plain"><input type="checkbox" name="group_ids" value="{{ group.id }}" {% if group.id in domain.chosen_group_ids %}checked{% endif %}><span>{{ group.name }} <span class="badge badge-info">Admin team</span></span></label>{% endfor %}</div>
-          </fieldset>
-          {% endif %}
-          <label class="field"><span>People, by email <span class="hint">one per line, for "Chosen teams and people"</span></span><textarea name="people" rows="2" maxlength="5000" autocomplete="off" spellcheck="false">{{ domain.chosen_people|join("\n") }}</textarea></label>
+          <details class="subpanel"{% if domain.access == "chosen" %} open{% endif %}>
+            <summary>{{ ui.icon('users', 14) }}<span class="subpanel-title"><strong>Chosen teams and people</strong><small>Only used when "Chosen teams and people" is picked</small></span><span class="chev">{{ ui.icon('chevron', 14) }}</span></summary>
+            <div class="subpanel-body">
+              {% if groups %}
+              <fieldset class="stack-sm"><legend class="faint">Admin teams</legend>
+                <div class="form-row">{% for group in groups %}<label class="check plain"><input type="checkbox" name="group_ids" value="{{ group.id }}" {% if group.id in domain.chosen_group_ids %}checked{% endif %}><span>{{ group.name }}</span></label>{% endfor %}</div>
+              </fieldset>
+              {% endif %}
+              <label class="field"><span>People, by email <span class="hint">one per line</span></span><textarea name="people" rows="2" maxlength="5000" autocomplete="off" spellcheck="false">{{ domain.chosen_people|join("\n") }}</textarea></label>
+            </div>
+          </details>
           {% if domain.access == "chosen" %}<p class="hint" data-chosen-summary>Chosen: {% for name in domain.chosen_group_names %}{{ name }} (Admin team){% if not loop.last or domain.chosen_people %}, {% endif %}{% endfor %}{{ domain.chosen_people|join(", ") }}{% if not domain.chosen_group_names and not domain.chosen_people %}nobody yet{% endif %}.</p>{% endif %}
-          <div class="actions"><button class="btn btn-sm" type="submit">Save access</button></div>
+          <div class="record-actions">
+            <span class="hint">Super admins can always use it.{% if domain.is_default %} The default domain stays usable by everyone.{% endif %}</span>
+            <button class="btn btn-sm" type="submit">Save access</button>
+          </div>
+          <details class="more-info">
+            <summary>More info</summary>
+            <p class="hint">Sites and aliases already on the domain keep their address and can still be edited when this changes; people without access just can't put new ones on it.</p>
+          </details>
         </form>
         {% endif %}
         {% if cloudflare_on %}
-        <div class="alert info mb-16" data-cloudflare-manages>{{ ui.icon('info') }}<div class="alert-body">Cloudflare routing is on: WebManager makes the tunnel route{% if domain.zone %} and the DNS record (zone {{ domain.zone }}){% else %} and a Cloudflare for SaaS custom hostname{% endif %} for every address in use on {{ domain.name }}, the root too. The steps below are only for routing by hand.</div></div>
+        <section class="form-section" data-domain-routes>
+          <h3 class="form-section-title">Cloudflare routing</h3>
+          {% if domain.routes %}{{ ui.cloudflare_routes(domain.routes) }}{% else %}<p class="hint">No address on this domain is in use{% if domain.owner_user_id and not domain.verified_at %} (it isn't verified yet){% endif %}, so nothing is routed.</p>{% endif %}
+        </section>
         {% endif %}
-        <div class="prose">
-          {% if domain.is_dashboard %}
-          <h3>Dashboard owns the domain root</h3>
-          <p><code>https://{{ domain.name }}</code> opens WebManager, so a hosted site cannot use this exact root address. Subdomain deployments such as <code>project.{{ domain.name }}</code> remain available.</p>
-          <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">Keep the exact Cloudflare route for <code>{{ domain.name }}</code> pointed at WebManager. Each hosted site under it gets its own exact route too.</div></div>
-          {% else %}
-          <h3>Host a site at the domain root</h3>
-          <p>Serves one site directly at <code>https://{{ domain.name }}</code>, with its own exact route and DNS record.</p>
-          <ol>
-            <li>Open Cloudflare Zero Trust → Networks → Tunnels → your tunnel → Public Hostnames.</li>
-            <li>Add hostname <code>{{ domain.name }}</code> with no subdomain or path.</li>
-            <li>Set Service type to <code>HTTP</code> and URL to <code>localhost:8080</code>. If cloudflared runs elsewhere, use <code>WEBMANAGER-LAN-IP:8080</code>.</li>
-            <li>Save it and confirm Cloudflare creates a proxied DNS route for the zone apex.</li>
-            <li>In WebManager, choose <strong>Domain root</strong> while deploying exactly one site folder.</li>
-            <li>Test locally with <code>curl -I -H 'Host: {{ domain.name }}' http://127.0.0.1:8080/</code>.</li>
-          </ol>
-          <div class="alert warning">{{ ui.icon('info') }}<div class="alert-body">HTTPS must cover <code>{{ domain.name }}</code>. Cloudflare normally includes the zone apex when the domain is active and proxied.</div></div>
-          {% endif %}
-
-          <h3>Host sites on subdomains</h3>
-          <p>Serves addresses such as <code>project.{{ domain.name }}</code> and supports multiple sites. Each address gets its own exact route and DNS record (no wildcard).</p>
-          <ol>
-            <li>For each site address, add a Tunnel public hostname such as <code>project.{{ domain.name }}</code>.</li>
-            <li>Use the same service, <code>http://localhost:8080</code>, or <code>http://WEBMANAGER-LAN-IP:8080</code> for a remote connector.</li>
-            <li>Confirm each address has its own proxied DNS record.</li>
-            <li>Test DNS with <code>nslookup project.{{ domain.name }} 1.1.1.1</code>.</li>
-            <li>Test routing with <code>curl -I -H 'Host: project.{{ domain.name }}' http://127.0.0.1:8080/</code>.</li>
-          </ol>
-          <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">Always include <code>:8080</code>. A target such as <code>http://192.168.10.20</code> uses port 80 and may reach Debian's default Nginx site instead of WebManager.</div></div>
-        </div>
-        <div class="record-actions">
-          <form method="post" action="{{ url_for('admin.delete_domain', domain_id=domain.id) }}" data-confirm="Remove {{ domain.name }} from WebManager?{% if domain.owner_user_id %} {{ domain.removal_warning }}{% endif %}">
-            {{ ui.csrf() }}
-            <button class="btn btn-sm btn-danger-outline" type="submit" {% if domain.site_count and not domain.owner_user_id %}disabled title="Move assigned sites first"{% endif %}>{{ ui.icon('trash', 14) }}Delete</button>
-          </form>
-          <div class="actions">
-            {% if not domain.is_default and not domain.is_blocked and not domain.owner_user_id and domain.access == "everyone" %}
-            <form method="post" action="{{ url_for('admin.set_default_domain', domain_id=domain.id) }}">
-              {{ ui.csrf() }}
-              <button class="btn btn-sm btn-primary" type="submit">Make default</button>
-            </form>
-            {% elif domain.is_default %}
-            <form method="post" action="{{ url_for('admin.reset_default_domain') }}" data-confirm="Clear the default deployment domain? Existing sites will not change.">
-              {{ ui.csrf() }}
-              <button class="btn btn-sm" type="submit">Reset default</button>
-            </form>
+        <details class="subpanel">
+          <summary>{{ ui.icon('info', 14) }}<span class="subpanel-title"><strong>Route it by hand</strong><small>{% if cloudflare_on %}Not needed: WebManager makes the routes{% else %}Cloudflare Tunnel steps for the root and subdomains{% endif %}</small></span><span class="chev">{{ ui.icon('chevron', 14) }}</span></summary>
+          <div class="subpanel-body prose">
+            {% if cloudflare_on %}
+            <div class="alert info" data-cloudflare-manages>{{ ui.icon('info') }}<div class="alert-body">Cloudflare routing is on: WebManager makes the tunnel route{% if domain.zone %} and the DNS record (zone {{ domain.zone }}){% else %} and a Cloudflare for SaaS custom hostname{% endif %} for every address in use on {{ domain.name }}, the root too. The steps below are only for routing by hand.</div></div>
             {% endif %}
+            {% if domain.is_dashboard %}
+            <h3>Dashboard owns the domain root</h3>
+            <p><code>https://{{ domain.name }}</code> opens WebManager, so a hosted site cannot use this exact root address. Subdomain deployments such as <code>project.{{ domain.name }}</code> remain available.</p>
+            <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">Keep the exact Cloudflare route for <code>{{ domain.name }}</code> pointed at WebManager. Each hosted site under it gets its own exact route too.</div></div>
+            {% else %}
+            <h3>Host a site at the domain root</h3>
+            <p>Serves one site directly at <code>https://{{ domain.name }}</code>, with its own exact route and DNS record.</p>
+            <ol>
+              <li>Open Cloudflare Zero Trust → Networks → Tunnels → your tunnel → Public Hostnames.</li>
+              <li>Add hostname <code>{{ domain.name }}</code> with no subdomain or path.</li>
+              <li>Set Service type to <code>HTTP</code> and URL to <code>localhost:8080</code>. If cloudflared runs elsewhere, use <code>WEBMANAGER-LAN-IP:8080</code>.</li>
+              <li>Save it and confirm Cloudflare creates a proxied DNS route for the zone apex.</li>
+              <li>In WebManager, choose <strong>Domain root</strong> while deploying exactly one site folder.</li>
+              <li>Test locally with <code>curl -I -H 'Host: {{ domain.name }}' http://127.0.0.1:8080/</code>.</li>
+            </ol>
+            <div class="alert warning">{{ ui.icon('info') }}<div class="alert-body">HTTPS must cover <code>{{ domain.name }}</code>. Cloudflare normally includes the zone apex when the domain is active and proxied.</div></div>
+            {% endif %}
+
+            <h3>Host sites on subdomains</h3>
+            <p>Serves addresses such as <code>project.{{ domain.name }}</code> and supports multiple sites. Each address gets its own exact route and DNS record (no wildcard).</p>
+            <ol>
+              <li>For each site address, add a Tunnel public hostname such as <code>project.{{ domain.name }}</code>.</li>
+              <li>Use the same service, <code>http://localhost:8080</code>, or <code>http://WEBMANAGER-LAN-IP:8080</code> for a remote connector.</li>
+              <li>Confirm each address has its own proxied DNS record.</li>
+              <li>Test DNS with <code>nslookup project.{{ domain.name }} 1.1.1.1</code>.</li>
+              <li>Test routing with <code>curl -I -H 'Host: project.{{ domain.name }}' http://127.0.0.1:8080/</code>.</li>
+            </ol>
+            <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">Always include <code>:8080</code>. A target such as <code>http://192.168.10.20</code> uses port 80 and may reach Debian's default Nginx site instead of WebManager.</div></div>
           </div>
+        </details>
+        {% if not domain.owner_user_id %}
+        <div class="record-actions record-footer">
+          {% if domain.is_default %}
+          <small class="faint">New deployments use this domain unless someone picks another.</small>
+          <form method="post" action="{{ url_for('admin.reset_default_domain') }}" data-confirm="Clear the default deployment domain? Existing sites will not change.">
+            {{ ui.csrf() }}
+            <button class="btn btn-sm" type="submit">Reset default</button>
+          </form>
+          {% elif not domain.is_blocked and domain.access == "everyone" %}
+          <small class="faint">Not the default domain.</small>
+          <form method="post" action="{{ url_for('admin.set_default_domain', domain_id=domain.id) }}">
+            {{ ui.csrf() }}
+            <button class="btn btn-sm" type="submit">Make default</button>
+          </form>
+          {% endif %}
         </div>
+        {% endif %}
+        <form class="danger-zone" method="post" action="{{ url_for('admin.delete_domain', domain_id=domain.id) }}" data-confirm="Remove {{ domain.name }} from WebManager?{% if domain.owner_user_id %} {{ domain.removal_warning }}{% endif %}">
+          {{ ui.csrf() }}
+          <span><strong>Delete domain</strong><small>{% if domain.site_count and not domain.owner_user_id %}Move its {{ domain.site_count }} site{{ "" if domain.site_count == 1 else "s" }} to another domain first.{% elif domain.owner_user_id %}Removes it from its owner's account too.{% else %}No sites use it, so it can be removed.{% endif %}</small></span>
+          <button class="btn btn-sm btn-danger-outline" type="submit" {% if domain.site_count and not domain.owner_user_id %}disabled title="Move assigned sites first"{% endif %}>{{ ui.icon('trash', 14) }}Delete</button>
+        </form>
       </div>
     </details>
     {% else %}
@@ -154,53 +169,56 @@
     <div><h2>Dashboard domains</h2><p>Addresses that open WebManager itself. Each needs its own Google OAuth redirect URI.</p></div>
     <span class="badge">{{ dashboard_domains|length }} configured</span>
   </div>
-  <div class="card-body stack">
+  <div class="dash-domain-list">
     {% for domain in dashboard_domains %}
-    <div class="record-actions">
-      <div class="stack-sm">
+    <div class="dash-domain">
+      <div class="dash-domain-text">
         <div class="page-title"><strong>{{ domain.name }}</strong>{% if domain.is_primary %}<span class="badge badge-accent">Primary</span>{% else %}<span class="badge">Alias</span>{% endif %}</div>
         <small class="muted">Cloudflare: <code>{{ domain.name }} -> {{ cloudflare_service }}</code>{% if cloudflare_on %} (WebManager makes this route){% endif %}</small>
         <small class="muted">Google redirect URI: <code>https://{{ domain.name }}/auth/google/callback</code></small>
       </div>
       {% if not domain.is_primary %}
       <div class="actions">
-        <form method="post" action="{{ url_for('admin.delete_dashboard_domain', domain_id=domain.id) }}" data-confirm="Remove this dashboard alias?">
-          {{ ui.csrf() }}
-          <button class="btn btn-sm btn-ghost" type="submit">Remove</button>
-        </form>
         <form method="post" action="{{ url_for('admin.set_primary_dashboard_domain', domain_id=domain.id) }}">
           {{ ui.csrf() }}
           <button class="btn btn-sm" type="submit">Make primary</button>
         </form>
+        <form method="post" action="{{ url_for('admin.delete_dashboard_domain', domain_id=domain.id) }}" data-confirm="Remove this dashboard alias?">
+          {{ ui.csrf() }}
+          <button class="btn btn-sm btn-danger-outline" type="submit">Remove</button>
+        </form>
       </div>
       {% endif %}
     </div>
-    <hr>
     {% endfor %}
-    <form method="post" action="{{ url_for('admin.create_dashboard_domain') }}" data-loading>
-      {{ ui.csrf() }}
-      <div class="form-row">
-        <label class="field grow"><span>Add dashboard domain</span><input name="name" maxlength="253" placeholder="web.example.com" required autocomplete="off"></label>
-        <label class="check plain"><input type="checkbox" name="is_primary"><span><strong>Make primary</strong></span></label>
-        <button class="btn btn-primary" type="submit" data-loading-text="Adding…">Add</button>
-      </div>
-      <p class="hint mt-16">{% if cloudflare_on %}WebManager routes it through your Cloudflare Tunnel itself; add it to Google OAuth.{% else %}Add this exact hostname to Cloudflare Tunnel and to Google OAuth.{% endif %} The same hostname may also be a deployment domain; only its exact root address is reserved for the dashboard.</p>
-    </form>
   </div>
+  <form class="card-footer dash-domain-add" method="post" action="{{ url_for('admin.create_dashboard_domain') }}" data-loading>
+    {{ ui.csrf() }}
+    <div class="form-row">
+      <label class="field grow"><span>Add dashboard domain</span><input name="name" maxlength="253" placeholder="web.example.com" required autocomplete="off"></label>
+      <label class="check plain"><input type="checkbox" name="is_primary"><span><strong>Make primary</strong></span></label>
+      <button class="btn" type="submit" data-loading-text="Adding…">{{ ui.icon('plus', 14) }}Add</button>
+    </div>
+    <details class="more-info">
+      <summary>More info</summary>
+      <p class="hint">{% if cloudflare_on %}WebManager routes it through your Cloudflare Tunnel itself; add it to Google OAuth.{% else %}Add this exact hostname to Cloudflare Tunnel and to Google OAuth.{% endif %} The same hostname may also be a deployment domain; only its exact root address is reserved for the dashboard.</p>
+    </details>
+  </form>
 </section>
 
 {# ---------- Blocklist ---------- #}
-<section class="card mb-24">
-  <div class="card-header"><div><h2>Blocked deployment domains</h2><p>Blocking <code>example.com</code> also blocks every subdomain such as <code>school.example.com</code>.</p></div></div>
+<details class="card disclosure mb-24"{% if blocked_domains %} open{% endif %}>
+  <summary>{{ ui.icon('shield') }}Blocked deployment domains<small>· {% if blocked_domains %}{{ blocked_domains|length }} blocked{% else %}none{% endif %}</small><span class="chev">{{ ui.icon('chevron') }}</span></summary>
   <form class="card-body stack" method="post" action="{{ url_for('admin.update_domain_blocklist') }}" data-loading>
     {{ ui.csrf() }}
     <label class="field">
       <span>Domain blocklist <span class="hint">one per line or comma-separated</span></span>
       <textarea name="blocked_domains" rows="4" placeholder="example.com&#10;internal.example.net">{{ blocked_domains|join("\n") }}</textarea>
+      <span class="hint">Blocking <code>example.com</code> also blocks every subdomain such as <code>school.example.com</code>.</span>
     </label>
     <div><button class="btn" type="submit" data-loading-text="Saving…">Save blocklist</button></div>
   </form>
-</section>
+</details>
 
 {# ---------- Cloudflare ---------- #}
 <details class="card disclosure">
