@@ -303,8 +303,8 @@
   {{ ui.icon('alert') }}
   <div class="alert-body">
     <strong>Apps are given http:// addresses, but this dashboard is reached over https</strong>
-    Each app's <code>PUBLIC_URL</code> starts with <code>http://</code> (<code>WEBMANAGER_SITE_PUBLIC_SCHEME=http</code>), while visitors arrive over https, for example through Cloudflare Tunnel. Links and sign-in (OAuth) addresses that apps give out are then wrong, and clients that require https can't connect.
-    <p class="mt-8">To fix it, on the server: set <code>WEBMANAGER_SITE_PUBLIC_SCHEME=https</code> in <code>/etc/webmanager/webmanager.env</code>, run <code>sudo systemctl restart webmanager</code>, then restart each running app (its page shows a <em>Restart needed</em> button).</p>
+    Links and sign-in (OAuth) addresses that apps give out are wrong, and clients that require https can't connect.
+    <details class="mt-8"><summary>How to fix it</summary><p class="mt-8">Each app's <code>PUBLIC_URL</code> starts with <code>http://</code> (<code>WEBMANAGER_SITE_PUBLIC_SCHEME=http</code>), while visitors arrive over https, for example through Cloudflare Tunnel. To fix it, on the server: set <code>WEBMANAGER_SITE_PUBLIC_SCHEME=https</code> in <code>/etc/webmanager/webmanager.env</code>, run <code>sudo systemctl restart webmanager</code>, then restart each running app (its page shows a <em>Restart needed</em> button).</p></details>
   </div>
 </div>
 {% endif %}
@@ -314,8 +314,8 @@
   {{ ui.icon('alert') }}
   <div class="alert-body">
     <strong>Sign-in cookies aren't marked Secure, but this dashboard is used over https</strong>
-    <code>WEBMANAGER_SESSION_COOKIE_SECURE=0</code>, while {{ insecure_cookie_reasons|join("; ") }}. A browser then also sends the sign-in cookie over plain http, where it can be read on the way.
-    <p class="mt-8">To fix it, on the server: set <code>WEBMANAGER_SESSION_COOKIE_SECURE=1</code> in <code>/etc/webmanager/webmanager.env</code> and run <code>sudo systemctl restart webmanager</code>. Only do this if the dashboard is always opened over https: with Secure cookies, signing in at an <code>http://</code> address stops working.</p>
+    A browser also sends the sign-in cookie over plain http, where it can be read on the way.
+    <details class="mt-8"><summary>How to fix it</summary><p class="mt-8"><code>WEBMANAGER_SESSION_COOKIE_SECURE=0</code>, while {{ insecure_cookie_reasons|join("; ") }}. To fix it, on the server: set <code>WEBMANAGER_SESSION_COOKIE_SECURE=1</code> in <code>/etc/webmanager/webmanager.env</code> and run <code>sudo systemctl restart webmanager</code>. Only do this if the dashboard is always opened over https: with Secure cookies, signing in at an <code>http://</code> address stops working.</p></details>
   </div>
 </div>
 {% endif %}
@@ -400,7 +400,7 @@
 {# ---------- WebManager update ---------- #}
 <section class="card mb-24" id="updates">
   <div class="card-header">
-    <div><h2>WebManager updates</h2><p>{% if update_auto_install %}Checked every 15 minutes. New versions are tested, backed up and installed by themselves, and rolled back if anything fails.{% else %}Checked automatically every 15 minutes, and again whenever this page is opened with stale results. Installing needs your approval, or switch on automatic installation.{% endif %}</p></div>
+    <div><h2>WebManager updates</h2><p title="Checked every 15 minutes, and again when this page is opened with stale results. Each version is tested and backed up first, and rolled back if anything fails.">{% if update_auto_install %}Checked every 15 minutes and installed by itself (tested, backed up, rolled back on failure).{% else %}Checked every 15 minutes. Installing waits for your approval.{% endif %}</p></div>
     <span class="badge {{ 'badge-success' if update_status.state == 'current' else 'badge-info' if update_status.state in ['testing', 'backing_up', 'installing'] or update_auto_requested else 'badge-warning' if update_status.state == 'available' else 'badge-danger' if update_status.state == 'error' else '' }}">{% if update_auto_requested and update_status.state in ['unknown', 'current', 'error'] %}Checking…{% elif update_status.state == "unknown" %}Not checked{% elif update_status.state == "current" %}Up to date{% else %}{{ update_status.state|replace('_', ' ')|capitalize }}{% endif %}</span>
   </div>
   <div class="card-body stack">
@@ -410,7 +410,7 @@
     <div class="alert info" data-auto-refresh="3" data-auto-refresh-max="12">{{ ui.icon('refresh') }}<div class="alert-body">{% if update_status.checked_at %}The last check is out of date{% else %}No check has run yet{% endif %}, so WebManager is asking GitHub now. This page refreshes by itself for a short while; press “Check now” to try again.</div></div>
     {% endif %}
     {% if updater_is_active is sameas false %}
-    <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body"><strong>The updater service is switched off on this server.</strong>WebManager can still check GitHub, but it can't install an update from here. On the server run <code>sudo systemctl enable --now webmanager-update.path webmanager-update.timer</code> (or re-run <code>setup.sh</code>).</div></div>
+    <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body"><strong>The updater service is switched off on this server.</strong>Updates can be checked but not installed from here. On the server run <code>sudo systemctl enable --now webmanager-update.path webmanager-update.timer</code> (or re-run <code>setup.sh</code>).</div></div>
     {% endif %}
     <p>{{ update_status.message }}</p>
     {% if update_status.state == 'error' and update_status.detail %}
@@ -493,7 +493,7 @@
 {% else %}
 <section class="card mb-24" id="replication">
   <div class="card-header">
-    <div><h2>Replication</h2><p>This server is the primary: the source of truth for shared config in its mesh. Other servers can mirror it by setting <code>WEBMANAGER_REPLICA_OF</code> to this server's address.</p></div>
+    <div><h2>Replication</h2><p title="Other servers mirror it by setting WEBMANAGER_REPLICA_OF to this server's address (see Add a server below).">This server is the primary: other servers in the group mirror its settings.</p></div>
     <span class="badge badge-success">Primary</span>
   </div>
 </section>
@@ -540,7 +540,7 @@
 {# ---------- Mesh: other servers ---------- #}
 <section class="mb-24" data-mesh id="servers">
   <div class="section-title">
-    <div><h2>Servers</h2><p>Other WebManager servers in this group. Each hosts its own sites and apps; this shows who's up, and a replica also mirrors this server's settings and data.</p></div>
+    <div><h2>Servers</h2><p title="Each hosts its own sites and apps; a replica also mirrors this server's settings and data.">Other WebManager servers in this group and whether they're up.</p></div>
     {% if mesh_entries %}<span class="badge" data-mesh-live>{{ ui.icon('activity', 12) }} Live</span>{% endif %}
   </div>
   {% if mesh_entries %}
@@ -654,7 +654,7 @@
   {% endif %}
   <section class="card {{ 'mt-16' if mesh_entries else '' }}">
     <div class="card-header">
-      <div><h2>Add a server</h2><p>{% if mesh_token %}Run the command below on the new server. It joins this one and shows up in the list above by itself.{% else %}Turn on sharing here, then copy one command onto the new server. No settings files to edit.{% endif %}</p></div>
+      <div><h2>Add a server</h2><p>{% if mesh_token %}Run one command on the new server; it then shows up above by itself.{% else %}Turn on sharing, then run one command on the new server.{% endif %}</p></div>
     </div>
     {% if mesh_token %}
     <div class="card-body stack" data-join>
@@ -713,7 +713,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
 {# ---------- Backups ---------- #}
 <section class="card mb-24" id="backups">
   <div class="card-header">
-    <div><h2>Backups</h2><p>{% if backups_enabled %}One is made every day; the newest {{ backup_keep }} are kept.{% else %}Automatic backups are off (<code>WEBMANAGER_BACKUPS_ENABLED=0</code>).{% endif %} A backup holds the database, the keys that protect it and this server's settings: everything needed to rebuild it.</p></div>
+    <div><h2>Backups</h2><p>{% if backups_enabled %}Made every day; the newest {{ backup_keep }} are kept.{% else %}Automatic backups are off (<a href="#settings">Settings</a> → Daily backups).{% endif %}</p></div>
     <span class="badge {{ 'badge-success' if backup_list and backup_list[0].age_seconds < 129600 else 'badge-warning' }}">{% if backup_list %}Last: {{ ui.when(backup_list[0].created_at) }}{% else %}None yet{% endif %}</span>
   </div>
   <div class="card-body stack">
@@ -731,7 +731,10 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
     {% else %}
     <p class="muted">No backup has been made yet. The first automatic one is made a few minutes after WebManager starts.</p>
     {% endif %}
-    <p class="hint">Backups stay on this server, so download one now and then and keep it somewhere else: it contains secrets, so treat it like a password. To restore, copy it to the server and run <code>sudo webmanager-restore FILE</code>. Sites are cloned again from their Git sources; app data has its own backups.</p>
+    <details class="inline-disclosure">
+      <summary>{{ ui.icon('info', 14) }}Keeping copies and restoring</summary>
+      <p class="hint mt-8">A backup holds the database, the keys that protect it and this server's settings: everything needed to rebuild it. Backups stay on this server, so download one now and then and keep it somewhere else: it contains secrets, so treat it like a password. To restore, copy it to the server and run <code>sudo webmanager-restore FILE</code>. Sites are cloned again from their Git sources; app data has its own backups.</p>
+    </details>
   </div>
   <div class="card-footer end">
     <form method="post" action="{{ url_for('admin.create_backup') }}" data-loading>
@@ -787,7 +790,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
 {% set change = app_control.status if app_control.status and app_control.status.action != "settings" else none %}
 <section class="card mb-24" id="apps"{% if change and change.state in ("requested", "running") %} data-auto-refresh="5" data-auto-refresh-max="120"{% endif %}>
   <div class="card-header">
-    <div><h2>App hosting</h2><p>Run apps (Node, Python, anything with a <code>Dockerfile</code>) in hardened containers next to your static sites, on this server.</p></div>
+    <div><h2>App hosting</h2><p>Run apps (Node, Python, anything with a <code>Dockerfile</code>) in containers on this server.</p></div>
     {% if apps_on %}<span class="badge badge-success">On</span>{% elif apps_configured %}<span class="badge badge-warning">On, not working</span>{% else %}<span class="badge">Off</span>{% endif %}
   </div>
   <div class="card-body stack">
@@ -798,7 +801,11 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
     {% endif %}
     {% if app_hosting and apps_configured %}<p class="hint">{% if apps_on %}Running with {{ app_hosting[1] }}.{% else %}It is switched on, but apps can't run: {{ app_hosting[1] }}{% endif %} <a href="{{ url_for('admin.apps_dashboard') }}">See every app on this server</a></p>{% endif %}
     {% if not apps_configured %}
-    <p class="hint">Turning it on installs Docker if needed and restarts WebManager. Containers get the internet but not your network. Docker access is equivalent to root on this machine, so only give <strong>Host apps</strong> to people you trust.{% if is_replica %} On a replica, apps stay stopped until it is promoted, but their data is copied here so it can take over.{% endif %}</p>
+    <p class="hint">Turning it on installs Docker if needed and restarts WebManager. Only give <strong>Host apps</strong> to people you trust: Docker access is equivalent to root.</p>
+    <details class="inline-disclosure">
+      <summary>{{ ui.icon('info', 14) }}More about app hosting</summary>
+      <p class="hint mt-8">Apps run in hardened containers next to your static sites. Containers get the internet but not your network.{% if is_replica %} On a replica, apps stay stopped until it is promoted, but their data is copied here so it can take over.{% endif %}</p>
+    </details>
     {% endif %}
     {% if app_control.blocked %}<p class="hint">{{ app_control.blocked }}</p>{% endif %}
   </div>
@@ -819,13 +826,29 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
 </div>
 
 <div class="tab-panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" data-tab-panel="settings">
+{# Settings: a short list of sub-sections on the left (a row on phones). With
+   scripts one sub-section shows at a time (app.js); without, they all show
+   and the list jumps to each one. #}
+<div class="settings-layout">
+<nav class="settings-nav" aria-label="Settings sections" data-subnav>
+  {% if settings_form %}<a href="#settings" data-subtab="settings">{{ ui.icon('server', 14) }}<span>This server</span></a>{% endif %}
+  {% if signin %}
+  <a href="#signin" data-subtab="signin">{{ ui.icon('users', 14) }}<span>Sign-in methods</span></a>
+  <a href="#email" data-subtab="email">{{ ui.icon('mail', 14) }}<span>Email</span><small class="{{ 'on' if signin.mail }}">{{ "On" if signin.mail else "Off" }}</small></a>
+  {% endif %}
+  {% if cloudflare_view %}<a href="#cloudflare" data-subtab="cloudflare">{{ ui.icon('link', 14) }}<span>Cloudflare</span><small class="{{ 'on' if cloudflare_view.enabled }}">{{ "On" if cloudflare_view.enabled else "Off" }}</small></a>{% endif %}
+  {% if github_app %}<a href="#github-app" data-subtab="github-app">{{ ui.icon('git', 14) }}<span>GitHub</span><small class="{{ 'on' if github_app.app_ready or github_app.configured }}">{{ "On" if github_app.app_ready or github_app.configured else "Off" }}</small></a>{% endif %}
+</nav>
+<div class="settings-main">
+
 {# ---------- Settings (this server's settings file) ---------- #}
 {% if settings_form %}
 {% set change = settings_form.status if settings_form.status and settings_form.status.action == "settings" else none %}
 {% set busy = change and change.state in ("requested", "running") %}
-<section class="card mb-24" id="settings"{% if busy %} data-auto-refresh="5" data-auto-refresh-max="60"{% endif %}>
+<section class="card settings-card" id="settings" data-subpanel="settings" data-setting-names{% if busy %} data-auto-refresh="5" data-auto-refresh-max="60"{% endif %}>
   <div class="card-header">
-    <div><h2>Settings</h2><p>This server's settings (<code>/etc/webmanager/webmanager.env</code>). Saving restarts WebManager; if it doesn't come back, the old settings are put back. Secrets, addresses and the server group stay a change on the server.</p></div>
+    <div><h2>This server</h2><p>Who can sign in, how sites are served, backups and app limits.</p></div>
+    <label class="names-toggle" title="Show the name each setting has in /etc/webmanager/webmanager.env"><input type="checkbox" data-show-names> Show setting names</label>
   </div>
   <form method="post" action="{{ url_for('admin.save_settings') }}" data-loading data-confirm="Save these settings and restart WebManager on this server? Sites and apps keep running.">
     {{ ui.csrf() }}
@@ -837,7 +860,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
       {% elif change and change.state == "done" %}
       <div class="alert success">{{ ui.icon('check') }}<div class="alert-body">{{ change.message }}{% if change.at %} <span class="faint">({{ change.at }} UTC)</span>{% endif %}</div></div>
       {% endif %}
-      {% if settings_form.blocked and not busy %}<p class="hint">{{ settings_form.blocked }}</p>{% endif %}
+      {% if settings_form.blocked and not busy %}<div class="alert info">{{ ui.icon('info') }}<div class="alert-body"><strong>These can only be viewed here right now</strong>{{ settings_form.blocked }}</div></div>{% endif %}
       {% set rollout = settings_form.rollout %}
       {% if rollout %}
       <div class="alert {{ 'info' if not rollout.finished else ('warning' if rollout.aborted or rollout.results|rejectattr('ok')|list else 'success') }}" id="settings-rollout">
@@ -855,44 +878,46 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
       {% endif %}
       {% set groups = [] %}{% for setting in settings_form.settings %}{% if setting.group not in groups %}{% set _ = groups.append(setting.group) %}{% endif %}{% endfor %}
       {% for group in groups %}
-      <fieldset{% if settings_form.blocked %} disabled{% endif %}>
+      <fieldset class="setting-group"{% if settings_form.blocked %} disabled{% endif %}>
         <legend>{{ group }}</legend>
-        <div class="grid-2">
-          {% for setting in settings_form.settings if setting.group == group %}
-          {% set value = settings_form["values"][setting.key] %}
+        {% for setting in settings_form.settings if setting.group == group %}
+        {% set value = settings_form["values"][setting.key] %}
+        {% set field_id = "setting-" ~ setting.key|lower|replace("_", "-") %}
+        <div class="setting-row{{ ' is-flag' if setting.kind == 'flag' }}">
+          <div class="setting-text">
+            <label for="{{ field_id }}" title="{{ setting.key }}">{{ setting.label }}</label>
+            {% if setting.help %}<small class="hint" id="{{ field_id }}-help">{{ setting.help }}</small>{% endif %}
+            <code class="setting-name">{{ setting.key }}</code>
+          </div>
+          <div class="setting-control">
           {% if setting.kind == "flag" %}
-          <label class="check">
-            <input type="checkbox" name="{{ setting.key }}" value="1" {% if value == "1" %}checked{% endif %}>
-            <span><strong>{{ setting.label }}</strong><small>{{ setting.help }} <code>{{ setting.key }}</code></small></span>
-          </label>
+            <input class="switch" type="checkbox" id="{{ field_id }}" name="{{ setting.key }}" value="1" {% if value == "1" %}checked{% endif %}{% if setting.help %} aria-describedby="{{ field_id }}-help"{% endif %}>
           {% elif setting.kind == "choice" %}
-          <label class="field"><span>{{ setting.label }}</span>
-            <select name="{{ setting.key }}">{% for choice in setting.choices %}<option value="{{ choice }}" {% if value == choice %}selected{% endif %}>{{ choice }}</option>{% endfor %}</select>
-            <small class="hint">{{ setting.help }} <code>{{ setting.key }}</code></small>
-          </label>
+            <select id="{{ field_id }}" name="{{ setting.key }}"{% if setting.help %} aria-describedby="{{ field_id }}-help"{% endif %}>{% for choice in setting.choices %}<option value="{{ choice }}" {% if value == choice %}selected{% endif %}>{{ choice }}</option>{% endfor %}</select>
           {% elif setting.kind in ("int", "float") %}
-          <label class="field"><span>{{ setting.label }}</span>
-            <input type="number" name="{{ setting.key }}" value="{{ value }}" min="{{ setting.low }}" max="{{ setting.high }}" step="{{ '1' if setting.kind == 'int' else '0.05' }}" required>
-            <small class="hint">{{ setting.help }} <code>{{ setting.key }}</code></small>
-          </label>
+            <input id="{{ field_id }}" type="number" name="{{ setting.key }}" value="{{ value }}" min="{{ setting.low }}" max="{{ setting.high }}" step="{{ '1' if setting.kind == 'int' else '0.05' }}" required{% if setting.help %} aria-describedby="{{ field_id }}-help"{% endif %}>
           {% else %}
-          <label class="field"><span>{{ setting.label }}</span>
-            <input name="{{ setting.key }}" value="{{ value|replace(',', ', ') }}" autocomplete="off" spellcheck="false" placeholder="{{ 'you@gmail.com, someone@example.com' if setting.kind == 'emails' else ('gitea.lan, 192.168.0.20' if setting.kind == 'hosts' else 'example.com') }}">
-            <small class="hint">{{ setting.help }} <code>{{ setting.key }}</code></small>
-          </label>
+            <input id="{{ field_id }}" name="{{ setting.key }}" value="{{ value|replace(',', ', ') }}" autocomplete="off" spellcheck="false" placeholder="{{ 'you@gmail.com, someone@example.com' if setting.kind == 'emails' else ('gitea.lan, 192.168.0.20' if setting.kind == 'hosts' else 'example.com') }}"{% if setting.help %} aria-describedby="{{ field_id }}-help"{% endif %}>
           {% endif %}
-          {% endfor %}
+          </div>
         </div>
+        {% endfor %}
       </fieldset>
       {% endfor %}
+      <details class="inline-disclosure">
+        <summary>{{ ui.icon('code', 14) }}Where these are kept</summary>
+        <p class="hint mt-8">In <code>/etc/webmanager/webmanager.env</code> on this server. Saving restarts WebManager; if it doesn't come back, the old file is put back. Secrets, addresses and the server group can only be changed in that file, on the server.</p>
+      </details>
     </div>
     {% if not settings_form.blocked and not busy %}
-    <div class="card-footer end">
+    <div class="card-footer settings-save">
       {% if settings_form.replicas %}
       <label class="check plain grow">
         <input type="checkbox" name="also_replicas" value="1" checked>
-        <span><strong>Also the {{ settings_form.replicas|length }} other server{{ "" if settings_form.replicas|length == 1 else "s" }} in this group</strong><small>One at a time, after this one: each saves and restarts before the next starts, so the group never restarts all at once.</small></span>
+        <span><strong>Also the {{ settings_form.replicas|length }} other server{{ "" if settings_form.replicas|length == 1 else "s" }} in this group</strong><small>One at a time, after this one, so they never all restart at once.</small></span>
       </label>
+      {% else %}
+      <small class="hint grow">WebManager restarts to apply them; sites and apps keep running.</small>
       {% endif %}
       <button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save and restart WebManager</button>
     </div>
@@ -903,89 +928,105 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
 
 {# ---------- Sign-in methods and email ---------- #}
 {% if signin %}
-<section class="card mb-24" id="signin">
-  <div class="card-header"><div><h2>Sign-in and sign-up</h2><p>Ways besides Google to sign in and create an account. Off until you turn them on.</p></div></div>
-  <form class="card-body stack" method="post" action="{{ url_for('admin.signin_settings') }}" data-loading>
+<section class="card" id="signin" data-subpanel="signin">
+  <div class="card-header"><div><h2>Sign-in and sign-up</h2><p>Ways besides Google to sign in and create an account.</p></div></div>
+  <form method="post" action="{{ url_for('admin.signin_settings') }}" data-loading>
     {{ ui.csrf() }}
-    <label class="check plain"><input type="checkbox" name="signin_password" value="1" {% if signin.password_login %}checked{% endif %}><span><strong>Email and password</strong><small>{% if signin.mail %}People confirm their address through an emailed link before they can sign in; they can reset a forgotten password the same way.{% else %}Needs <a href="#email">email</a> set up first, to confirm addresses and reset passwords. Until then people can't sign up this way.{% endif %}</small></span></label>
-    <label class="check plain"><input type="checkbox" name="signin_email_link" value="1" {% if signin.email_link_on %}checked{% endif %}><span><strong>Email sign-in links</strong><small>{% if signin.mail %}People type their address and get a link that signs them in, no password. It works once, for 15 minutes. An address allowed to sign up gets a new account the same way.{% else %}Needs <a href="#email">email</a> set up first.{% endif %}</small></span></label>
-    <label class="check plain"><input type="checkbox" name="signin_github" value="1" {% if signin.github_on %}checked{% endif %}><span><strong>GitHub</strong><small>{% if signin.github_app %}Uses the GitHub app below (only the profile and verified email addresses). An existing account with the same verified address is linked.{% else %}Needs the <a href="#github-app">GitHub app</a> below set up first.{% endif %}</small></span></label>
-    <label class="check plain"><input type="checkbox" name="signup_open" value="1" {% if signin.open %}checked{% endif %}><span><strong>Anyone may sign up</strong><small>Applies to Google too. Off: only addresses and domains on the allowed lists (Allowed Google emails / Workspace domains above) can create an account, with any method. New accounts start on the default plan, never as administrators.</small></span></label>
-    <div class="actions"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button></div>
+    <div class="card-body stack">
+      <label class="check plain"><input type="checkbox" name="signin_password" value="1" {% if signin.password_login %}checked{% endif %}><span><strong>Email and password</strong><small>{% if signin.mail %}Addresses are confirmed by an emailed link; forgotten passwords are reset the same way.{% else %}Needs <a href="#email">email</a> set up first.{% endif %}</small></span></label>
+      <label class="check plain"><input type="checkbox" name="signin_email_link" value="1" {% if signin.email_link_on %}checked{% endif %}><span><strong>Email sign-in links</strong><small>{% if signin.mail %}A one-time link, valid for 15 minutes, instead of a password. It can also create an account for an address allowed to sign up.{% else %}Needs <a href="#email">email</a> set up first.{% endif %}</small></span></label>
+      <label class="check plain"><input type="checkbox" name="signin_github" value="1" {% if signin.github_on %}checked{% endif %}><span><strong>GitHub</strong><small>{% if signin.github_app %}Reads only the profile and verified email addresses; an account with the same verified address is linked.{% else %}Needs <a href="#github-app">GitHub</a> set up first.{% endif %}</small></span></label>
+      <label class="check plain"><input type="checkbox" name="signup_open" value="1" {% if signin.open %}checked{% endif %}><span><strong>Anyone may sign up</strong><small>Off: only the allowed emails and domains (<a href="#settings">This server</a> → Sign-in and security) can create an account, with any method, Google too. New accounts start on the default plan, never as administrators.</small></span></label>
+    </div>
+    <div class="card-footer end"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button></div>
   </form>
 </section>
-<section class="card mb-24" id="email">
-  <div class="card-header"><div><h2>Email</h2><p>How WebManager sends email: sign-in links, sign-up confirmations, password resets, feedback, and the alerts people choose to get by email. Saved in the database (passwords and keys encrypted), so replicas get it too.</p></div>{% if signin.mail %}<span class="badge badge-success">{{ "Built in" if signin.smtp.mode == "builtin" else "On" }}</span>{% else %}<span class="badge">Off</span>{% endif %}</div>
-  <form class="card-body stack" method="post" action="{{ url_for('admin.mail_settings') }}" data-loading data-mail-form>
+<section class="card" id="email" data-subpanel="email">
+  <div class="card-header"><div><h2>Email</h2><p>Sign-in links, confirmations, password resets, feedback and email alerts.</p></div>{% if signin.mail %}<span class="badge badge-success">{{ "Built in" if signin.smtp.mode == "builtin" else "On" }}</span>{% else %}<span class="badge">Off</span>{% endif %}</div>
+  <form method="post" action="{{ url_for('admin.mail_settings') }}" data-loading data-mail-form>
     {{ ui.csrf() }}
     {% set chosen = signin.smtp.mode or "off" %}
-    <fieldset class="stack mail-modes">
-      <legend class="faint">Send email with</legend>
-      <label class="check plain"><input type="radio" name="mail_mode" value="builtin" {% if chosen == "builtin" %}checked{% endif %}><span><strong>Built-in mail server</strong><small>WebManager sends each email itself, straight to the recipient's mail server, signed with DKIM; no email provider needed. Needs outgoing port {{ signin.smtp.builtin.port }} open on this network and three DNS records for the sender's domain (shown below once saved).</small></span></label>
-      <label class="check plain"><input type="radio" name="mail_mode" value="smtp" {% if chosen == "smtp" %}checked{% endif %}><span><strong>Another mail server</strong><small>An SMTP server you already have: an email provider (Fastmail, Amazon SES, Gmail…) or one on your network.</small></span></label>
-      <label class="check plain"><input type="radio" name="mail_mode" value="off" {% if chosen == "off" %}checked{% endif %}><span><strong>Off</strong><small>No email: sign-in links, password resets and email alerts aren't offered.</small></span></label>
-    </fieldset>
-    <label class="field"><span>Send from</span><input type="email" name="smtp_from" value="{{ signin.smtp.smtp_from }}" placeholder="webmanager@example.com" maxlength="254"><small class="hint">With the built-in server, use an address on a domain whose DNS you control.</small></label>
-    <label class="field"><span>Contact address <span class="hint">optional</span></span><input type="email" name="contact_email" value="{{ signin.contact_email }}" placeholder="{{ signin.smtp.smtp_from or 'help@example.com' }}" maxlength="254"><small class="hint">Shown at the bottom of every page. Empty: the Send from address (or nothing, without email).</small></label>
-    <details class="inline-disclosure" {% if chosen == "smtp" %}open{% endif %} data-smtp-fields>
-      <summary>{{ ui.icon('server', 14) }}Another mail server's details</summary>
-      <div class="stack mt-16">
-        <div class="form-row">
-          <label class="field grow"><span>Server</span><input name="smtp_host" value="{{ signin.smtp.smtp_host }}" placeholder="smtp.example.com" maxlength="253" autocomplete="off"></label>
-          <label class="field"><span>Port</span><input type="number" name="smtp_port" value="{{ signin.smtp.smtp_port or 587 }}" min="1" max="65535"></label>
-          <label class="field"><span>Security</span><select name="smtp_security">{% for value, label in [("starttls", "STARTTLS"), ("ssl", "SSL/TLS"), ("none", "None")] %}<option value="{{ value }}" {% if (signin.smtp.smtp_security or "starttls") == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-        </div>
-        <div class="form-row">
-          <label class="field grow"><span>Username <span class="hint">optional</span></span><input name="smtp_username" value="{{ signin.smtp.smtp_username }}" maxlength="254" autocomplete="off"></label>
-          <label class="field grow"><span>Password</span><input type="password" name="smtp_password" maxlength="500" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if signin.smtp.smtp_password else '' }}"></label>
-        </div>
+    <div class="card-body stack">
+      <fieldset class="stack mail-modes">
+        <legend>Send email with</legend>
+        <label class="check plain"><input type="radio" name="mail_mode" value="builtin" {% if chosen == "builtin" %}checked{% endif %}><span><strong>Built-in mail server</strong><small>WebManager delivers each email itself, signed with DKIM. Needs outgoing port {{ signin.smtp.builtin.port }} open and three DNS records (shown once saved).</small></span></label>
+        <label class="check plain"><input type="radio" name="mail_mode" value="smtp" {% if chosen == "smtp" %}checked{% endif %}><span><strong>Another mail server</strong><small>An SMTP server you already have: a provider (Fastmail, Amazon SES, Gmail…) or one on your network.</small></span></label>
+        <label class="check plain"><input type="radio" name="mail_mode" value="off" {% if chosen == "off" %}checked{% endif %}><span><strong>Off</strong><small>No sign-in links, password resets or email alerts.</small></span></label>
+      </fieldset>
+      <div class="form-row">
+        <label class="field grow"><span>Send from</span><input type="email" name="smtp_from" value="{{ signin.smtp.smtp_from }}" placeholder="webmanager@example.com" maxlength="254"><small class="hint">With the built-in server: an address on a domain whose DNS you control.</small></label>
+        <label class="field grow"><span>Contact address <span class="hint">optional</span></span><input type="email" name="contact_email" value="{{ signin.contact_email }}" placeholder="{{ signin.smtp.smtp_from or 'help@example.com' }}" maxlength="254"><small class="hint">Shown at the bottom of every page. Empty: the Send from address.</small></label>
       </div>
-    </details>
-    <div class="actions">
-      <button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button>
+      <details class="inline-disclosure" {% if chosen == "smtp" %}open{% endif %} data-smtp-fields>
+        <summary>{{ ui.icon('server', 14) }}Another mail server's details</summary>
+        <div class="stack mt-16">
+          <div class="form-row">
+            <label class="field grow"><span>Server</span><input name="smtp_host" value="{{ signin.smtp.smtp_host }}" placeholder="smtp.example.com" maxlength="253" autocomplete="off"></label>
+            <label class="field"><span>Port</span><input type="number" name="smtp_port" value="{{ signin.smtp.smtp_port or 587 }}" min="1" max="65535"></label>
+            <label class="field"><span>Security</span><select name="smtp_security">{% for value, label in [("starttls", "STARTTLS"), ("ssl", "SSL/TLS"), ("none", "None")] %}<option value="{{ value }}" {% if (signin.smtp.smtp_security or "starttls") == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+          </div>
+          <div class="form-row">
+            <label class="field grow"><span>Username <span class="hint">optional</span></span><input name="smtp_username" value="{{ signin.smtp.smtp_username }}" maxlength="254" autocomplete="off"></label>
+            <label class="field grow"><span>Password</span><input type="password" name="smtp_password" maxlength="500" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if signin.smtp.smtp_password else '' }}"></label>
+          </div>
+        </div>
+      </details>
+      <p class="hint">Saved in the database (passwords and keys encrypted), so replicas get it too.</p>
+    </div>
+    <div class="card-footer end">
       {% if signin.mail %}<button class="btn" type="submit" formaction="{{ url_for('admin.test_mail') }}" data-loading-text="Sending…">Send me a test email</button>{% endif %}
+      <button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button>
     </div>
   </form>
   {% if signin.smtp.mode == "builtin" and signin.mail %}
   {% set built = signin.smtp.builtin %}
-  <div class="card-body stack" id="mail-dns" data-mail-dns>
-    <h3>DNS records for {{ signin.smtp.smtp_from.split('@')[-1] }}</h3>
-    <p class="hint">Without these, most mail ends up in spam or is refused. Add them at the domain's DNS provider{% if built.cloudflare %}, or let WebManager add them in Cloudflare{% endif %}, then press Check.{% if built.check.at %} Last checked {{ built.check.at|ago }}.{% endif %}</p>
-    <ul class="plain-list cf-list">
-      {% for record in built.records %}
-      {% set state = built.check.records.get(record.kind) if built.check.records else None %}
-      <li data-record="{{ record.kind }}" data-state="{{ state or 'unchecked' }}">
-        <div class="cf-head"><strong>{{ record.kind }}</strong> <span class="badge {{ {'ok': 'badge-success', 'missing': 'badge-warning', 'different': 'badge-warning', 'unknown': ''}.get(state, '') }}">{{ {'ok': 'Found', 'missing': 'Missing', 'different': 'Different', 'unknown': "Couldn't check"}.get(state, 'Not checked') }}</span></div>
-        <div class="hint">{{ record.why }}</div>
-        <div class="hint">{{ record.type }} record named</div>
-        <div class="copy-row"><code data-copy-source>{{ record.name }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
-        <div class="hint">with the value</div>
-        <div class="copy-row"><code data-copy-source>{{ record.value }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
-      </li>
-      {% endfor %}
-    </ul>
-    {% if built.check.ip %}<p class="hint">This server sends from <code>{{ built.check.ip }}</code>{% if built.check.ptr %} (reverse DNS: <code>{{ built.check.ptr }}</code>){% else %}, which has no reverse DNS name; some mail servers distrust that. Your internet provider can set one{% endif %}.</p>{% endif %}
-    <div class="actions">
-      <form method="post" action="{{ url_for('admin.mail_dns_check') }}" data-loading>{{ ui.csrf() }}<button class="btn btn-sm" type="submit" data-loading-text="Checking…">Check DNS records</button></form>
-      {% if built.cloudflare %}<form method="post" action="{{ url_for('admin.mail_dns_cloudflare') }}" data-loading>{{ ui.csrf() }}<button class="btn btn-sm btn-primary" type="submit" data-loading-text="Adding…">Add them in Cloudflare</button></form>{% endif %}
-    </div>
-    <h3>Outbox</h3>
-    <ul class="plain-list cf-list" data-outbox>
-      {% for item in built.outbox %}
-      <li data-status="{{ item.status }}">
-        <div class="cf-head"><code>{{ item.recipient }}</code> <span class="badge {{ {'sent': 'badge-success', 'queued': 'badge-warning', 'failed': 'badge-danger'}.get(item.status, '') }}">{{ {'sent': 'Delivered', 'queued': 'Waiting to retry' if item.attempts else 'Queued', 'failed': 'Failed', 'sending': 'Sending'}.get(item.status, item.status) }}</span></div>
-        <div class="hint">{{ item.subject }} · {{ item.attempts }} attempt{{ "" if item.attempts == 1 else "s" }}{% if item.last_result %} · {{ item.last_result }}{% endif %}</div>
-      </li>
-      {% else %}<li class="hint">Nothing sent yet.</li>{% endfor %}
-    </ul>
+  {% set found = (built.check.records.values()|select("equalto", "ok")|list|length) if built.check.records else 0 %}
+  <div class="card-body stack settings-extra" id="mail-dns" data-mail-dns>
+    <details class="disclosure-panel"{% if found < built.records|length %} open{% endif %}>
+      <summary><strong>DNS records for {{ signin.smtp.smtp_from.split('@')[-1] }}</strong> <span class="badge {{ 'badge-success' if found == built.records|length else 'badge-warning' }}">{{ found }} of {{ built.records|length }} found</span>{{ ui.icon('chevron', 14) }}</summary>
+      <div class="stack mt-16">
+        <p class="hint">Without these, most mail ends up in spam or is refused. Add them at the domain's DNS provider{% if built.cloudflare %}, or let WebManager add them in Cloudflare{% endif %}, then press Check.{% if built.check.at %} Last checked {{ built.check.at|ago }}.{% endif %}</p>
+        <ul class="plain-list cf-list">
+          {% for record in built.records %}
+          {% set state = built.check.records.get(record.kind) if built.check.records else None %}
+          <li data-record="{{ record.kind }}" data-state="{{ state or 'unchecked' }}">
+            <div class="cf-head"><strong>{{ record.kind }}</strong> <span class="badge {{ {'ok': 'badge-success', 'missing': 'badge-warning', 'different': 'badge-warning', 'unknown': ''}.get(state, '') }}">{{ {'ok': 'Found', 'missing': 'Missing', 'different': 'Different', 'unknown': "Couldn't check"}.get(state, 'Not checked') }}</span></div>
+            <div class="hint">{{ record.why }}</div>
+            <div class="hint">{{ record.type }} record named</div>
+            <div class="copy-row"><code data-copy-source>{{ record.name }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
+            <div class="hint">with the value</div>
+            <div class="copy-row"><code data-copy-source>{{ record.value }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% if built.check.ip %}<p class="hint">This server sends from <code>{{ built.check.ip }}</code>{% if built.check.ptr %} (reverse DNS: <code>{{ built.check.ptr }}</code>){% else %}, which has no reverse DNS name; some mail servers distrust that. Your internet provider can set one{% endif %}.</p>{% endif %}
+        <div class="actions">
+          <form method="post" action="{{ url_for('admin.mail_dns_check') }}" data-loading>{{ ui.csrf() }}<button class="btn btn-sm" type="submit" data-loading-text="Checking…">Check DNS records</button></form>
+          {% if built.cloudflare %}<form method="post" action="{{ url_for('admin.mail_dns_cloudflare') }}" data-loading>{{ ui.csrf() }}<button class="btn btn-sm btn-primary" type="submit" data-loading-text="Adding…">Add them in Cloudflare</button></form>{% endif %}
+        </div>
+      </div>
+    </details>
+    {% set failed = built.outbox|selectattr("status", "equalto", "failed")|list|length %}
+    <details class="disclosure-panel">
+      <summary><strong>Outbox</strong> <span class="hint">{{ built.outbox|length }} recent</span>{% if failed %} <span class="badge badge-danger">{{ failed }} failed</span>{% endif %}{{ ui.icon('chevron', 14) }}</summary>
+      <ul class="plain-list cf-list mt-16" data-outbox>
+        {% for item in built.outbox %}
+        <li data-status="{{ item.status }}">
+          <div class="cf-head"><code>{{ item.recipient }}</code> <span class="badge {{ {'sent': 'badge-success', 'queued': 'badge-warning', 'failed': 'badge-danger'}.get(item.status, '') }}">{{ {'sent': 'Delivered', 'queued': 'Waiting to retry' if item.attempts else 'Queued', 'failed': 'Failed', 'sending': 'Sending'}.get(item.status, item.status) }}</span></div>
+          <div class="hint">{{ item.subject }} · {{ item.attempts }} attempt{{ "" if item.attempts == 1 else "s" }}{% if item.last_result %} · {{ item.last_result }}{% endif %}</div>
+        </li>
+        {% else %}<li class="hint">Nothing sent yet.</li>{% endfor %}
+      </ul>
+    </details>
   </div>
   {% endif %}
 </section>
 {% endif %}
 
 {% macro cloudflare_report(report) -%}
-<div class="cf-report stack" id="cloudflare-report" data-cloudflare-report>
-  <h3>Routes report</h3>
+<details class="disclosure-panel"{% if report and (report.paused or report.local or report.manual) %} open{% endif %}>
+  <summary><strong>Routes report</strong>{% if report %} <span class="badge {{ 'badge-success' if report.counts.live == report.counts.managed else 'badge-warning' }}">{{ report.counts.live }} of {{ report.counts.managed }} live</span>{% if report.counts.manual %} <span class="badge badge-warning">{{ report.counts.manual }} to add yourself</span>{% endif %} <span class="hint">{{ report.at|ago }}</span>{% else %} <span class="hint">none yet</span>{% endif %}{{ ui.icon('chevron', 14) }}</summary>
+<div class="cf-report stack mt-16" id="cloudflare-report" data-cloudflare-report>
   {% if not report %}
   <p class="hint">No report yet: it's written by each sync and by Test.</p>
   {% else %}
@@ -997,7 +1038,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
   <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">The tunnel is managed locally (a config file), so WebManager can't change its routes. Add the routes listed under "Routes you must add yourself", or migrate the tunnel to the dashboard.</div></div>
   {% endif %}
 
-  <details class="inline-disclosure" open>
+  <details class="inline-disclosure">
     <summary>{{ ui.icon('check', 14) }}Made by WebManager <span class="badge">{{ report.counts.live }} of {{ report.counts.managed }} Live</span></summary>
     <ul class="plain-list cf-list" data-report-managed>
       {% for item in report.managed %}
@@ -1017,7 +1058,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
     {% endif %}
   </details>
 
-  <details class="inline-disclosure" open>
+  <details class="inline-disclosure">
     <summary>{{ ui.icon('link', 14) }}Other routes in the tunnel <span class="badge">{{ report.counts.not_needed }} not needed · {{ report.counts.keep }} keep{% if report.counts.unknown %} · {{ report.counts.unknown }} can't tell{% endif %}</span></summary>
     <p class="hint">Routes you made yourself. A wildcard is "Not needed" only when every WebManager address, replica address and exact tunnel route under it has its own route and DNS record; otherwise it lists the names that still rely on it.</p>
     <ul class="plain-list cf-list" data-report-others>
@@ -1059,84 +1100,90 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
   </details>
   {% endif %}
 </div>
+</details>
 {%- endmacro %}
 
 {# ---------- Cloudflare (routing domains through the tunnel) ---------- #}
 {% if cloudflare_view %}
 {% set cf = cloudflare_view.settings %}
-<section class="card mb-24" id="cloudflare">
+<section class="card" id="cloudflare" data-subpanel="cloudflare">
   <div class="card-header">
-    <div><h2>Cloudflare</h2><p>Route people's verified domains and the shared domains through your Cloudflare Tunnel automatically, instead of adding each one by hand. Saved in the database (the token encrypted), so replicas get it; only the primary talks to Cloudflare.</p></div>
+    <div><h2>Cloudflare</h2><p>Route every domain WebManager serves through your Cloudflare Tunnel automatically.</p></div>
     {% if cloudflare_view.enabled %}<span class="badge badge-success">On</span>{% else %}<span class="badge">Off</span>{% endif %}
   </div>
-  <div class="card-body stack">
-    {% if cloudflare_view.enabled %}
-    <p class="hint" data-cloudflare-summary>{{ cloudflare_view.summary.live }} of {{ cloudflare_view.summary.total }} routes live{% if cloudflare_view.summary.problems %}, {{ cloudflare_view.summary.problems }} need attention (see System → Domains){% endif %}. Custom hostnames: {{ cloudflare_view.summary.custom_hostnames }} of {{ cloudflare_view.summary.cap }}.{% if cloudflare_view.summary.last_sync %} Last sync {{ cloudflare_view.summary.last_sync|ago }}.{% endif %}</p>
-    {% endif %}
-    <ul class="plain-list hint">
-      <li>Every address WebManager answers on is routed, each with its own exact route and DNS record (no wildcard needed): the dashboard's addresses, each replica's (replica1.&lt;dashboard domain&gt;…) and every address sites use on shared and verified own domains, domain roots included. A sync starts as soon as one appears or goes.</li>
-      <li>It also reads every tunnel the token can see: an exact route with no DNS record gets one in this tunnel, and is listed (with an Add button) for other tunnels.</li>
-      <li>Domains whose zone is in this Cloudflare account get an exact tunnel route (above any wildcard) and a proxied CNAME to the tunnel. An exact route or tunnel CNAME that's already there is taken over; a record pointing at the dashboard or the fallback origin is changed to the tunnel CNAME; any other record is left alone and reported.</li>
-      <li>Domains elsewhere get a Cloudflare for SaaS custom hostname on the dashboard's zone (one per address in use; wildcards need Enterprise), and their owners CNAME to the zone's fallback origin (a proxied record pointing at the tunnel, set under SSL/TLS → Custom Hostnames).</li>
-      <li>Every sync (each minute) re-adds a route or record that went missing and keeps WebManager's routes on the Service below. Your other routes keep their order and the catch-all stays last; WebManager only removes routes and records it made or took over.</li>
-      <li>The tunnel must be managed from the dashboard: its routes are read and written back as a whole.</li>
-    </ul>
-    <p class="hint"><strong>API token permissions</strong> (My Profile → API Tokens → Create Token → Custom): Account → Cloudflare Tunnel → Edit, plus Zone → Zone → Read, Zone → DNS → Edit and Zone → SSL and Certificates → Edit, for all zones in the account.</p>
-    <form class="stack" method="post" action="{{ url_for('admin.cloudflare_settings') }}" data-loading>
-      {{ ui.csrf() }}
+  <form method="post" action="{{ url_for('admin.cloudflare_settings') }}" data-loading>
+    {{ ui.csrf() }}
+    <div class="card-body stack">
+      {% if cloudflare_view.enabled %}
+      <p class="settings-summary" data-cloudflare-summary>{{ cloudflare_view.summary.live }} of {{ cloudflare_view.summary.total }} routes live{% if cloudflare_view.summary.problems %}, {{ cloudflare_view.summary.problems }} need attention (see System → Domains){% endif %}. Custom hostnames: {{ cloudflare_view.summary.custom_hostnames }} of {{ cloudflare_view.summary.cap }}.{% if cloudflare_view.summary.last_sync %} Last sync {{ cloudflare_view.summary.last_sync|ago }}.{% endif %}</p>
+      {% endif %}
+      <details class="inline-disclosure">
+        <summary>{{ ui.icon('info', 14) }}How it works</summary>
+        <ul class="plain-list hint mt-8 stack-sm">
+          <li>Every address WebManager answers on is routed, each with its own exact route and DNS record (no wildcard needed): the dashboard's addresses, each replica's (replica1.&lt;dashboard domain&gt;…) and every address sites use on shared and verified own domains, domain roots included. A sync starts as soon as one appears or goes.</li>
+          <li>It also reads every tunnel the token can see: an exact route with no DNS record gets one in this tunnel, and is listed (with an Add button) for other tunnels.</li>
+          <li>Domains whose zone is in this Cloudflare account get an exact tunnel route (above any wildcard) and a proxied CNAME to the tunnel. An exact route or tunnel CNAME that's already there is taken over; a record pointing at the dashboard or the fallback origin is changed to the tunnel CNAME; any other record is left alone and reported.</li>
+          <li>Domains elsewhere get a Cloudflare for SaaS custom hostname on the dashboard's zone (one per address in use; wildcards need Enterprise), and their owners CNAME to the zone's fallback origin (a proxied record pointing at the tunnel, set under SSL/TLS → Custom Hostnames).</li>
+          <li>Every sync (each minute) re-adds a route or record that went missing and keeps WebManager's routes on the Service below. Your other routes keep their order and the catch-all stays last; WebManager only removes routes and records it made or took over.</li>
+          <li>The tunnel must be managed from the dashboard: its routes are read and written back as a whole.</li>
+          <li>Saved in the database (the token encrypted), so replicas get it; only the primary talks to Cloudflare.</li>
+        </ul>
+      </details>
       <div class="form-row">
-        <label class="field grow"><span>API token</span><input type="password" name="api_token" maxlength="200" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if cf.has_token else '' }}"></label>
-        <label class="field grow"><span>Account ID</span><input name="account_id" value="{{ cf.account_id }}" maxlength="32" autocomplete="off" spellcheck="false"></label>
+        <label class="field grow"><span>API token</span><input type="password" name="api_token" maxlength="200" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if cf.has_token else '' }}"><small class="hint" title="My Profile → API Tokens → Create Token → Custom">Needs <strong>API token permissions</strong>: Account → Cloudflare Tunnel → Edit, plus Zone → Zone → Read, Zone → DNS → Edit and Zone → SSL and Certificates → Edit, for all zones.</small></label>
+        <label class="field grow"><span>Account ID</span><input name="account_id" value="{{ cf.account_id }}" maxlength="32" autocomplete="off" spellcheck="false"><small class="hint">Clear it to turn this off (routes already made stay).</small></label>
       </div>
       <div class="form-row">
         <label class="field grow"><span>Tunnel ID</span><input name="tunnel_id" value="{{ cf.tunnel_id }}" maxlength="36" autocomplete="off" spellcheck="false"></label>
         <label class="field grow"><span>Zone ID of the dashboard's zone</span><input name="zone_id" value="{{ cf.zone_id }}" maxlength="32" autocomplete="off" spellcheck="false"></label>
       </div>
       <div class="form-row">
-        <label class="field grow"><span>Service the tunnel sends traffic to</span><input name="service" value="{{ cf.service }}" maxlength="200" placeholder="http://localhost:8080" autocomplete="off" spellcheck="false"><small class="hint">WebManager's address as seen from the machine running cloudflared: <code>http://localhost:8080</code> when cloudflared runs on this server (its web server answers the dashboard and every site there), otherwise this server's address and port as that machine reaches it. Use the same value your working tunnel routes use.</small></label>
-        <label class="field"><span>Most custom hostnames</span><input type="number" name="max_custom_hostnames" value="{{ cf.max_custom_hostnames }}" min="0" max="50000"><small class="hint">The first 100 are included; each one after that costs money every month.</small></label>
+        <label class="field grow"><span>Service the tunnel sends traffic to</span><input name="service" value="{{ cf.service }}" maxlength="200" placeholder="http://localhost:8080" autocomplete="off" spellcheck="false"><small class="hint" title="Otherwise this server's address and port as the machine running cloudflared reaches it.">WebManager's address as seen from the machine running cloudflared: <code>http://localhost:8080</code> when cloudflared runs on this server. Use what your working routes use.</small></label>
+        <label class="field"><span>Most custom hostnames</span><input type="number" name="max_custom_hostnames" value="{{ cf.max_custom_hostnames }}" min="0" max="50000"><small class="hint">100 are included; more cost money monthly.</small></label>
       </div>
-      <p class="hint">Clearing the account ID turns this off (routes already made stay in Cloudflare).</p>
-      <div class="actions">
-        <button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button>
-        {% if cloudflare_view.enabled %}
-        <button class="btn" type="submit" formaction="{{ url_for('admin.cloudflare_test') }}" formnovalidate data-loading-text="Testing…">Test</button>
-        <button class="btn" type="submit" formaction="{{ url_for('admin.cloudflare_sync') }}" formnovalidate>Sync now</button>
-        {% endif %}
-      </div>
-    </form>
-    {% if cloudflare_view.enabled %}{{ cloudflare_report(cloudflare_view.summary.report) }}{% endif %}
-  </div>
+    </div>
+    <div class="card-footer end">
+      {% if cloudflare_view.enabled %}
+      <button class="btn" type="submit" formaction="{{ url_for('admin.cloudflare_test') }}" formnovalidate data-loading-text="Testing…">Test</button>
+      <button class="btn" type="submit" formaction="{{ url_for('admin.cloudflare_sync') }}" formnovalidate>Sync now</button>
+      {% endif %}
+      <button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button>
+    </div>
+  </form>
+  {% if cloudflare_view.enabled %}<div class="card-body settings-extra">{{ cloudflare_report(cloudflare_view.summary.report) }}</div>{% endif %}
 </section>
 {% endif %}
 
 {# ---------- GitHub (sign-in client, and the read-only GitHub App) ---------- #}
 {% if github_app %}
-<section class="card mb-24" id="github-app">
+<section class="card" id="github-app" data-subpanel="github-app">
   <div class="card-header">
-    <div><h2>GitHub</h2><p>Sign-in with GitHub, and Connect GitHub so people can deploy their repositories, private ones too. Saved in the database (secrets encrypted), so replicas get it too; no restart.</p></div>
+    <div><h2>GitHub</h2><p>Sign in with GitHub, and Connect GitHub so people can deploy their repositories, private ones too.</p></div>
     {% if github_app.app_ready %}<span class="badge badge-success">Read-only</span>{% elif github_app.configured %}<span class="badge badge-warning">On</span>{% else %}<span class="badge">Off</span>{% endif %}
   </div>
-  <div class="card-body stack">
-    <h3>1. GitHub app for read-only access {% if github_app.app_ready %}<span class="badge badge-success">Set up</span>{% endif %}</h3>
-    {% if github_app.client_kind == "app" %}
-    <p class="hint" data-client-kind="app">The client ID saved below (<code>{{ github_app.client_id[:6] }}…</code>) belongs to a <strong>GitHub App</strong>, so Connect GitHub already only gets what that app's permissions allow. Add its App ID, private key and public link here so WebManager can list people's installations and use short-lived, read-only installation tokens (its client ID and secret are reused).</p>
-    {% elif github_app.client_kind == "oauth" %}
-    <p class="hint" data-client-kind="oauth">The client ID saved below belongs to an <strong>OAuth App</strong>: its connections get full read and write access to all of a person's repositories. Set up a GitHub App here for read-only access; sign-in keeps using the OAuth App.</p>
-    {% endif %}
-    <ol class="plain-steps">
-      <li>On GitHub: <em>Settings</em> → <em>Developer settings</em> → <em>GitHub Apps</em> → <em>New GitHub App</em> (for an organisation: the organisation's <em>Settings</em> → <em>Developer settings</em>).</li>
-      <li>Homepage URL: <code>{{ github_app.homepage }}</code></li>
-      <li>Callback URL: <span class="copy-row"><code data-copy-source>{{ github_app.pinned or github_app.callback }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></span> (the same single callback sign-in uses). Leave <em>Expire user authorization tokens</em> on, and tick <em>Redirect on update</em>.</li>
-      <li>Webhook: untick <em>Active</em>.</li>
-      <li>Permissions → Repository: <strong>Contents: Read-only</strong> and <strong>Metadata: Read-only</strong>. Nothing else (if this same app is used for sign-in, also Account → <strong>Email addresses: Read-only</strong>).</li>
-      <li>Where can this GitHub App be installed: <strong>Any account</strong>, so people can install it on their own accounts and organisations.</li>
-      <li>Create it, then <em>Generate a new client secret</em> and <em>Generate a private key</em> (a .pem file). Paste the App ID, client ID, secret, the whole .pem file and the app's public link below.</li>
-    </ol>
-    <form class="stack" method="post" action="{{ url_for('admin.github_app_settings') }}" data-loading>
-      {{ ui.csrf() }}
+  <form method="post" action="{{ url_for('admin.github_app_settings') }}" data-loading>
+    {{ ui.csrf() }}
+    <div class="card-body stack">
+      <h3>1. GitHub app for read-only access {% if github_app.app_ready %}<span class="badge badge-success">Set up</span>{% endif %}</h3>
+      {% if github_app.client_kind == "app" %}
+      <p class="hint" data-client-kind="app">The sign-in client ID (<code>{{ github_app.client_id[:6] }}…</code>) belongs to a <strong>GitHub App</strong>, so Connect GitHub already only gets what that app's permissions allow. Add its App ID, private key and public link here so WebManager can use short-lived, read-only installation tokens (its client ID and secret are reused).</p>
+      {% elif github_app.client_kind == "oauth" %}
+      <p class="hint" data-client-kind="oauth">The sign-in client ID belongs to an <strong>OAuth App</strong>: its connections get full read and write access to all of a person's repositories. Set up a GitHub App here for read-only access; sign-in keeps using the OAuth App.</p>
+      {% endif %}
+      <details class="inline-disclosure">
+        <summary>{{ ui.icon('info', 14) }}How to create the GitHub app</summary>
+        <ol class="plain-steps mt-8">
+          <li>On GitHub: <em>Settings</em> → <em>Developer settings</em> → <em>GitHub Apps</em> → <em>New GitHub App</em> (for an organisation: the organisation's <em>Settings</em> → <em>Developer settings</em>).</li>
+          <li>Homepage URL: <code>{{ github_app.homepage }}</code></li>
+          <li>Callback URL: <span class="copy-row"><code data-copy-source>{{ github_app.pinned or github_app.callback }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></span> (the same single callback sign-in uses). Leave <em>Expire user authorization tokens</em> on, and tick <em>Redirect on update</em>.</li>
+          <li>Webhook: untick <em>Active</em>.</li>
+          <li>Permissions → Repository: <strong>Contents: Read-only</strong> and <strong>Metadata: Read-only</strong>. Nothing else (if this same app is used for sign-in, also Account → <strong>Email addresses: Read-only</strong>).</li>
+          <li>Where can this GitHub App be installed: <strong>Any account</strong>, so people can install it on their own accounts and organisations.</li>
+          <li>Create it, then <em>Generate a new client secret</em> and <em>Generate a private key</em> (a .pem file). Paste the App ID, client ID, secret, the whole .pem file and the app's public link below.</li>
+        </ol>
+      </details>
       <div class="form-row">
-        <label class="field"><span>App ID</span><input name="github_app_id" value="{{ github_app.app_id }}" maxlength="12" inputmode="numeric" autocomplete="off"></label>
+        <label class="field"><span>App ID</span><input name="github_app_id" value="{{ github_app.app_id }}" maxlength="12" inputmode="numeric" autocomplete="off"><small class="hint">Clear it to turn the app off.</small></label>
         <label class="field grow"><span>Public link</span><input name="github_app_url" value="{{ github_app.app_url }}" placeholder="https://github.com/apps/your-app" maxlength="140" autocomplete="off" spellcheck="false"></label>
       </div>
       <div class="form-row">
@@ -1144,32 +1191,36 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
         <label class="field grow"><span>Client secret</span><input type="password" name="github_app_client_secret" maxlength="200" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if github_app.app_has_secret else '' }}"></label>
       </div>
       <label class="field"><span>Private key</span><textarea name="github_app_private_key" rows="3" maxlength="10000" autocomplete="off" spellcheck="false" placeholder="{{ 'Saved: leave blank to keep it' if github_app.app_has_key else '-----BEGIN RSA PRIVATE KEY-----' }}"></textarea></label>
-      <p class="hint">Clearing the App ID turns the app off. {% if github_app.oauth_connections %}{{ github_app.oauth_connections }} {{ "person is" if github_app.oauth_connections == 1 else "people are" }} still connected through the OAuth App: they keep working and are asked to reconnect for read-only access.{% endif %}</p>
-      <div class="actions"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save the GitHub app</button></div>
-    </form>
+      {% if github_app.oauth_connections %}<p class="hint">{{ github_app.oauth_connections }} {{ "person is" if github_app.oauth_connections == 1 else "people are" }} still connected through the OAuth App: they keep working and are asked to reconnect for read-only access.</p>{% endif %}
+    </div>
+    <div class="card-footer end"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save the GitHub app</button></div>
+  </form>
 
-    <h3>2. Sign-in client {% if github_app.configured %}<span class="badge badge-success">Set up</span>{% endif %}</h3>
-    <p class="hint">Sign-in with GitHub uses this client ID and secret (only the profile and verified email addresses). {% if not github_app.app_ready %}Until the GitHub app above is set up, Connect GitHub uses it too.{% endif %} An OAuth App (<em>Developer settings</em> → <em>OAuth Apps</em>) or the GitHub app above both work; register the callback URL above on it.</p>
-    <form class="stack" method="post" action="{{ url_for('admin.github_settings') }}" data-loading>
-      {{ ui.csrf() }}
+  <form method="post" action="{{ url_for('admin.github_settings') }}" data-loading>
+    {{ ui.csrf() }}
+    <div class="card-body stack settings-extra">
+      <h3>2. Sign-in client {% if github_app.configured %}<span class="badge badge-success">Set up</span>{% endif %}</h3>
+      <p class="hint">Used for Sign in with GitHub (profile and verified email addresses only){% if not github_app.app_ready %}, and for Connect GitHub until the app above is set up{% endif %}. An OAuth App (<em>Developer settings</em> → <em>OAuth Apps</em>) or the GitHub app above both work; register the callback URL on it.</p>
       <div class="form-row">
-        <label class="field grow"><span>Client ID</span><input name="github_client_id" value="{{ github_app.client_id }}" maxlength="100" autocomplete="off" spellcheck="false"></label>
+        <label class="field grow"><span>Client ID</span><input name="github_client_id" value="{{ github_app.client_id }}" maxlength="100" autocomplete="off" spellcheck="false"><small class="hint">Clear it to turn sign-in with GitHub off{% if not github_app.app_ready %} (and Connect GitHub; existing sources keep working){% endif %}.</small></label>
         <label class="field grow"><span>Client secret</span><input type="password" name="github_client_secret" maxlength="200" autocomplete="new-password" placeholder="{{ 'Saved: leave blank to keep it' if github_app.configured else '' }}"></label>
       </div>
-      <label class="field"><span>Callback URL <span class="hint">optional: only if GitHub says "redirect_uri is not associated"</span></span><input name="github_callback_url" value="{{ github_app.pinned }}" placeholder="{{ github_app.callback }}" maxlength="300" autocomplete="off" spellcheck="false"><small class="hint">Paste exactly the callback URL registered on GitHub. Sign-in with GitHub and Connect GitHub both use it.</small></label>
-      <p class="hint">{{ github_app.connected }} {{ "person has" if github_app.connected == 1 else "people have" }} connected GitHub. Clearing the client ID turns sign-in with GitHub off{% if not github_app.app_ready %} and Connect GitHub too; connected people keep their access to sources they already added until they disconnect{% endif %}.</p>
-      <div class="actions"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button></div>
-    </form>
-  </div>
+      <label class="field"><span>Callback URL <span class="hint">optional: only if GitHub says "redirect_uri is not associated"</span></span><input name="github_callback_url" value="{{ github_app.pinned }}" placeholder="{{ github_app.callback }}" maxlength="300" autocomplete="off" spellcheck="false"><small class="hint">Exactly the callback URL registered on GitHub.</small></label>
+      <p class="hint">{{ github_app.connected }} {{ "person has" if github_app.connected == 1 else "people have" }} connected GitHub. Saved in the database (secrets encrypted), so replicas get it too; no restart.</p>
+    </div>
+    <div class="card-footer end"><button class="btn btn-primary" type="submit" data-loading-text="Saving…">Save</button></div>
+  </form>
 </section>
 {% endif %}
+</div>
+</div>
 </div>
 
 <div class="tab-panel" id="panel-notifications" role="tabpanel" aria-labelledby="tab-notifications" data-tab-panel="notifications">
 {# ---------- Notifications ---------- #}
 <section class="card mb-24" id="notifications">
   <div class="card-header">
-    <div><h2>Notifications</h2><p>Get a message when a site stops answering or comes back, an update fails or is waiting for you, a backup fails, or the disk is nearly full.</p></div>
+    <div><h2>Notifications</h2><p>A message when a site goes down or comes back, an update fails or waits for you, a backup fails, or the disk is nearly full.</p></div>
     <span class="badge {{ 'badge-success' if notify_url else '' }}">{{ "On" if notify_url else "Off" }}</span>
   </div>
   <form method="post" action="{{ url_for('admin.save_notifications') }}" data-loading>
@@ -1178,12 +1229,16 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
       <label class="field">
         <span>Webhook address</span>
         <input type="url" name="webhook_url" value="{{ notify_url or '' }}" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" spellcheck="false">
-        <small class="hint">A Discord or Slack webhook address works as it is (in Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL); an ntfy topic address gets a plain message with a title and priority. Any other address gets JSON. Each message carries the details (which site, what failed, since when). Leave empty to turn notifications off. To get these by email instead (or as well), each super admin ticks <strong>Everything this server reports</strong> under <a href="{{ url_for('deployments.account') }}#notifications">Your account → Notifications</a>.</small>
+        <small class="hint">Discord, Slack and ntfy addresses work as they are; any other address gets JSON. Empty: off.</small>
       </label>
+      <details class="inline-disclosure">
+        <summary>{{ ui.icon('info', 14) }}More about webhooks and email</summary>
+        <p class="hint mt-8">In Discord: channel settings → Integrations → Webhooks → New webhook → Copy URL. An ntfy topic address gets a plain message with a title and priority. Each message carries the details (which site, what failed, since when). To get these by email instead (or as well), each super admin ticks <strong>Everything this server reports</strong> under <a href="{{ url_for('deployments.account') }}#notifications">Your account → Notifications</a>.</p>
+      </details>
       <label class="field">
         <span>WebManager's address <span class="hint">optional</span></span>
         <input type="url" name="public_url" value="{{ notify_public_url or '' }}" placeholder="https://webmanager.example.com" autocomplete="off" spellcheck="false">
-        <small class="hint">The address people open WebManager at. When set, messages link straight to the site, Sources or System section they're about.</small>
+        <small class="hint">When set, messages link straight to what they're about.</small>
       </label>
     </div>
     <div class="card-footer end">

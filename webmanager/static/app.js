@@ -899,6 +899,36 @@ if (tabList) {
     panels.forEach((panel) => { panel.hidden = panel.dataset.tabPanel !== name; });
     try { window.sessionStorage.setItem(tabStoreKey, name); } catch { /* storage unavailable */ }
   };
+  // Settings has sub-sections (This server, Sign-in methods, Email…): a list
+  // on the left that shows one at a time. Without scripts they all show and
+  // the list jumps to each.
+  const subnav = document.querySelector("[data-subnav]");
+  const subtabs = subnav ? [...subnav.querySelectorAll("[data-subtab]")] : [];
+  const subpanels = [...document.querySelectorAll("[data-subpanel]")];
+  const selectSub = (name) => {
+    if (!subtabs.some((link) => link.dataset.subtab === name)) name = subtabs[0]?.dataset.subtab;
+    subtabs.forEach((link) => {
+      if (link.dataset.subtab !== name) { link.removeAttribute("aria-current"); return; }
+      link.setAttribute("aria-current", "true");
+      // On a phone the list is a sideways row: keep the chosen one in sight.
+      if (subnav.scrollWidth > subnav.clientWidth) {
+        subnav.scrollLeft = link.offsetLeft - subnav.offsetLeft - 16;
+      }
+    });
+    subpanels.forEach((panel) => { panel.hidden = panel.dataset.subpanel !== name; });
+  };
+  if (subnav) {
+    selectSub(null);
+    subnav.addEventListener("click", (event) => {
+      const link = event.target.closest("[data-subtab]");
+      if (!link) return;
+      event.preventDefault();
+      history.replaceState(null, "", link.getAttribute("href"));
+      selectSub(link.dataset.subtab);
+      const top = subnav.closest("[data-tab-panel]") || subnav;
+      if (top.getBoundingClientRect().top < 0) top.scrollIntoView();
+    });
+  }
   // The tab that holds the element an address's #fragment points at.
   const tabForHash = () => {
     const id = decodeURIComponent(window.location.hash.slice(1));
@@ -910,9 +940,16 @@ if (tabList) {
     const found = tabForHash();
     if (!found) return false;
     select(found.name);
+    const sub = found.target.closest("[data-subpanel]");
+    if (sub) selectSub(sub.dataset.subpanel);
+    // A section folded away in a disclosure (#mail-dns, #cloudflare-report) opens.
+    for (let fold = found.target.closest("details"); fold; fold = fold.parentElement.closest("details")) {
+      fold.open = true;
+    }
     const tab = tabs.find((item) => item.dataset.tab === found.name);
-    // A tab's own link stays at the top; a deeper link scrolls to its section.
-    if (tab && tab.getAttribute("href") !== `#${found.target.id}`) found.target.scrollIntoView();
+    // A tab's (or settings sub-section's) own link stays at the top; a deeper
+    // link scrolls to its section.
+    if (tab && tab.getAttribute("href") !== `#${found.target.id}` && found.target !== sub) found.target.scrollIntoView();
     return true;
   };
   if (!fromHash()) {
@@ -926,6 +963,9 @@ if (tabList) {
     event.preventDefault();
     history.replaceState(null, "", tab.getAttribute("href"));
     select(tab.dataset.tab);
+    // The Settings tab opens its first sub-section, as its address says.
+    const sub = document.getElementById(tab.getAttribute("href").slice(1))?.closest("[data-subpanel]");
+    if (sub) selectSub(sub.dataset.subpanel);
   });
   tabList.addEventListener("keydown", (event) => {
     const index = tabs.indexOf(document.activeElement);
