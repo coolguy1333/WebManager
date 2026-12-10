@@ -40,55 +40,53 @@ def _setting(key, label, kind, help_text, group, *, config=None, low=None, high=
 
 SETTINGS = [
     _setting("WEBMANAGER_GOOGLE_ALLOWED_EMAILS", "Allowed Google emails", "emails",
-             "Comma-separated. Only these accounts (and Workspace domains below) can sign in. "
-             "With both empty, only existing accounts can sign in.",
-             "Sign-in", config="GOOGLE_ALLOWED_EMAILS"),
+             "Only these accounts and the domains below can sign in (or sign up). "
+             "Both empty: only existing accounts.",
+             "Sign-in and security", config="GOOGLE_ALLOWED_EMAILS"),
     _setting("WEBMANAGER_GOOGLE_ALLOWED_DOMAINS", "Allowed Google Workspace domains", "domains",
-             "Comma-separated, for example example.com.", "Sign-in", config="GOOGLE_ALLOWED_DOMAINS"),
+             "For example example.com.", "Sign-in and security", config="GOOGLE_ALLOWED_DOMAINS"),
     _setting("WEBMANAGER_SESSION_COOKIE_SECURE", "Secure sign-in cookies", "flag",
-             "Send the sign-in cookie only over https. Turn on when the dashboard is always opened over https; "
-             "signing in at an http:// address then stops working.",
-             "Sign-in", config="SESSION_COOKIE_SECURE"),
+             "Only send the sign-in cookie over https. Turn on if the dashboard is always opened over https.",
+             "Sign-in and security", config="SESSION_COOKIE_SECURE"),
     _setting("WEBMANAGER_TRUST_PROXY", "Behind a proxy on this machine", "flag",
-             "Believe X-Forwarded-* headers from the local Nginx (the normal setup).",
-             "Sign-in", config="TRUST_PROXY"),
+             "Trust X-Forwarded-* headers from the local Nginx (the normal setup).",
+             "Sign-in and security", config="TRUST_PROXY"),
     _setting("WEBMANAGER_SITE_PUBLIC_SCHEME", "Sites are served over", "choice",
-             "https when visitors reach the sites over https (for example through Cloudflare Tunnel). "
-             "Running apps need a restart to get the new PUBLIC_URL.",
+             "https if visitors use https (for example through Cloudflare Tunnel). "
+             "Running apps need a restart to pick it up.",
              "Sites", config="SITE_PUBLIC_SCHEME", choices=("http", "https")),
     _setting("WEBMANAGER_AUTO_REFRESH_ENABLED", "Scheduled source update checks", "flag",
              "Check Git sources for updates on their schedules.", "Sites", config="AUTO_REFRESH_ENABLED"),
     _setting("WEBMANAGER_LAN_GIT_HOSTS", "Allowed LAN Git hosts", "hosts",
-             "Comma-separated host names or IPv4 addresses, for example gitea.lan or 192.168.0.20. "
-             "Only these Git servers on private networks can be used by people who aren't super admins "
-             "(super admins can use any).", "Sites", config="LAN_GIT_HOSTS"),
+             "Git servers on your private network that everyone may use, for example gitea.lan "
+             "or 192.168.0.20. Super admins can use any.", "Sites", config="LAN_GIT_HOSTS"),
     _setting("WEBMANAGER_MAX_REPOSITORY_MB", "Largest Git source (MB)", "int",
              "Bigger repositories are refused.", "Sites", config="MAX_REPOSITORY_BYTES", low=1, high=102400),
     _setting("WEBMANAGER_BACKUPS_ENABLED", "Daily backups", "flag",
-             "Back up the database, keys and settings every day.", "Keeping it running", config="BACKUPS_ENABLED"),
+             "Back up the database, keys and settings every day.", "Backups and watchdog", config="BACKUPS_ENABLED"),
     _setting("WEBMANAGER_BACKUP_KEEP", "Backups to keep", "int", "Older ones are deleted.",
-             "Keeping it running", config="BACKUP_KEEP", low=1, high=365),
+             "Backups and watchdog", config="BACKUP_KEEP", low=1, high=365),
     _setting("WEBMANAGER_WATCHDOG_ENABLED", "Watchdog", "flag",
-             "Restart what died and track uptime.", "Keeping it running", config="WATCHDOG_ENABLED"),
+             "Restart what died and track uptime.", "Backups and watchdog", config="WATCHDOG_ENABLED"),
     _setting("WEBMANAGER_APP_DEFAULT_MEMORY_MB", "Default memory per app (MB)", "int", "For new apps.",
-             "Apps", config="APP_DEFAULT_MEMORY_MB", low=32, high=262144, apps=True),
+             "App limits", config="APP_DEFAULT_MEMORY_MB", low=32, high=262144, apps=True),
     _setting("WEBMANAGER_APP_CPUS", "Default CPUs per app", "float", "For new apps, for example 0.5.",
-             "Apps", config="APP_CPUS", low=0.05, high=256, apps=True),
+             "App limits", config="APP_CPUS", low=0.05, high=256, apps=True),
     _setting("WEBMANAGER_APP_MAX_MEMORY_MB", "Most memory an owner may give an app (MB)", "int",
-             "Super admins can go up to what the machine has.", "Apps", config="APP_MAX_MEMORY_MB",
+             "Super admins can go up to what the machine has.", "App limits", config="APP_MAX_MEMORY_MB",
              low=32, high=262144, apps=True),
     _setting("WEBMANAGER_APP_MAX_CPUS", "Most CPUs an owner may give an app", "float", "",
-             "Apps", config="APP_MAX_CPUS", low=0.05, high=256, apps=True),
+             "App limits", config="APP_MAX_CPUS", low=0.05, high=256, apps=True),
     _setting("WEBMANAGER_APP_START_TIMEOUT", "App start timeout (seconds)", "int",
-             "How long an app may take to start answering.", "Apps", config="APP_START_TIMEOUT",
+             "How long an app may take to start answering.", "App limits", config="APP_START_TIMEOUT",
              low=10, high=900, apps=True),
 ]
 # Never on the Settings form: a replica copies these from its primary
 # (config_sync.py) so it can take over Google sign-in when promoted.
 SYNC_ONLY_SETTINGS = [
-    _setting("WEBMANAGER_GOOGLE_CLIENT_ID", "Google client ID", "google_client_id", "", "Sign-in",
+    _setting("WEBMANAGER_GOOGLE_CLIENT_ID", "Google client ID", "google_client_id", "", "Sign-in and security",
              config="GOOGLE_CLIENT_ID"),
-    _setting("WEBMANAGER_GOOGLE_CLIENT_SECRET", "Google client secret", "secret", "", "Sign-in",
+    _setting("WEBMANAGER_GOOGLE_CLIENT_SECRET", "Google client secret", "secret", "", "Sign-in and security",
              config="GOOGLE_CLIENT_SECRET"),
 ]
 # A one-word LAN host name (gitea), besides full names and IPv4 addresses.

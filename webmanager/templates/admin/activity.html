@@ -4,11 +4,12 @@
 {% block content %}
 {{ system.header() }}
 {{ system.tabs("logs") }}
-<div class="section-title mb-16">
-  <div><h2>Logs</h2><p>Every change made through WebManager, and what it did by itself (restarts, backups, updates). Newest first.</p></div>
-  <form class="actions" method="get" role="search">
-    <input type="search" name="q" value="{{ query }}" placeholder="Search person, action or site…" aria-label="Search logs">
+<div class="section-title">
+  <div><h2>Logs</h2><p>Every change made through WebManager, and what it did by itself. Newest first.</p></div>
+  <form class="log-search" method="get" role="search">
+    <label class="search">{{ ui.icon('search', 14) }}<input type="search" name="q" value="{{ query }}" placeholder="Person, action or site…" aria-label="Search logs"></label>
     <button class="btn" type="submit">Search</button>
+    {% if query %}<a class="btn btn-ghost" href="{{ url_for('admin.activity_log') }}">Clear</a>{% endif %}
   </form>
 </div>
 
@@ -20,21 +21,21 @@
     <span role="columnheader">What</span>
   </div>
   {% for entry in entries %}
-  <div class="list-row" role="row">
-    <div role="cell" class="row-meta" title="{{ entry.created_at }} UTC">{{ ui.when(entry.created_at) }}</div>
-    <div role="cell">
+  <div class="list-row{{ ' is-failed' if not entry.ok }}" role="row">
+    <div role="cell" class="row-meta log-when" title="{{ entry.created_at }} UTC">{{ ui.when(entry.created_at) }}</div>
+    <div role="cell" class="log-who">
       {% if entry.user_id is none %}<span class="badge">{{ entry.actor }}</span>
-      {% else %}{{ entry.actor }}<br><small class="muted account-ref">{% if entry.account_id is none %}deleted account #{{ entry.user_id }}{% else %}{{ entry.account_email or entry.account_username }}{% endif %}</small>{% endif %}
+      {% else %}<span class="log-actor">{{ entry.actor }}</span><small class="muted account-ref">{% if entry.account_id is none %}deleted account #{{ entry.user_id }}{% else %}{{ entry.account_email or entry.account_username }}{% endif %}</small>{% endif %}
     </div>
-    <div role="cell">
+    <div role="cell" class="log-what">
       <strong>{{ entry.action }}</strong>{% if not entry.ok %} <span class="badge badge-danger">Failed</span>{% endif %}
-      {% if entry.detail %}<br><small class="muted">{{ entry.detail }}</small>{% endif %}
+      {% if entry.detail %}<small class="muted log-detail" title="{{ entry.detail }}">{{ entry.detail }}</small>{% endif %}
     </div>
   </div>
   {% endfor %}
 </div>
 <div class="actions mt-16">
-  {% if page > 1 %}<a class="btn btn-sm" href="{{ url_for('admin.activity_log', q=query, page=page - 1) }}">Newer</a>{% endif %}
+  {% if page > 1 %}<a class="btn btn-sm" href="{{ url_for('admin.activity_log', q=query, page=page - 1) }}">{{ ui.icon('arrow-left', 14) }}Newer</a>{% endif %}
   {% if more %}<a class="btn btn-sm" href="{{ url_for('admin.activity_log', q=query, page=page + 1) }}">Older</a>{% endif %}
 </div>
 {% else %}
@@ -42,6 +43,7 @@
   <span class="record-icon">{{ ui.icon('activity', 22) }}</span>
   <h2>{{ "Nothing matches that search" if query else "Nothing recorded yet" }}</h2>
   <p>{{ "Try a different word." if query else "Changes appear here as people use WebManager." }}</p>
+  {% if query %}<div class="actions"><a class="btn btn-sm" href="{{ url_for('admin.activity_log') }}">Show everything</a></div>{% endif %}
 </section>
 {% endif %}
 {% endblock %}
