@@ -41,15 +41,15 @@
 </section>
 {% endif %}
 
-<details class="card disclosure mb-16" {% if not pools %}open{% endif %}>
+<details class="card disclosure add-disclosure mb-16" {% if not pools %}open{% endif %}>
   <summary>{{ ui.icon('plus') }}Create pool<span class="chev">{{ ui.icon('chevron') }}</span></summary>
-  <form class="card-body stack" method="post" action="{{ url_for('admin.create_pool') }}" data-loading>
+  <form class="card-body record-body" method="post" action="{{ url_for('admin.create_pool') }}" data-loading>
     {{ ui.csrf() }}
     <div class="form-grid">
       <label class="field"><span>Pool name</span><input name="name" maxlength="60" placeholder="Production" required></label>
       <label class="field"><span>Description <span class="hint">optional</span></span><input name="description" maxlength="300" placeholder="Sites managed by the web team"></label>
     </div>
-    <div class="record-actions"><span></span><button class="btn btn-primary" type="submit" data-loading-text="Creating…">Create pool</button></div>
+    <div class="record-actions record-footer"><span class="hint">Add sites and share it with teams once it exists.</span><button class="btn btn-primary btn-sm" type="submit" data-loading-text="Creating…">Create pool</button></div>
   </form>
 </details>
 
@@ -65,7 +65,11 @@
     <summary>
       <span class="record-icon">{{ ui.icon('grid', 18) }}</span>
       <span class="record-title"><strong>{{ pool.name }}</strong><small>{{ pool.description or "No description" }}</small></span>
-      <span class="record-tags"><span class="badge">{{ pool.site_count }} site{{ "" if pool.site_count == 1 else "s" }}</span></span>
+      {% set shared = namespace(count=0) %}{% for key in pool_acl if key[0] == pool.id and key[1] == "group" and pool_acl[key] %}{% set shared.count = shared.count + 1 %}{% endfor %}
+      <span class="record-tags">
+        <span class="badge">{{ pool.site_count }} site{{ "" if pool.site_count == 1 else "s" }}</span>
+        {% if shared.count %}<span class="badge badge-info">{{ shared.count }} team{{ "" if shared.count == 1 else "s" }}</span>{% else %}<span class="badge" title="No team has access to this pool yet">No teams</span>{% endif %}
+      </span>
       <span class="chev">{{ ui.icon('chevron') }}</span>
     </summary>
     <form class="record-body" method="post" action="{{ url_for('admin.update_pool', pool_id=pool.id) }}" data-loading>
@@ -87,9 +91,13 @@
         </div>
       </fieldset>
       {{ acl_rows(pool_acl, pool.id) }}
-      <div class="record-actions">
-        <button class="btn btn-sm btn-danger-outline" type="submit" formaction="{{ url_for('admin.delete_pool', pool_id=pool.id) }}" formnovalidate data-confirm-button="Delete this pool? Sites stay deployed, but access inherited from the pool is removed.">{{ ui.icon('trash', 14) }}Delete pool</button>
+      <div class="record-actions record-footer">
+        <span></span>
         <button class="btn btn-primary btn-sm" type="submit" data-loading-text="Saving…">Save pool</button>
+      </div>
+      <div class="danger-zone">
+        <span><strong>Delete pool</strong><small>Sites stay deployed; access given through the pool is removed.</small></span>
+        <button class="btn btn-sm btn-danger-outline" type="submit" formaction="{{ url_for('admin.delete_pool', pool_id=pool.id) }}" formnovalidate data-confirm-button="Delete this pool? Sites stay deployed, but access inherited from the pool is removed.">{{ ui.icon('trash', 14) }}Delete pool</button>
       </div>
     </form>
   </details>
@@ -101,7 +109,7 @@
 {% if active_section == "sites" %}
 {% if sites %}
 <div class="section-title">
-  <div><h2>Direct site access</h2></div>
+  <div><h2>Direct site access</h2><p>Only for exceptions; sharing a pool with a team is simpler.</p></div>
   <label class="search"><span class="visually-hidden">Filter sites</span>{{ ui.icon('search', 14) }}<input type="search" placeholder="Find a site" data-filter-input="sites"></label>
 </div>
 {% endif %}
@@ -111,13 +119,14 @@
     <summary>
       <span class="record-icon">{{ ui.icon('globe', 18) }}</span>
       <span class="record-title"><strong>{{ site.name }}</strong><small>{{ site.slug }} · {{ site.owner_name or site.owner_email }}</small></span>
-      <span class="record-tags">{% if site.pool_name %}<span class="badge">Pool: {{ site.pool_name }}</span>{% endif %}</span>
+      {% set direct = namespace(count=0) %}{% for key in site_acl if key[0] == site.id and site_acl[key] %}{% set direct.count = direct.count + 1 %}{% endfor %}
+      <span class="record-tags">{% if site.pool_name %}<span class="badge">Pool: {{ site.pool_name }}</span>{% endif %}{% if direct.count %}<span class="badge badge-info">{{ direct.count }} exception{{ "" if direct.count == 1 else "s" }}</span>{% endif %}</span>
       <span class="chev">{{ ui.icon('chevron') }}</span>
     </summary>
     <form class="record-body" method="post" action="{{ url_for('admin.update_site_access', site_id=site.id) }}" data-loading>
       {{ ui.csrf() }}
       {{ acl_rows(site_acl, site.id) }}
-      <div class="record-actions"><small class="faint">Pool access still applies.</small><button class="btn btn-primary btn-sm" type="submit" data-loading-text="Saving…">Save access</button></div>
+      <div class="record-actions record-footer"><small class="faint">Pool access still applies.</small><button class="btn btn-primary btn-sm" type="submit" data-loading-text="Saving…">Save access</button></div>
     </form>
   </details>
   {% else %}
