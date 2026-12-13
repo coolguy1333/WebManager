@@ -74,6 +74,9 @@ bp.add_app_template_filter(format_interval, "interval")
 bp.add_app_template_global(split_interval, "split_interval")
 SLUG_RE = re.compile(r"[^a-z0-9]+")
 HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+# Two people asked for the same address or port at the same moment and the
+# database kept only the first; say that instead of the database's own words.
+JUST_TAKEN = "that address was taken a moment ago. Try again."
 
 
 CONTROL_CHARACTERS_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -772,6 +775,11 @@ def inspect_repository():
             DEFAULT_CHECK_MINUTES, next_refresh_time(DEFAULT_CHECK_MINUTES),
         ),
     )
+    limit_error = quotas.over_limit(database, g.user["id"], "sources")
+    if limit_error:
+        database.rollback()
+        flash(limit_error, "error")
+        return redirect(url_for("deployments.new_site"), code=303)
     repository_id = cursor.lastrowid
     target = Path(current_app.config["REPOSITORY_ROOT"]) / str(g.user["id"]) / str(repository_id)
     database.execute(
@@ -1614,8 +1622,16 @@ def _deploy_sites(repository_id, form):
                     for alias in additional_domains
                 ),
             )
+            if not g.user["is_admin"]:
+                limit_error = quotas.over_limit(database, owner_id, "sites")
+                if limit_error:
+                    raise ValueError(limit_error)
             database.commit()
-        except (GitError, RuntimeErrorDetail, ValueError, sqlite3.IntegrityError) as exc:
+        except sqlite3.IntegrityError:
+            database.rollback()
+            flash(f"Could not deploy {item['name']}: {JUST_TAKEN}", "error")
+            continue
+        except (GitError, RuntimeErrorDetail, ValueError) as exc:
             database.rollback()
             flash(f"Could not deploy {item['name']}: {exc}", "error")
             continue
@@ -1732,8 +1748,17 @@ def _deploy_app(repository_id, form):
                 folder, str(selected), port,
             ),
         )
+        if not g.user["is_admin"]:
+            for kind in ("sites", "apps"):
+                limit_error = quotas.over_limit(database, owner_id, kind)
+                if limit_error:
+                    raise ValueError(limit_error)
         database.commit()
-    except (GitError, ValueError, RuntimeErrorDetail, sqlite3.IntegrityError) as exc:
+    except sqlite3.IntegrityError:
+        database.rollback()
+        flash(f"Could not deploy the app: {JUST_TAKEN}", "error")
+        return back
+    except (GitError, ValueError, RuntimeErrorDetail) as exc:
         database.rollback()
         flash(f"Could not deploy the app: {exc}", "error")
         return back

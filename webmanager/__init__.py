@@ -644,12 +644,6 @@ def create_app(test_config=None):
             # Pages contain CSRF tokens and account data; keep them out of
             # shared and back/forward caches.
             response.headers["Cache-Control"] = "no-store"
-        response.headers.setdefault(
-            "Content-Security-Policy",
-            "default-src 'self'; script-src 'self'; style-src 'self'; "
-            "img-src 'self' https: data:; object-src 'none'; base-uri 'self'; "
-            "frame-ancestors 'none'; form-action 'self'",
-        )
         return response
 
     return app
