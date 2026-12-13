@@ -61,6 +61,34 @@ class SharingBase(unittest.TestCase):
 
 
 class ShareWithAPersonTests(SharingBase):
+    def test_someone_who_can_only_view_is_not_asked_to_approve_updates(self):
+        self.share(self.alice, email="bob@example.com", role="viewer")
+        with self.app.app_context():
+            get_db().execute("UPDATE repositories SET pending_commit = ?", ("a" * 40,))
+            get_db().execute("UPDATE sites SET runtime_backend = 'nginx'").connection.commit()
+        self.login_user(self.bob)
+        page = self.client.get(f"/sites/{self.site}").get_data(as_text=True)
+        self.assertNotIn("view=sources#source-", page)  # Manage led to their own, empty Sources page
+        self.assertNotIn("Need your approval", page)
+        self.assertIn("Need the owner&#39;s approval", page)
+        self.assertNotIn("needs attention", page)
+        listed = self.client.get("/?view=sites").get_data(as_text=True)
+        self.assertIn('data-status="running"', listed)
+        self.assertNotIn('data-status="attention"', listed)
+        # The owner is asked once, by the approval panel, not twice.
+        self.login_user(self.alice)
+        page = self.client.get(f"/sites/{self.site}").get_data(as_text=True)
+        self.assertEqual(page.count("waiting for approval"), 1)
+        self.assertIn(f'view=sources#source-', page)
+        self.assertIn('data-status="attention"', self.client.get("/?view=sites").get_data(as_text=True))
+
+    def test_adding_someone_twice_says_they_are_already_in(self):
+        team = self.make_team(self.alice, members=("bob@example.com",))
+        page = self.post(self.alice, f"/teams/{team}/members", email="bob@example.com").get_data(as_text=True)
+        self.assertIn("is already in Friends", page)
+        self.assertNotIn("Added", page)
+        self.assertIn("data-confirm=\"Remove ", page)
+
     def test_view_only(self):
         self.assertFalse(self.sees(self.bob))
         page = self.share(self.alice, email="BOB@example.com", role="viewer").get_data(as_text=True)

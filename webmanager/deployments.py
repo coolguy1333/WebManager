@@ -115,7 +115,9 @@ def app_manifest(site):
 
 
 def slugify(value: str) -> str:
-    return SLUG_RE.sub("-", value.lower()).strip("-")[:48] or "site"
+    # Cut first, then strip: cutting a long name can leave a dash at the end,
+    # and a hostname label may not end in one.
+    return SLUG_RE.sub("-", value.lower()).strip("-")[:48].strip("-") or "site"
 
 
 def unique_slug(database, value: str, exclude_site_id: int | None = None) -> str:
@@ -127,7 +129,7 @@ def unique_slug(database, value: str, exclude_site_id: int | None = None) -> str
         (slug, exclude_site_id or -1),
     ).fetchone():
         suffix_text = f"-{suffix}"
-        slug = f"{base[:48 - len(suffix_text)]}{suffix_text}"
+        slug = f"{base[:48 - len(suffix_text)].rstrip('-')}{suffix_text}"
         suffix += 1
     return slug
 
@@ -262,7 +264,10 @@ def repository_update_display(repository):
     }
 
 
-def site_attention_reasons(site):
+def site_attention_reasons(site, pending_update=True):
+    """Why this site needs someone's attention. ``pending_update`` False leaves
+    out "a source update is waiting for approval": for someone who can't
+    approve it, and where the page already asks for the approval."""
     reasons = []
     is_app = "kind" in site.keys() and site["kind"] == "app"
     if is_app and site["last_error"] and site["status"] in ("error", "running"):
@@ -299,7 +304,7 @@ def site_attention_reasons(site):
             f"{prefix}: "
             f"{site['repository_update_error'] or site['repository_error'] or 'unknown error'}"
         )
-    if "repository_pending_commit" in site.keys() and site["repository_pending_commit"]:
+    if pending_update and "repository_pending_commit" in site.keys() and site["repository_pending_commit"]:
         reasons.append(
             f"A source update ({site['repository_pending_commit'][:7]}) is ready "
             "and waiting for approval."
@@ -585,7 +590,7 @@ def dashboard():
         for site in sites
     }
     attention_reasons = {
-        site["id"]: site_attention_reasons(site)
+        site["id"]: site_attention_reasons(site, pending_update=can_manage_resource(site["user_id"]))
         for site in sites
     }
     repository_where = "" if show_all else "WHERE repositories.user_id = ?"
@@ -609,6 +614,13 @@ def dashboard():
         "attention": sum(bool(attention_reasons[site["id"]]) for site in sites),
         "repositories": len(repositories),
     }
+    # The filter above the list counts rows the way the list shows them: a row
+    # that needs attention is listed there only, whatever its status.
+    shown_as = [
+        "attention" if attention_reasons[site["id"]] else ("running" if site["status"] == "running" else "stopped")
+        for site in sites
+    ]
+    summary["filter"] = {status: shown_as.count(status) for status in ("running", "stopped", "attention")}
     repository_update_states = {
         repository["id"]: repository_update_display(repository)
         for repository in repositories
@@ -899,6 +911,9 @@ def _deploy_choices(repository, candidates, app_candidates, recommended_site) ->
             blocked = "Apps need a public domain, and this server has none yet." + (
                 " Add one under System → Domains." if g.user["is_admin"] else " Ask an administrator."
             )
+        elif not blocked and not g.user["is_admin"]:
+            # Say so before the form is filled in, not after it is sent.
+            blocked = quotas.check(database, repository["user_id"], "apps")
         choices.append({
             "value": f"app:{app['folder']}", "kind": "app", "folder": app["folder"],
             "name": name, "slug": slugify(name), "blocked": blocked,
@@ -1009,6 +1024,7 @@ def welcome():
         title="Welcome",
         first_name=first_name,
         show_apps=can_host_apps(),
+        apps_full=quotas.summary(database, user["id"])["apps"]["full"],
         github_ready=github.connect_ready(database),
         github=github.connection(database, user["id"]),
     )
@@ -1934,6 +1950,8 @@ def app_resources(site_id):
             return redirect(url_for("deployments.site_detail", site_id=site_id))
         for problem in problems:
             flash(problem, "error")
+        # Show what was typed, so it can be corrected instead of typed again.
+        shown = {key: request.form.get(key, "").strip()[:20] or None for key in current}
     runtime = current_app.extensions["runtime_manager"]
     container_runtime = runtime.container_runtime
     live = (
@@ -2105,7 +2123,9 @@ def site_detail(site_id):
         admin_access=_admin_access(database, site_id) if sharing.can_share(site) else [],
         routing=site_routing_details(site),
         domain_summary=site_domain_summary(site),
-        attention_reasons=site_attention_reasons(site),
+        attention_reasons=site_attention_reasons(site, pending_update=can_manage_resource(site["user_id"])),
+        # The alert at the top: the approval panel right below it already says an update is waiting.
+        alert_reasons=site_attention_reasons(site, pending_update=False),
         update_display=repository_update_display(site),
         site_log=recent_site_log(site_id),
         app=(
@@ -2212,7 +2232,11 @@ def site_settings(site_id):
     if request.method == "POST":
         validate_csrf()
         name = request.form.get("name", "").strip()
-        slug = slugify(request.form.get("slug", "").strip() or name)
+        # An empty box, or the address the site already has, keeps that
+        # address exactly: it is live, and must not change because the name did
+        # (or because an old address wouldn't be chosen the same way today).
+        typed_slug = request.form.get("slug", "").strip()
+        slug = site["slug"] if typed_slug in ("", site["slug"]) else slugify(typed_slug)
         folder = request.form.get("folder", "")
         spa_fallback = request.form.get("spa_fallback") == "on"
         hosting_mode = request.form.get("hosting_mode", "")
@@ -2342,7 +2366,8 @@ def site_settings(site_id):
                     raise ValueError(
                         f"The subdomain {slug} is already used by another site. Pick a different one."
                     )
-                slug = unique_slug(database, slug, exclude_site_id=site_id)
+                if slug != site["slug"]:
+                    slug = unique_slug(database, slug, exclude_site_id=site_id)
                 site_stub = {"slug": slug}
                 hostnames = [
                     binding_hostname(

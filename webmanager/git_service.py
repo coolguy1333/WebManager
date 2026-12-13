@@ -285,6 +285,24 @@ def display_repo_url(url: str) -> str:
     return urlunparse((parsed.scheme, hostname, parsed.path, "", "", ""))
 
 
+def repository_key(url: str) -> str:
+    """One spelling for a repository however its address is written:
+    https://github.com/You/Site.git, git@github.com:You/Site.git and
+    ssh://git@github.com/You/Site all give "github.com/you/site". For telling
+    whether two addresses are the same repository, never for cloning."""
+    url = (url or "").strip()
+    if SCP_STYLE_RE.fullmatch(url):
+        host, path = url.split(":", 1)
+        host = host.rsplit("@", 1)[-1]
+    else:
+        parsed = urlparse(url)
+        host, path = parsed.hostname or "", parsed.path
+    path = path.strip("/")
+    if path.lower().endswith(".git"):
+        path = path[:-4]
+    return f"{host}/{path}".lower()
+
+
 def repo_name_from_url(url: str) -> str:
     path = url.split(":", 1)[1] if SCP_STYLE_RE.fullmatch(url) else urlparse(url).path
     name = Path(path.rstrip("/")).name

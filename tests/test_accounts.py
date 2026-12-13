@@ -147,6 +147,17 @@ class EmailSignupTests(AccountsBase):
         self.password_login("DANA@example.com")
         self.assertEqual(self.signed_in(), self.user("dana@example.com")["id"])
 
+    def test_a_failed_sign_in_keeps_the_email_but_not_in_the_address(self):
+        self.configure()
+        answer = self.client.post("/auth/password", data={"_csrf_token": self.csrf(), "email": "Who@Example.com",
+                                                          "password": "wrong one!!"})
+        self.assertNotIn("email", answer.headers["Location"])
+        self.assertNotIn("who", answer.headers["Location"].lower())
+        page = self.client.get(answer.headers["Location"]).get_data(as_text=True)
+        self.assertIn('value="who@example.com"', page)
+        # Once: it isn't kept for the next visit.
+        self.assertNotIn("who@example.com", self.client.get("/auth/login").get_data(as_text=True))
+
     def test_google_accounts_cannot_be_signed_into_with_a_password(self):
         self.configure()
         for placeholder in ("legacy-password-hash", "google-sso-only", ""):

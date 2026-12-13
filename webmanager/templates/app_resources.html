@@ -19,7 +19,7 @@
 {% endif %}
 
 <form class="stack" method="post" autocomplete="off" data-loading>
-  {{ ui.csrf() }}
+  {{ ui.csrf() }}{{ ui.default_submit() }}
   <section class="card">
     <div class="card-body stack">
       <label class="field">

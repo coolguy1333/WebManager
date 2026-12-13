@@ -86,7 +86,7 @@
       <span class="badge {{ 'badge-success' if notify_on else '' }}">{{ "On" if notify_on else "Off" }}</span>
     </div>
     <form method="post" action="{{ url_for('deployments.save_own_notifications') }}" data-loading>
-      {{ ui.csrf() }}<input type="hidden" name="prefs" value="1">
+      {{ ui.csrf() }}{{ ui.default_submit() }}<input type="hidden" name="prefs" value="1">
       <div class="card-body stack">
         <fieldset class="stack notify-choices" data-notify-choices>
           <legend class="faint">What you get, and how</legend>
