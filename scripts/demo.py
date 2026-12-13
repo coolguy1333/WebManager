@@ -30,6 +30,7 @@ import json
 import os
 import random
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -558,6 +559,7 @@ def seed(app, port: int) -> dict:
                                 app.config["SECRET_KEY"]), sites["monitor"]))
         add_container(sites["monitor"], memory_mb=384, cpus=0.75, load=0.86, restarts=3)
         add_container(sites["board"], status="exited")
+        add_container(sites["recipes"], status="exited", restarts=5)  # its build failed: nothing is running
         # Riley's own domain on the portfolio, as a second address.
         db.execute("INSERT INTO site_domain_aliases (site_id, domain_id, use_domain_root) VALUES (?, ?, 1)",
                    (sites["portfolio"], proved))
@@ -582,7 +584,7 @@ def seed(app, port: int) -> dict:
                                    "@a-very-long-department-name.university.demo.invalid")
     post(f"/sites/{sites['portfolio']}/shares", team_id="1", role="operator")
     post(f"/sites/{sites['long']}/shares", team_id="1", role="viewer")
-    post(f"/sites/{sites['portfolio']}/shares", email="nora.newcomer@demo.invalid", role="viewer")
+    post(f"/sites/{sites['portfolio']}/shares", email="yuki.tanaka@demo.invalid", role="viewer")  # not Nora: she has nothing yet
     post("/feedback", category="problem", subject="The deploy button stayed grey after my build finished",
          message="I pushed a fix and the source page said \"Update ready\", but the Deploy button stayed grey "
                  "until I reloaded.\n\nSteps:\n1. Push to main\n2. Open Sources\n3. Wait\n\nIt's not urgent, "
@@ -877,8 +879,10 @@ def start(port: int = DEFAULT_PORT):
             port = probe.getsockname()[1]
     temporary = tempfile.TemporaryDirectory(prefix="webmanager-demo-")
     data = Path(temporary.name)
-    for name in [name for name in os.environ if name.startswith("WEBMANAGER_")]:
+    # No real settings, and no proxy: a proxy on this machine would carry a request outside for us.
+    for name in [name for name in os.environ if name.startswith("WEBMANAGER_") or name.lower().endswith("_proxy")]:
         del os.environ[name]
+    os.environ["NO_PROXY"] = os.environ["no_proxy"] = "*"
     # Deploy keys and Git settings come from $HOME: use an empty one.
     (data / "home").mkdir()
     os.environ["HOME"] = str(data / "home")
@@ -903,6 +907,9 @@ def main():
     app, port, temporary = start(arguments.port)
     print(f"WebManager demo: http://{HOST}:{port}/demo/  (made-up data in {temporary.name}; Ctrl+C stops it)",
           flush=True)
+    # Stopped by a test or the browser check (SIGTERM), not only by Ctrl+C: leave
+    # through the "finally" below either way, so the temporary folder is removed.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
         try:
             from waitress import serve
