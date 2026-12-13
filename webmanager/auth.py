@@ -307,6 +307,7 @@ def login():
         title="Sign in",
         rules=accounts.policy(get_db()),
         next_url=_safe_next(request.args.get("next")),
+        login_email=session.pop("login_email", ""),  # after a failed try (accounts.password_login)
         primary_url=manager.primary_url if manager is not None and manager.is_replica else None,
         replica_admins_only=on_replica(),
         replica_message=REPLICA_MESSAGE,

@@ -54,6 +54,11 @@
 {%- endif -%}
 {%- endmacro %}
 
+{#- Pressing Enter in a form runs its FIRST submit button. Where that would be
+    "Send a test", "Test connection" or "Reset to defaults", call this first in
+    the form: an unseen Save button that Enter finds before the others. -#}
+{% macro default_submit(label="Save") -%}<button class="visually-hidden" type="submit" tabindex="-1" aria-hidden="true">{{ label }}</button>{%- endmacro %}
+
 {% macro csrf() -%}<input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">{%- endmacro %}
 
 {#- ---------- Charts (inline SVG) ---------- -#}

@@ -704,10 +704,15 @@ def repositories():
     query = (request.args.get("q") or "").strip().lower()[:100]
     if query:
         repos = [repo for repo in repos if query in repo["full_name"].lower() or query in repo["description"].lower()]
+    from .git_service import repository_key
+
+    # Compared as host/owner/name: a source added by its SSH address is the
+    # same repository as the HTTPS address GitHub lists here.
     added = {
-        row["url"].lower().removesuffix(".git")
+        repository_key(row["url"])
         for row in database.execute("SELECT url FROM repositories WHERE user_id = ?", (g.user["id"],)).fetchall()
     }
+    repos = [{**repo, "is_added": repository_key(repo["url"]) in added} for repo in repos]
     from . import quotas
 
     return render_template(

@@ -10,7 +10,7 @@
 
 <div class="new-site">
   {% if source_limit_error %}
-  <div class="alert warning">{{ ui.icon('info') }}<div class="alert-body"><strong>You can't connect another repository</strong>{{ source_limit_error }}{% if repositories %} You can still deploy from one you've connected, below.{% endif %}</div></div>
+  <div class="alert warning">{{ ui.icon('info') }}<div class="alert-body"><strong>You can't connect another repository</strong>{{ source_limit_error }}{% if repositories and not quota.sites.full %} You can still deploy from one you've connected, below.{% endif %}</div></div>
   {% else %}
   <form class="card" method="post" action="{{ url_for('deployments.inspect_repository') }}" data-loading>
     {{ ui.csrf() }}

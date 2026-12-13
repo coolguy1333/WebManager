@@ -20,12 +20,23 @@ document.querySelectorAll("form[data-loading]").forEach((form) => {
       return;
     }
 
-    const buttons = form.querySelectorAll('button[type="submit"]');
-    buttons.forEach((button) => {
-      button.disabled = true;
-      button.classList.add("is-loading");
-      button.setAttribute("aria-busy", "true");
-    });
+    // After this event, not during it: the browser builds what it sends once
+    // the event is over, and leaves a disabled button's name=value out (which
+    // is how "Reset to defaults" used to reset nothing).
+    const pressed = event.submitter;
+    window.setTimeout(() => {
+      form.querySelectorAll('button[type="submit"]').forEach((button) => {
+        button.disabled = true;
+        button.classList.add("is-loading");
+        button.setAttribute("aria-busy", "true");
+        // The label is hidden behind the spinner, so say what is happening
+        // to a screen reader ("Saving…", "Sending…").
+        if (button === pressed && button.dataset.loadingText && !button.hasAttribute("aria-label")) {
+          button.setAttribute("aria-label", button.dataset.loadingText);
+          button.dataset.loadingLabel = "";
+        }
+      });
+    }, 0);
   });
 });
 
@@ -36,6 +47,10 @@ window.addEventListener("pageshow", () => {
     button.disabled = false;
     button.classList.remove("is-loading");
     button.removeAttribute("aria-busy");
+    if ("loadingLabel" in button.dataset) {
+      button.removeAttribute("aria-label");
+      delete button.dataset.loadingLabel;
+    }
   });
 });
 
@@ -77,7 +92,8 @@ const slugifyPreview = (value) => value
   .toLowerCase()
   .replace(/[^a-z0-9]+/g, "-")
   .replace(/^-+|-+$/g, "")
-  .slice(0, 48) || "site";
+  .slice(0, 48)
+  .replace(/-+$/, "") || "site"; // cutting a long name can leave a dash at the end
 const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 // Filter rows in a folder list.
@@ -1101,7 +1117,7 @@ document.querySelectorAll("[data-health]").forEach((panel) => {
       body.append(el("strong", "", check.title), document.createTextNode(` ${check.detail}`));
       if (check.fix) {
         const fix = el("div", "health-fix");
-        fix.append(el("span", "hint", "What to do: "), el("code", "", check.fix));
+        fix.append(el("span", "hint", "What to do: "), el("span", "", check.fix)); // a sentence, not a command
         body.append(fix);
       }
       row.append(body);
@@ -1213,3 +1229,11 @@ document.querySelectorAll("[data-share-target]").forEach((select) => {
   select.addEventListener("change", sync);
   sync();
 });
+
+// A record that the address's #fragment names (a person just saved, a source
+// linked from a site page) is open on arrival.
+(() => {
+  const id = decodeURIComponent(window.location.hash.slice(1));
+  const target = id && document.getElementById(id);
+  if (target instanceof HTMLDetailsElement && target.classList.contains("record")) target.open = true;
+})();

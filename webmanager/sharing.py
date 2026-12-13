@@ -261,9 +261,14 @@ def add_member(team_id):
     if count >= MAX_MEMBERS:
         flash(f"A team can have up to {MAX_MEMBERS} people.", "error")
         return _back()
-    database.execute("INSERT OR IGNORE INTO team_members (team_id, user_id) VALUES (?, ?)", (team["id"], person["id"]))
+    added = database.execute(
+        "INSERT OR IGNORE INTO team_members (team_id, user_id) VALUES (?, ?)", (team["id"], person["id"])
+    ).rowcount
     database.commit()
-    flash(f"Added {_person_label(person)} to {team['name']}.", "success")
+    if added:
+        flash(f"Added {_person_label(person)} to {team['name']}.", "success")
+    else:
+        flash(f"{_person_label(person)} is already in {team['name']}.", "info")
     return _back()
 
 
