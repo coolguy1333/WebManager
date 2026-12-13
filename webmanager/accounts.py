@@ -427,6 +427,9 @@ def password_login():
     password = request.form.get("password") or ""
     next_url = request.form.get("next")
     back = redirect(url_for("auth.login", next=safe_local_path(next_url)))
+    # Shown again in the email box after a miss, so only the password is retyped.
+    # Kept in the session, not the address: an address ends up in history and logs.
+    session["login_email"] = email[:254]
     if _limited("login", _client_ip(), email):
         flash("Too many tries. Wait a few minutes and try again.", "error")
         return back
@@ -505,7 +508,8 @@ def email_link():
         flash("That sign-in link was already used or isn't valid any more. Ask for a new one.", "error")
         return invalid
     if request.method == "GET":
-        return render_template("auth/email_link.html", title="Sign in", token=token, email=email, new=user is None)
+        return render_template("auth/email_link.html", title="Create your account" if user is None else "Sign in",
+                               token=token, email=email, new=user is None)
     validate_csrf()
     from .auth import on_replica
 

@@ -30,7 +30,7 @@
     <div class="card-body stack">
       <p>An app is a project that runs its own server (Node, Python and so on) in a container, with its own settings and storage.</p>
       <div class="actions">
-        <a class="btn" href="{{ url_for('deployments.new_site') }}">{{ ui.icon('plus', 14) }}Add an app</a>
+        {% if not apps_full %}<a class="btn" href="{{ url_for('deployments.new_site') }}">{{ ui.icon('plus', 14) }}Add an app</a>{% endif %}
         <a class="btn btn-ghost" href="{{ url_for('deployments.docs') }}#sites-vs-apps">Website or app?</a>
         <a class="btn btn-ghost" href="{{ url_for('deployments.docs') }}#apps">Building an app</a>
       </div>

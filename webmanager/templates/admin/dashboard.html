@@ -35,7 +35,7 @@
   {% set plan_name = plan_names.get(user.plan_id) or plan_names.get(default_plan) %}
   {% set user_limits = limits.get(user.id, {}) %}
   {% set has_custom = user.max_sites is not none or user.max_sources is not none or user.max_apps is not none or user.app_max_memory_mb is not none or user.app_max_cpus is not none or user.can_add_domains is not none or user.max_domains is not none %}
-  <details class="record person-record{{ ' is-disabled' if not user.is_active }}" data-filter-item="users" data-filter-tags="{{ 'active' if user.is_active else 'disabled' }}{{ ' admin' if user.is_admin }}" data-filter-text="{{ user.display_name or '' }} {{ user.email or '' }} {{ user.username }} {{ plan_name or '' }} {{ user.group_names or '' }}">
+  <details class="record person-record{{ ' is-disabled' if not user.is_active }}" id="user-{{ user.id }}" data-filter-item="users" data-filter-tags="{{ 'active' if user.is_active else 'disabled' }}{{ ' admin' if user.is_admin }}" data-filter-text="{{ user.display_name or '' }} {{ user.email or '' }} {{ user.username }} {{ plan_name or '' }} {{ user.group_names or '' }}">
     <summary>
       <span class="avatar" aria-hidden="true">{{ (user.display_name or user.email or user.username)[0]|upper }}</span>
       <span class="record-title">
@@ -976,7 +976,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
 <section class="card" id="email" data-subpanel="email">
   <div class="card-header"><div><h2>Email</h2><p>Sign-in links, confirmations, password resets, feedback and email alerts.</p></div>{% if signin.mail %}<span class="badge badge-success">{{ "Built in" if signin.smtp.mode == "builtin" else "On" }}</span>{% else %}<span class="badge">Off</span>{% endif %}</div>
   <form method="post" action="{{ url_for('admin.mail_settings') }}" data-loading data-mail-form>
-    {{ ui.csrf() }}
+    {{ ui.csrf() }}{{ ui.default_submit() }}
     {% set chosen = signin.smtp.mode or "off" %}
     <div class="card-body stack">
       <fieldset class="stack mail-modes">
@@ -1144,7 +1144,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
     {% if cloudflare_view.enabled %}<span class="badge badge-success">On</span>{% else %}<span class="badge">Off</span>{% endif %}
   </div>
   <form method="post" action="{{ url_for('admin.cloudflare_settings') }}" data-loading>
-    {{ ui.csrf() }}
+    {{ ui.csrf() }}{{ ui.default_submit() }}
     <div class="card-body stack">
       {% if cloudflare_view.enabled %}
       <p class="settings-summary" data-cloudflare-summary>{{ cloudflare_view.summary.live }} of {{ cloudflare_view.summary.total }} routes live{% if cloudflare_view.summary.problems %}, {{ cloudflare_view.summary.problems }} need attention (see System → Domains){% endif %}. Custom hostnames: {{ cloudflare_view.summary.custom_hostnames }} of {{ cloudflare_view.summary.cap }}.{% if cloudflare_view.summary.last_sync %} Last sync {{ cloudflare_view.summary.last_sync|ago }}.{% endif %}</p>
@@ -1256,7 +1256,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
     <span class="badge {{ 'badge-success' if notify_url else '' }}">{{ "On" if notify_url else "Off" }}</span>
   </div>
   <form method="post" action="{{ url_for('admin.save_notifications') }}" data-loading>
-    {{ ui.csrf() }}
+    {{ ui.csrf() }}{{ ui.default_submit() }}
     <div class="card-body stack">
       <label class="field">
         <span>Webhook address</span>

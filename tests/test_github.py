@@ -262,6 +262,23 @@ class RepositoryPickerTests(GitHubBase):
         self.assertIn("alice/secret-shop", filtered)
         self.assertNotIn("alice/blog<", filtered)
 
+    def test_a_source_added_by_its_ssh_address_counts_as_added(self):
+        self.configure()
+        self.connect(self.alice)
+        root = Path(self.temp_directory.name) / "shop" / "public"
+        root.mkdir(parents=True)
+        repository = self.add_repository(self.alice, root)
+        with self.app.app_context():
+            get_db().execute("UPDATE repositories SET url = 'git@github.com:Alice/Secret-Shop.git' WHERE id = ?",
+                             (repository,))
+            get_db().commit()
+        self.login_user(self.alice)
+        with patch.object(github.requests, "request", return_value=response(200, self.REPOS)):
+            page = self.client.get("/github/repositories").get_data(as_text=True)
+        # The shop is there already; only the blog can be added.
+        self.assertNotIn('value="https://github.com/alice/secret-shop.git"', page)
+        self.assertIn('value="https://github.com/alice/blog.git"', page)
+
     def test_revoked_access_says_reconnect(self):
         self.configure()
         self.connect(self.alice)

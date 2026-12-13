@@ -456,6 +456,22 @@ class AppHostingTests(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertIn(b"reached your limit of 1 app.", self.client.get("/", follow_redirects=True).data)
 
+    def test_the_deploy_page_says_the_app_limit_is_reached_before_anything_is_typed(self):
+        _, repository_id = self.owner()
+        with self.app.app_context():
+            get_db().execute("UPDATE users SET max_apps = 1").connection.commit()
+        page = self.client.get(f"/repositories/{repository_id}/select").get_data(as_text=True)
+        self.assertNotIn("choice-card blocked", page)
+        self.deploy(repository_id, slug="one")
+        page = self.client.get(f"/repositories/{repository_id}/select").get_data(as_text=True)
+        self.assertIn("choice-card blocked", page)
+        self.assertIn("reached your limit of 1 app.", page)
+
+    def test_a_long_app_name_gets_a_valid_address_by_itself(self):
+        _, repository_id = self.owner()
+        self.deploy(repository_id, slug="", site_name="An app with a really long name that goes on and on forever")
+        self.assertEqual(self.site()["slug"], "an-app-with-a-really-long-name-that-goes-on-and")
+
     def test_admin_can_set_app_limits(self):
         admin_id = self.add_user("root", is_admin=True)
         user_id = self.add_user("bob")
@@ -988,6 +1004,15 @@ class AppHostingTests(unittest.TestCase):
         self.save_resources(site_id, memory_mb="512")
         self.save_resources(site_id, reset="1", memory_mb="999")
         self.assertIsNone(self.site()["app_memory_mb"])
+
+    def test_a_refused_value_is_shown_again_to_be_corrected(self):
+        site_id, _ = self.running_app()
+        self.save_resources(site_id, memory_mb="512")
+        page = self.save_resources(site_id, memory_mb="99999999", cpus="0.75").get_data(as_text=True)
+        self.assertIn('name="memory_mb"', page)
+        self.assertRegex(page, r'name="memory_mb"[^>]*value="99999999"')
+        self.assertRegex(page, r'name="cpus"[^>]*value="0.75"')
+        self.assertEqual(self.site()["app_memory_mb"], 512)
 
     def test_nonsense_is_refused_and_nothing_changes(self):
         site_id, _name = self.running_app()

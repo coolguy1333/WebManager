@@ -26,7 +26,7 @@
 {% if repos %}
 <div class="records">
   {% for repo in repos %}
-  {% set is_added = repo.url.lower().removesuffix('.git') in added %}
+  {% set is_added = repo.is_added %}
   <div class="record github-repo">
     <div class="record-summary">
       <span class="record-icon">{{ ui.icon('git', 18) }}</span>

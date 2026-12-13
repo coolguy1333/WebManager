@@ -24,7 +24,7 @@
           {% for member in team.members %}
           <li>
             <span>{{ ui.icon('user', 14) }} {{ member.display_name or member.email or member.username }}{% if member.display_name and member.email %} <span class="faint">{{ member.email }}</span>{% endif %}</span>
-            <form method="post" action="{{ url_for('sharing.remove_member', team_id=team.id, user_id=member.id) }}">{{ ui.csrf() }}<button class="btn btn-sm btn-ghost" type="submit">Remove</button></form>
+            <form method="post" action="{{ url_for('sharing.remove_member', team_id=team.id, user_id=member.id) }}" data-confirm="Remove {{ member.display_name or member.email or member.username }} from {{ team.name }}? They lose access to everything shared with this team.">{{ ui.csrf() }}<button class="btn btn-sm btn-ghost" type="submit">Remove</button></form>
           </li>
           {% endfor %}
         </ul>

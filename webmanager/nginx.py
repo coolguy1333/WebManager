@@ -680,7 +680,9 @@ def _parse_directives(tokens: list[str], start: int = 0, nested: bool = False):
     while index < len(tokens):
         token = tokens[index]
         if token == "}":
-            if not nested or header:
+            if header:
+                raise NginxConfigError(f"Missing ';' after '{' '.join(header)[:80]}'.")
+            if not nested:
                 raise NginxConfigError("Configuration contains an unexpected closing brace.")
             return directives, index + 1
         if token == ";":
