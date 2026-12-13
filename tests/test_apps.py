@@ -443,6 +443,19 @@ class AppHostingTests(unittest.TestCase):
             count = get_db().execute("SELECT COUNT(*) FROM sites WHERE kind = 'app'").fetchone()[0]
         self.assertEqual(count, 1)
 
+    def test_two_app_deploys_at_the_same_moment_cannot_pass_the_limit(self):
+        _, repository_id = self.owner()
+        with self.app.app_context():
+            get_db().execute("UPDATE users SET max_apps = 1").connection.commit()
+        self.deploy(repository_id, slug="one")
+        with patch("webmanager.deployments.quotas.check", return_value=None):  # both passed the first check
+            response, start = self.deploy(repository_id, slug="two")
+        start.assert_not_called()
+        with self.app.app_context():
+            count = get_db().execute("SELECT COUNT(*) FROM sites WHERE kind = 'app'").fetchone()[0]
+        self.assertEqual(count, 1)
+        self.assertIn(b"reached your limit of 1 app.", self.client.get("/", follow_redirects=True).data)
+
     def test_admin_can_set_app_limits(self):
         admin_id = self.add_user("root", is_admin=True)
         user_id = self.add_user("bob")

@@ -107,6 +107,25 @@ def summary(database, user_id):
     return result
 
 
+def _reached(limit, noun):
+    return (
+        f"You've reached your limit of {limit} {noun}{'' if limit == 1 else 's'}. Delete one or ask an "
+        "administrator to raise your limit."
+    )
+
+
+def over_limit(database, user_id, kind):
+    """Call after adding a row and BEFORE committing: an error message when
+    the new row puts the person over their limit, else None. check() alone
+    only reads, so two requests arriving together both passed it; the
+    database lets one writer in at a time, so the second one sees the first
+    one's row here and backs out."""
+    limit = limit_for(database, user_id, kind)
+    if limit is None or used(database, user_id, kind) <= limit:
+        return None
+    return _reached(limit, KINDS[kind][4])
+
+
 def check(database, user_id, kind, adding=1):
     """Return an error message if adding would exceed the limit, else None."""
     limit = limit_for(database, user_id, kind)
@@ -119,10 +138,7 @@ def check(database, user_id, kind, adding=1):
     remaining = max(0, limit - count)
     plural = lambda n: f"{n} {noun}{'' if n == 1 else 's'}"
     if remaining == 0:
-        return (
-            f"You've reached your limit of {plural(limit)}. Delete one or ask an "
-            "administrator to raise your limit."
-        )
+        return _reached(limit, noun)
     return (
         f"That would exceed your limit of {plural(limit)}; you can add "
         f"{remaining} more {noun}{'' if remaining == 1 else 's'}."

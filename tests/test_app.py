@@ -345,7 +345,16 @@ class WebManagerTestCase(unittest.TestCase):
         response = self.client.get("/auth/login")
         self.assertEqual(response.headers["X-Frame-Options"], "DENY")
         self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
-        self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+        # One policy, the strict one: everything the pages load comes from here.
+        self.assertEqual(
+            response.headers.get_all("Content-Security-Policy"),
+            ["default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; "
+             "frame-ancestors 'none'; form-action 'self'"],
+        )
+        import inspect
+
+        import webmanager
+        self.assertEqual(inspect.getsource(webmanager).count('"Content-Security-Policy"'), 1)
 
     def test_invalid_csrf_uses_friendly_error_page(self):
         user_id = self.add_user("alice")
@@ -4056,6 +4065,55 @@ class SecurityRegressionTests(unittest.TestCase):
         self.assertIn(b"you can add 3 more sites", response.data)
         with self.app.app_context():
             self.assertEqual(get_db().execute("SELECT COUNT(*) FROM sites").fetchone()[0], 0)
+
+    def test_two_requests_at_the_same_moment_cannot_pass_the_limit(self):
+        # Both pass the first check (it only reads). The one that writes
+        # second must notice the other's row and back out.
+        user_id = self.add_user("alice")
+        root = Path(self.temp_directory.name) / "race" / "public"
+        root.mkdir(parents=True)
+        (root / "index.html").write_text("hi", encoding="utf-8")
+        repository_id = self.add_repository(user_id, root)
+        with self.app.app_context():
+            get_db().execute("UPDATE users SET max_sites = 1, max_sources = 1").connection.commit()
+        self.add_site(user_id, repository_id, root)  # the other request's site, already saved
+        self.login_user(user_id)
+
+        with patch("webmanager.deployments.quotas.check", return_value=None), \
+                patch("webmanager.deployments.clone_repository") as clone:
+            response = self.client.post(
+                f"/repositories/{repository_id}/deploy",
+                data={"_csrf_token": self.csrf(), "folder": "public", "site_name": "Second"},
+                follow_redirects=True,
+            )
+            self.assertIn(b"reached your limit of 1 site.", response.data)
+            response = self.client.post(
+                "/repositories/inspect",
+                data={"_csrf_token": self.csrf(), "repository_url": "https://github.com/a/b.git"},
+                follow_redirects=True,
+            )
+            self.assertIn(b"reached your limit of 1 source.", response.data)
+        clone.assert_not_called()
+        with self.app.app_context():
+            self.assertEqual(get_db().execute("SELECT COUNT(*) FROM sites").fetchone()[0], 1)
+            self.assertEqual(get_db().execute("SELECT COUNT(*) FROM repositories").fetchone()[0], 1)
+
+    def test_a_port_taken_a_moment_ago_is_said_in_plain_words(self):
+        user_id = self.add_user("alice")
+        root = Path(self.temp_directory.name) / "taken" / "public"
+        root.mkdir(parents=True)
+        (root / "index.html").write_text("hi", encoding="utf-8")
+        repository_id = self.add_repository(user_id, root)
+        self.add_site(user_id, repository_id, root, port=43100)
+        self.login_user(user_id)
+        with patch("webmanager.deployments.allocate_port", return_value=43100):
+            response = self.client.post(
+                f"/repositories/{repository_id}/deploy",
+                data={"_csrf_token": self.csrf(), "folder": "public", "site_name": "Second"},
+                follow_redirects=True,
+            )
+        self.assertIn(b"taken a moment ago", response.data)
+        self.assertNotIn(b"UNIQUE constraint", response.data)
 
     def test_admin_can_change_default_and_personal_limits(self):
         admin_id = self.add_user("admin", is_admin=True)
