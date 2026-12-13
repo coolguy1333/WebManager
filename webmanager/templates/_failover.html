@@ -2,7 +2,7 @@
    context processor gives others none), while the group is in a failover
    situation (see failover.py). #}
 {% if failover %}
-<section class="failover-banner {{ 'warning' if failover.kind == 'primary_down' else 'danger' }}" role="alert" aria-labelledby="failover-title">
+<section class="failover-banner {{ 'warning' if failover.kind == 'primary_down' else 'danger' }}" role="region" aria-labelledby="failover-title">
   <div class="failover-head">
     {{ ui.icon('alert', 28) }}
     <div>

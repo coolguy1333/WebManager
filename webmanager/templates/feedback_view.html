@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-header">
   <div>
-    <p class="faint"><a href="{{ url_for('feedback.inbox') if can_answer and not mine else url_for('feedback.index') }}">← {{ "Feedback inbox" if can_answer and not mine else "Feedback" }}</a></p>
+    <a class="back-link" href="{{ url_for('feedback.inbox') if can_answer and not mine else url_for('feedback.index') }}">{{ ui.icon('arrow-left', 14) }}{{ "Feedback inbox" if can_answer and not mine else "Feedback" }}</a>
     <h1>{{ item.subject }}</h1>
     <p>{{ categories[item.category] }}{% if item.site_name %} · about <strong>{{ item.site_name }}</strong>{% endif %}{% if item.rating %} · ease of use {{ item.rating }} of 5 ({{ ratings[item.rating] }}){% endif %}{% if not mine %} · from {{ item.sender_name or item.sender_username }} <span class="faint">{{ item.sender_email }}</span>{% endif %}</p>
   </div>

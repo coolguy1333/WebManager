@@ -71,12 +71,14 @@
 
         {% if g.user.is_admin or has_permission("users.manage") or has_permission("groups.manage") or has_permission("access.manage") %}
         <p class="nav-label">Administration</p>
-        <a class="{{ 'active' if ep == 'admin.access_dashboard' or (ep == 'admin.dashboard' and section != 'updates') }}" href="{{ url_for('admin.dashboard') }}">
+        {% set on_people = ep == 'admin.access_dashboard' or (ep == 'admin.dashboard' and section != 'updates') %}
+        <a class="{{ 'active' if on_people }}" href="{{ url_for('admin.dashboard') }}"{% if on_people %} aria-current="page"{% endif %}>
           {{ ui.icon('users') }}<span>People &amp; access</span>
         </a>
         {% if g.user.is_admin %}
         {# Domains, Logs and the list of every app are tabs of System. #}
-        <a class="{{ 'active' if (ep == 'admin.dashboard' and section == 'updates') or ep in ['admin.domains_dashboard', 'admin.activity_log', 'admin.apps_dashboard'] }}" href="{{ url_for('admin.dashboard', section='updates') }}">
+        {% set on_system = (ep == 'admin.dashboard' and section == 'updates') or ep in ['admin.domains_dashboard', 'admin.activity_log', 'admin.apps_dashboard'] %}
+        <a class="{{ 'active' if on_system }}" href="{{ url_for('admin.dashboard', section='updates') }}"{% if on_system %} aria-current="page"{% endif %}>
           {{ ui.icon('cpu') }}<span>System</span>{% if nav_badges.system %}<span class="nav-badge" title="WebManager update available">1</span>{% endif %}
         </a>
         {% endif %}
@@ -85,7 +87,7 @@
 
       <div class="sidebar-footer">
         <div class="account">
-          <a class="account-link{{ ' active' if ep == 'deployments.account' }}" href="{{ url_for('deployments.account') }}" title="Your account">
+          <a class="account-link{{ ' active' if ep == 'deployments.account' }}" href="{{ url_for('deployments.account') }}" title="Your account"{% if ep == 'deployments.account' %} aria-current="page"{% endif %}>
             <span class="avatar" aria-hidden="true">{{ (g.user.display_name or g.user.email or g.user.username)[0]|upper }}</span>
             <span class="account-text">
               <strong>{{ g.user.display_name or g.user.username }}</strong>

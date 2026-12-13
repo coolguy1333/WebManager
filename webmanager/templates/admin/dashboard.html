@@ -372,7 +372,7 @@
 <section class="card mb-24" id="health" data-health data-health-url="{{ url_for('admin.health_json') }}">
   <div class="card-header">
     <div><h2>Health checks</h2><p>Is everything WebManager depends on working? Anything wrong says what to do about it.</p></div>
-    <span class="badge" data-health-badge>Checking…</span>
+    <span class="badge" data-health-badge aria-live="polite">Checking…</span>
   </div>
   <div class="card-body stack" data-health-list><p class="muted">Running the checks…</p></div>
   <div class="card-footer end"><button class="btn" type="button" data-health-run>{{ ui.icon('refresh', 14) }}Check again</button></div>
@@ -629,8 +629,10 @@
       <div role="cell" data-mesh-stat="cpu" data-label="CPU">{{ (peer.cpu_percent ~ "%") if peer.cpu_percent is not none else "—" }}</div>
       <div role="cell" data-mesh-stat="memory" data-label="Memory">{{ (peer.memory_percent ~ "%") if peer.memory_percent is not none else "—" }}</div>
       <div role="cell" data-mesh-stat="disk" data-label="Disk">{{ (peer.disk_percent ~ "%") if peer.disk_percent is not none else "—" }}</div>
-      <div class="site-error" data-mesh-problem{% if peer.reachable or not peer.checked_at %} hidden{% endif %}>{{ peer.hint or peer.error }}{% if peer.last_seen %} Last seen {{ peer.last_seen }}.{% elif peer.checked_at and not peer.reachable %} Never reached yet.{% endif %}</div>
+      <div class="site-error" role="cell" data-mesh-problem{% if peer.reachable or not peer.checked_at %} hidden{% endif %}>{{ peer.hint or peer.error }}{% if peer.last_seen %} Last seen {{ peer.last_seen }}.{% elif peer.checked_at and not peer.reachable %} Never reached yet.{% endif %}</div>
       {% if mesh_token %}
+      {#- A row may only hold cells, so the Manage disclosure sits in one. -#}
+      <div role="cell" class="mesh-manage-cell">
       <details class="mesh-manage" data-mesh-manage{% if peer.apps_change in ("requested", "running") %} data-apps-busy{% endif %}>
         <summary>{{ ui.icon('settings', 14) }}Manage {{ peer.hostname }}{{ ui.icon('chevron', 14) }}</summary>
         {% if not peer.reachable %}
@@ -679,6 +681,7 @@
         </div>
         {% endif %}
       </details>
+      </div>
       {% endif %}
     </div>
     {% endfor %}
