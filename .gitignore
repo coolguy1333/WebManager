@@ -6,3 +6,5 @@ venv/
 instance/
 .env
 
+# Screenshots from tests/ui_shots.py
+ui-shots/
