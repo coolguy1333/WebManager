@@ -141,6 +141,40 @@ class DemoRunsTests(unittest.TestCase):
         self.assertGreater(self.found["outbox"], 0)
 
 
+class StoppedFromOutsideTests(unittest.TestCase):
+    def test_a_stopped_demo_removes_its_data_and_the_new_person_starts_empty(self):
+        import os
+        import re
+        import time
+        import urllib.request
+
+        env = {key: value for key, value in os.environ.items() if not key.startswith("WEBMANAGER_")}
+        process = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "demo.py"), "--port", "0"],
+                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env, cwd=ROOT)
+        try:
+            line = process.stdout.readline()
+            url = re.search(r"(http://127\.0\.0\.1:\d+)/demo/", line).group(1)
+            folder = Path(re.search(r"made-up data in (\S+);", line).group(1))
+            self.assertTrue(folder.is_dir())
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                                 urllib.request.HTTPCookieProcessor())
+            for attempt in range(50):  # the address is printed just before it starts listening
+                try:
+                    opener.open(f"{url}/demo/sign-in/nora", timeout=20).read()
+                    break
+                except OSError:
+                    if attempt == 49:
+                        raise
+                    time.sleep(0.2)
+            page = opener.open(f"{url}/?view=sites", timeout=20).read().decode()
+            self.assertIn("No sites yet", page)
+        finally:
+            process.terminate()  # what tests/ui_shots.py does
+            process.wait(timeout=20)
+            process.stdout.close()
+        self.assertFalse(folder.exists(), "the demo left its data behind")
+
+
 class NotInTheRealAppTests(unittest.TestCase):
     def test_the_app_itself_has_no_demo_routes(self):
         import tempfile
