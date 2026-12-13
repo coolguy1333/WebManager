@@ -26,6 +26,7 @@ for what, attempt in (
     ("connect", lambda: socket.create_connection(("198.51.100.7", 80), timeout=2)),
     ("lookup", lambda: socket.getaddrinfo("example.com", 443)),
     ("urlopen", lambda: urllib.request.urlopen("http://198.51.100.7/", timeout=2)),
+    ("proxy", lambda: urllib.request.urlopen("http://hooks.demo.invalid/", timeout=2)),
     ("docker", lambda: subprocess.run(["docker", "ps"], capture_output=True)),
     ("nginx", lambda: subprocess.run(["nginx", "-v"], capture_output=True)),
     ("git clone", lambda: subprocess.run(["git", "clone", "https://github.com/x/y.git"], capture_output=True)),
@@ -45,6 +46,7 @@ for person, pages in client.get("/demo/pages.json").get_json().items():
         status = client.get(path.split("#")[0], follow_redirects=True).status_code
         client.get("/demo/failover/off")
         found["pages"].append([person, name, status])
+found["proxies"] = urllib.request.getproxies()
 found["sign_in_unknown"] = client.get("/demo/sign-in/nobody").status_code
 found["google"] = client.get("/auth/google").status_code
 found["outbox"] = len(client.get("/demo/outbox.json").get_json()["emails"])
@@ -94,8 +96,18 @@ class DemoRunsTests(unittest.TestCase):
     def setUpClass(cls):
         import json
         import os
+        import socket
 
-        env = {key: value for key, value in os.environ.items() if not key.startswith("WEBMANAGER_")}
+        # A proxy on this machine must not become a way out: the demo is started with one set.
+        cls.proxy = socket.socket()
+        cls.proxy.bind(("127.0.0.1", 0))
+        cls.proxy.listen(5)
+        cls.addClassCleanup(cls.proxy.close)
+        address = "http://127.0.0.1:%d" % cls.proxy.getsockname()[1]
+        env = {key: value for key, value in os.environ.items()
+               if not key.startswith("WEBMANAGER_") and key.lower() != "no_proxy"}
+        env.update({"HTTP_PROXY": address, "http_proxy": address, "HTTPS_PROXY": address, "https_proxy": address,
+                    "ALL_PROXY": address})
         result = subprocess.run([sys.executable, "-c", INSIDE], capture_output=True, text=True, timeout=240,
                                 cwd=ROOT, env=env)
         line = next((line for line in result.stdout.splitlines() if line.startswith("RESULT ")), None)
@@ -105,6 +117,12 @@ class DemoRunsTests(unittest.TestCase):
 
     def test_nothing_reaches_outside_or_starts_a_program(self):
         self.assertEqual(self.found["outside"], [])
+
+    def test_a_local_proxy_is_not_a_way_out(self):
+        self.assertEqual(self.found["proxies"], {"no": "*"})
+        self.proxy.settimeout(0.2)
+        with self.assertRaises(TimeoutError):
+            self.proxy.accept()
 
     def test_every_listed_page_opens(self):
         expected = {"error-404": 404, "error-403": 403, "error-500": 500, "error-401-signed-out": 401}
