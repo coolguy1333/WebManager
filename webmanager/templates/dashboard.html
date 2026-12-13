@@ -8,7 +8,7 @@
     <p>Static sites you host, at a glance. Select a site to manage its addresses, updates, and runtime.{% if apps_enabled %} Containers with their own server and data live under <a href="{{ url_for('deployments.dashboard', view='apps') }}">Apps</a>.{% endif %}</p>
   </div>
   <div class="actions">
-    {% if quota.sites.limit %}<span class="badge {{ 'badge-warning' if quota.sites.full else '' }}" title="Your site limit">{{ quota.sites.used }} of {{ quota.sites.limit }} sites used</span>{% endif %}
+    {% if quota.sites.limit %}<span class="badge {{ 'badge-warning' if quota.sites.full else '' }}" title="Your site limit{{ ': websites and apps together' if apps_enabled }}">{{ quota.sites.used }} of {{ quota.sites.limit }} sites{{ ' and apps' if apps_enabled }} used</span>{% endif %}
     {% if quota.sites.full %}
     <span class="btn btn-primary" aria-disabled="true" title="You've reached your site limit">{{ ui.icon('plus') }}New site</span>
     {% else %}
@@ -34,9 +34,9 @@
   <label class="search grow"><span class="visually-hidden">Search sites</span>{{ ui.icon('search', 14) }}<input type="search" placeholder="Search sites…" data-site-search></label>
   <div class="segmented" role="radiogroup" aria-label="Status filter">
     <label><input type="radio" name="site_status" value="all" checked><span>All <b data-status-count="all">{{ sites|length }}</b></span></label>
-    <label><input type="radio" name="site_status" value="running"><span>Running <b data-status-count="running">{{ summary.running }}</b></span></label>
-    <label><input type="radio" name="site_status" value="stopped"><span>Stopped <b data-status-count="stopped">{{ summary.stopped }}</b></span></label>
-    <label><input type="radio" name="site_status" value="attention"><span>Attention <b data-status-count="attention">{{ summary.attention }}</b></span></label>
+    <label><input type="radio" name="site_status" value="running"><span>Running <b data-status-count="running">{{ summary.filter.running }}</b></span></label>
+    <label><input type="radio" name="site_status" value="stopped"><span>Stopped <b data-status-count="stopped">{{ summary.filter.stopped }}</b></span></label>
+    <label><input type="radio" name="site_status" value="attention"><span>Attention <b data-status-count="attention">{{ summary.filter.attention }}</b></span></label>
   </div>
   <label class="field inline-field"><span>Group by</span>
     <select data-site-group>
@@ -113,7 +113,7 @@
     <p>Repositories that run their own server and keep data, hosted in containers. Settings are edited under each app's Variables page.</p>
   </div>
   <div class="actions">
-    {% if quota.apps.limit %}<span class="badge {{ 'badge-warning' if quota.apps.full else '' }}" title="Your app limit">{{ quota.apps.used }} of {{ quota.apps.limit }} apps used</span>{% endif %}
+    {% if quota.apps.limit and can_host_apps %}<span class="badge {{ 'badge-warning' if quota.apps.full else '' }}" title="Your app limit">{{ quota.apps.used }} of {{ quota.apps.limit }} apps used</span>{% endif %}
     {% if can_host_apps and not quota.apps.full %}
     <a class="btn btn-primary" href="{{ url_for('deployments.new_site') }}">{{ ui.icon('plus') }}Deploy an app</a>
     {% elif quota.apps.full %}
@@ -201,7 +201,7 @@
 <section class="card mb-24" id="connect">
   <div class="card-header"><div><h2>Add a source</h2><p>A source is a Git repository WebManager copies your site or app from. Paste its address: from GitHub, GitLab, Gitea, Forgejo or any Git server. The address of its web page works too.</p></div></div>
   <form class="card-body stack" method="post" action="{{ url_for('deployments.inspect_repository') }}" data-loading data-source-form>
-    {{ ui.csrf() }}
+    {{ ui.csrf() }}{{ ui.default_submit("Add source") }}
     <div class="form-row">
       <label class="field grow"><span>Repository address</span><input name="repository_url" maxlength="2048" placeholder="https://github.com/you/project" required autocomplete="off" spellcheck="false" {% if request.args.get('connect') %}autofocus{% endif %} data-source-url></label>
       <label class="field"><span>Branch <span class="hint">optional</span></span><input name="branch" maxlength="200" placeholder="Its default branch" autocomplete="off" spellcheck="false" data-source-branch></label>

@@ -273,7 +273,7 @@ def dashboard():
         source_updates = _source_update_summary(database)
     return render_template(
         "admin/dashboard.html",
-        title="System" if active_section == "updates" else ("Plans" if active_section == "plans" else "People & access"),
+        title="System" if active_section == "updates" else "People & access",
         user_hosts_apps=_who_hosts_apps(database, users, plan_list, default_plan) if active_section == "people" else {},
         plan_list=plan_list,
         default_plan=default_plan,
@@ -2172,6 +2172,8 @@ def check_program_update():
 @login_required
 @admin_access_required(USERS_MANAGE)
 def update_user(user_id):
+    # Back to this person, with their record open, not to the top of the list.
+    back = url_for("admin.dashboard", section="people") + f"#user-{user_id}"
     validate_csrf()
     database = get_db()
     user = database.execute(
@@ -2192,7 +2194,7 @@ def update_user(user_id):
         admin = request.form.get("is_admin") == "on"
     if user_id == g.user["id"] and not active:
         flash("You cannot disable your own account.", "error")
-        return redirect(url_for("admin.dashboard", section="people"))
+        return redirect(back)
 
     if user["is_admin"] and (not admin or not active):
         active_admins = database.execute(
@@ -2200,7 +2202,7 @@ def update_user(user_id):
         ).fetchone()["count"]
         if active_admins <= 1:
             flash("The final active administrator cannot be disabled or demoted.", "error")
-            return redirect(url_for("admin.dashboard", section="people"))
+            return redirect(back)
 
     group_ids = {
         int(value)
@@ -2234,7 +2236,7 @@ def update_user(user_id):
             username, display_name, email = _account_details(database, user, request.form)
         except ValueError as exc:
             flash(str(exc), "error")
-            return redirect(url_for("admin.dashboard", section="people"))
+            return redirect(back)
 
     plan_id = user["plan_id"]
     if is_admin() and "plan_id" in request.form:
@@ -2252,7 +2254,7 @@ def update_user(user_id):
             caps = plans.parse_app_caps(request.form, allow_blank=True)
         except ValueError as exc:
             flash(str(exc), "error")
-            return redirect(url_for("admin.dashboard", section="people"))
+            return redirect(back)
         app_max_memory_mb, app_max_cpus = caps["max_app_memory_mb"], caps["max_app_cpus"]
 
     can_add_domains, max_domains = user["can_add_domains"], user["max_domains"]
@@ -2265,7 +2267,7 @@ def update_user(user_id):
             max_domains = plans.parse_domain_limit(request.form.get("max_domains"), allow_blank=True)
         except ValueError as exc:
             flash(str(exc), "error")
-            return redirect(url_for("admin.dashboard", section="people"))
+            return redirect(back)
 
     max_sites, max_sources, max_apps = user["max_sites"], user["max_sources"], user["max_apps"]
     if is_admin() and "max_sites" in request.form:
@@ -2276,7 +2278,7 @@ def update_user(user_id):
                 max_apps = quotas.parse_limit(request.form.get("max_apps"), allow_blank=True)
         except ValueError as exc:
             flash(str(exc) if "between" in str(exc) else "Limits must be whole numbers.", "error")
-            return redirect(url_for("admin.dashboard", section="people"))
+            return redirect(back)
     database.execute(
         """
         UPDATE users SET is_active = ?, is_admin = ?, max_sites = ?, max_sources = ?, max_apps = ?,
@@ -2294,7 +2296,7 @@ def update_user(user_id):
     )
     database.commit()
     flash(f"Updated {display_name or username}.", "success")
-    return redirect(url_for("admin.dashboard", section="people"))
+    return redirect(back)
 
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,31}$")

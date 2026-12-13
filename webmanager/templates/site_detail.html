@@ -40,12 +40,12 @@
 {% if site.status == "starting" %}
 <div class="alert info mb-16" data-auto-refresh="4">{{ ui.icon('refresh') }}<div class="alert-body"><strong>Building and starting…</strong>This can take a few minutes the first time. The page refreshes by itself.</div></div>
 {% endif %}
-{% if attention_reasons %}
+{% if alert_reasons %}
 <div class="alert error mb-16">
   {{ ui.icon('alert') }}
   <div class="alert-body">
     <strong>This {{ 'app' if app is not none else 'site' }} needs attention</strong>
-    {% if attention_reasons|length == 1 %}{{ attention_reasons[0] }}{% else %}<ul>{% for reason in attention_reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
+    {% if alert_reasons|length == 1 %}{{ alert_reasons[0] }}{% else %}<ul>{% for reason in alert_reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
     {% if app is not none and site.last_error and "\n" in site.last_error %}<a href="#start-failure">See what the app printed</a>{% endif %}
   </div>
 </div>
@@ -139,11 +139,11 @@
   <section class="card">
     <div class="card-header">
       <div><h2>Source updates</h2><p>{{ site.repository_name }}</p></div>
-      <a class="btn btn-sm" href="{{ url_for('deployments.dashboard', view='sources') }}">Manage</a>
+      {% if can_manage_repository %}<a class="btn btn-sm" href="{{ url_for('deployments.dashboard', view='sources') }}#source-{{ site.repository_id }}">Manage</a>{% endif %}
     </div>
     <div class="card-body">
       <dl class="kv">
-        <div><dt>New commits</dt><dd>{{ "Installed automatically" if update_display.automatic else "Need your approval" }}</dd></div>
+        <div><dt>New commits</dt><dd>{{ "Installed automatically" if update_display.automatic else ("Need your approval" if can_manage_repository else "Need the owner's approval") }}</dd></div>
         <div><dt>{{ "Updates every" if update_display.automatic else "Checked every" }}</dt><dd>{{ site.repository_auto_refresh_minutes|interval }}</dd></div>
         <div><dt>Last checked</dt><dd>{{ ui.when(site.repository_last_checked_at) }}</dd></div>
         <div><dt>Last update applied</dt><dd>{{ ui.when(site.repository_last_update_at, "None yet") }}</dd></div>
