@@ -31,6 +31,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -87,6 +88,9 @@ class Demo:
 
     def __enter__(self):
         environment = {key: value for key, value in os.environ.items() if not key.startswith("WEBMANAGER_")}
+        # On the shared CI runner the made-up data goes in the job's own temporary folder.
+        if os.environ.get("RUNNER_TEMP"):
+            environment["TMPDIR"] = os.environ["RUNNER_TEMP"]
         self.process = subprocess.Popen(
             [sys.executable, str(ROOT / "scripts" / "demo.py"), "--port", "0"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=environment, cwd=ROOT)
@@ -106,8 +110,17 @@ class Demo:
             self.process.kill()
 
     def pages(self) -> dict:
-        with urllib.request.urlopen(f"{self.url}/demo/pages.json", timeout=10) as answer:
-            return json.load(answer)
+        # Straight to this machine (never through a proxy), and patient: the
+        # demo prints its address just before it starts listening.
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        for attempt in range(50):
+            try:
+                with opener.open(f"{self.url}/demo/pages.json", timeout=10) as answer:
+                    return json.load(answer)
+            except OSError:
+                if attempt == 49:
+                    raise
+                time.sleep(0.2)
 
 
 def expected_status(name: str) -> int:

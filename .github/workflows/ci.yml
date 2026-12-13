@@ -38,3 +38,29 @@ jobs:
 
       - name: Run the tests
         run: python -m unittest discover -s tests
+
+  browser:
+    # Opens every page of the demo (scripts/demo.py: the real app with made-up data, nothing leaves the
+    # runner) in a real browser at phone, tablet and desktop widths, dark and light. Fails on a page
+    # wider than the screen, a console error, a failed request or a serious accessibility problem.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","homelab"]') }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies and the browser
+        # In a virtual environment under the job's temporary folder: nothing is added to requirements.txt,
+        # and nothing is left in the workspace. The browser's system libraries are already on the runner.
+        run: |
+          python -m venv "$RUNNER_TEMP/browser-venv"
+          "$RUNNER_TEMP/browser-venv/bin/python" -m pip install -r requirements.txt playwright==1.66.0 axe-playwright-python==0.1.10
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/pw-browsers" "$RUNNER_TEMP/browser-venv/bin/python" -m playwright install chromium
+
+      - name: Check every page
+        run: PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/pw-browsers" "$RUNNER_TEMP/browser-venv/bin/python" tests/ui_shots.py --check --out "$RUNNER_TEMP/ui-shots"
