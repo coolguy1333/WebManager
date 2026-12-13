@@ -877,8 +877,10 @@ def start(port: int = DEFAULT_PORT):
             port = probe.getsockname()[1]
     temporary = tempfile.TemporaryDirectory(prefix="webmanager-demo-")
     data = Path(temporary.name)
-    for name in [name for name in os.environ if name.startswith("WEBMANAGER_")]:
+    # No real settings, and no proxy: a proxy on this machine would carry a request outside for us.
+    for name in [name for name in os.environ if name.startswith("WEBMANAGER_") or name.lower().endswith("_proxy")]:
         del os.environ[name]
+    os.environ["NO_PROXY"] = os.environ["no_proxy"] = "*"
     # Deploy keys and Git settings come from $HOME: use an empty one.
     (data / "home").mkdir()
     os.environ["HOME"] = str(data / "home")
