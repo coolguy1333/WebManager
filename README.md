@@ -2565,6 +2565,17 @@ The demo is for development only, and is built so it can't touch anything real:
 
 Never point it at a real server; there is no option to.
 
+### Spacing in the stylesheet
+
+Every padding, margin and gap in `webmanager/static/app.css` uses a step of
+one scale, defined at the top of the file: `--space-1` is 4px, `--space-2`
+8px, `--space-3` 12px, `--space-4` 16px, `--space-5` 20px, `--space-6` 24px,
+`--space-8` 32px (an `h` is a half step: `--space-1h` is 6px). A few names say
+what a step is for: `--gutter` (page edge), `--card-pad` (inside a card:
+header, body, footer and rows together, tighter on a phone), `--stack-gap`
+and `--section-gap`. Use these instead of a px length; `tests/test_layout_rules.py`
+fails on a raw one. Fix spacing in the shared rule, not with a one-off.
+
 ### Screenshots and the browser check
 
 `tests/ui_shots.py` opens every page of the demo in a real browser

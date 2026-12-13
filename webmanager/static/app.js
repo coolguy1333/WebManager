@@ -582,7 +582,7 @@ if (siteToolbar) {
     apply();
   });
   // The "Needs attention" stat jumps straight to the filtered list.
-  document.querySelector(".stat.danger")?.addEventListener("click", () => {
+  document.querySelector("[data-show-attention], .stats .stat.danger")?.addEventListener("click", () => {
     siteToolbar.querySelector('input[name="site_status"][value="attention"]').checked = true;
     apply();
     list.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1237,3 +1237,43 @@ document.querySelectorAll("[data-share-target]").forEach((select) => {
   const target = id && document.getElementById(id);
   if (target instanceof HTMLDetailsElement && target.classList.contains("record")) target.open = true;
 })();
+
+// ---------- Keyboard reach ----------
+// A code box that scrolls can be focused, so it can be scrolled with the arrow
+// keys. Checked again whenever its size or its text changes (logs keep growing,
+// and a box inside a closed tab has no size until the tab opens).
+(() => {
+  const check = (pre) => {
+    const scrolls = pre.scrollWidth > pre.clientWidth + 1 || pre.scrollHeight > pre.clientHeight + 1;
+    if (scrolls && !pre.hasAttribute("tabindex")) {
+      pre.tabIndex = 0;
+      pre.dataset.scrollFocus = "";
+    } else if (!scrolls && "scrollFocus" in pre.dataset) {
+      pre.removeAttribute("tabindex");
+      delete pre.dataset.scrollFocus;
+    }
+  };
+  const sizes = "ResizeObserver" in window ? new ResizeObserver((entries) => entries.forEach((entry) => check(entry.target))) : null;
+  document.querySelectorAll("pre").forEach((pre) => {
+    check(pre);
+    sizes?.observe(pre);
+    new MutationObserver(() => check(pre)).observe(pre, { childList: true, characterData: true, subtree: true });
+  });
+})();
+
+// A detail cut to two lines (the activity log) opens in full on a click or
+// Enter, not only in a mouse tooltip.
+document.querySelectorAll("[data-expand]").forEach((detail) => {
+  if (detail.scrollHeight <= detail.clientHeight + 1) return;
+  detail.tabIndex = 0;
+  detail.setAttribute("role", "button");
+  detail.setAttribute("aria-expanded", "false");
+  const toggle = () => detail.setAttribute("aria-expanded", String(detail.classList.toggle("expanded")));
+  detail.addEventListener("click", toggle);
+  detail.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      toggle();
+    }
+  });
+});
