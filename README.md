@@ -2512,7 +2512,7 @@ python -m pip install -r requirements.txt
 ### Run tests
 
 ```bash
-python -m unittest discover -v
+python -m unittest discover -s tests -v
 ```
 
 ### Run locally
@@ -2528,6 +2528,66 @@ http://127.0.0.1:5000
 ```
 
 Without `WEBMANAGER_DATA_DIR`, development data is stored in the source directory's `instance/` folder.
+
+### Look at the pages with made-up data (demo)
+
+`python run.py` starts an empty WebManager that needs Google sign-in. To see
+every page filled in, without setting anything up, run the demo:
+
+```bash
+python scripts/demo.py            # then open http://127.0.0.1:5055/demo/
+python scripts/demo.py --port 0   # any free port (it prints the address)
+```
+
+It starts the real app on `127.0.0.1` with a temporary data folder (deleted
+when it stops) and made-up people, plans, teams, sites and apps in different
+states (running, stopped, failed), own domains (proved and waiting), feedback
+with replies, activity, notifications, backups, a month of traffic and two
+other servers. `/demo/` has a sign-in link for each made-up person: a super
+admin, a regular person on a plan near its limits, a new person with no sites,
+and a team member. Those `/demo/` routes exist only in `scripts/demo.py`, never
+in WebManager itself.
+
+The demo is for development only, and is built so it can't touch anything real:
+
+- It **refuses to start** where it finds a real WebManager: `/etc/webmanager`
+  or `/var/lib/webmanager`, `WEBMANAGER_SESSION_COOKIE_SECURE=1`, Google
+  credentials, a Cloudflare token, an `https://` public address, or a shell set
+  up for a real server (`WEBMANAGER_DATA_DIR`, `WEBMANAGER_REPLICA_OF`, a peer
+  or status token).
+- It **never reaches outside the machine**: every connection or name lookup
+  that isn't for `127.0.0.1` is refused, so nothing goes to Cloudflare, GitHub,
+  Google or a mail server. Emails are collected at `/demo/outbox.json` instead
+  of being sent.
+- It **starts no programs** except local, read-only Git: Nginx and
+  Docker/Podman are stood in for (sites and apps "start" and "stop" in the
+  database only), and no background workers run.
+
+Never point it at a real server; there is no option to.
+
+### Screenshots and the browser check
+
+`tests/ui_shots.py` opens every page of the demo in a real browser
+(Chromium, through Playwright), signed in as each made-up person. It isn't
+part of the unit tests and its tools aren't in `requirements.txt`:
+
+```bash
+python -m pip install playwright axe-playwright-python
+python -m playwright install chromium
+
+python tests/ui_shots.py            # a full-page screenshot of every page -> ui-shots/
+python tests/ui_shots.py --check    # what CI runs: exit 1 if a page has a problem
+python tests/ui_shots.py --only riley:dashboard,avery --widths 390 --themes dark
+```
+
+Screenshots are taken in dark (the default) at 390 (phone), 768 (tablet), 861
+(just above the 860 px breakpoint) and 1280 px (desktop), and in light at 390
+and 1280, as `ui-shots/<theme>-<width>/<person>--<page>.png`. `--check` opens
+every page at 390, 768 and 1280 px in dark and light and fails on a page wider
+than the screen, an error in the browser console, a failed request, or a
+serious accessibility problem found by axe; `ui-shots/report.json` lists what
+it found, with a screenshot of each page that failed. Use `--out` for another
+folder (for example one for before and one for after a change).
 
 ### Development environment variables
 
