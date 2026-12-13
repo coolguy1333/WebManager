@@ -1,6 +1,5 @@
 import argparse
 import contextlib
-import os
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -19,6 +18,13 @@ class StaticSiteHandler(SimpleHTTPRequestHandler):
         self.send_error(403, "Directory listing is disabled")
         return None
 
+    def _inside_root(self, path) -> bool:
+        """Follow links first: a file in the checkout may be a link to
+        anywhere on this server, and the checkout is whatever its owner
+        committed."""
+        resolved = Path(path).resolve()
+        return resolved == self.site_root or self.site_root in resolved.parents
+
     def send_head(self):
         request_path = unquote(urlsplit(self.path).path)
         # Match the managed Nginx config: never serve dotfiles or dot-folders
@@ -26,15 +32,29 @@ class StaticSiteHandler(SimpleHTTPRequestHandler):
         if any(part.startswith(".") for part in request_path.split("/") if part):
             self.send_error(404, "File not found")
             return None
-        requested_path = Path(self.translate_path(request_path)).resolve()
-        if requested_path != self.site_root and self.site_root not in requested_path.parents:
+        requested_path = Path(self.translate_path(request_path))
+        if not self._inside_root(requested_path):
             self.send_error(403, "Requested path is outside the site root")
             return None
-        if request_path.endswith("/") and requested_path.is_dir():
-            configured_index = requested_path / self.index_file
-            if configured_index.is_file():
-                self.path = f"{request_path}{self.index_file}"
-        if self.spa_fallback and not os.path.exists(requested_path):
+        # Every file opened below is checked here, by name: the base class
+        # would otherwise pick index.html or index.htm for a folder by itself
+        # and open it wherever it points.
+        if requested_path.is_dir():
+            if not request_path.endswith("/"):
+                return super().send_head()  # only redirects to add the slash
+            index = requested_path / self.index_file
+            if not index.is_file():
+                self.send_error(403, "Directory listing is disabled")
+                return None
+            if not self._inside_root(index):
+                self.send_error(403, "Requested path is outside the site root")
+                return None
+            self.path = f"{request_path}{self.index_file}"
+        elif self.spa_fallback and not requested_path.exists():
+            fallback = self.site_root / self.index_file
+            if not fallback.is_file() or not self._inside_root(fallback):
+                self.send_error(404, "File not found")
+                return None
             self.path = f"/{self.index_file}"
         return super().send_head()
 
