@@ -24,9 +24,10 @@
   <div class="stat"><span>Total sites</span><strong>{{ sites|length }}</strong></div>
   <div class="stat success"><span>Running</span><strong>{{ summary.running }}</strong></div>
   <div class="stat"><span>Stopped</span><strong>{{ summary.stopped }}</strong></div>
-  <div class="stat {% if summary.attention %}danger{% endif %}" title="Hosting failures, missing folders or index pages, and failed source update checks. Deliberately stopped sites are not counted.">
+  {#- A button when there is something to show: it jumps to the list filtered to those sites. -#}
+  <{{ 'button type="button"' if summary.attention and sites else 'div' }} class="stat {% if summary.attention %}danger{% endif %}" title="Hosting failures, missing folders or index pages, and failed source update checks. Deliberately stopped sites are not counted."{% if summary.attention and sites %} data-show-attention{% endif %}>
     <span>Needs attention</span><strong data-attention-count>{{ summary.attention }}</strong>
-  </div>
+  </{{ 'button' if summary.attention and sites else 'div' }}>
 </section>
 
 {% if sites %}
@@ -75,10 +76,10 @@
     </div>
     <div class="site-domains col-domains" role="cell">
       {% if domain_info.main %}
-      <a href="{{ domain_info.main.url }}" target="_blank" rel="noopener noreferrer" title="{{ domain_info.main.label }}">{{ domain_info.main.hostname }}{{ ui.icon('external', 12) }}</a>
+      <a href="{{ domain_info.main.url }}" target="_blank" rel="noopener noreferrer" title="{{ domain_info.main.label }}"><span class="truncate">{{ domain_info.main.hostname }}</span>{{ ui.icon('external', 12) }}</a>
       {% if domain_info.count > 1 %}<small title="{% for item in domain_info['items'] if not item.is_primary %}{{ item.hostname }}{{ ', ' if not loop.last }}{% endfor %}">+{{ domain_info.count - 1 }} more address{{ "" if domain_info.count == 2 else "es" }}</small>{% endif %}
       {% elif domain_info["items"] %}
-      <a href="{{ domain_info['items'][0].url }}" target="_blank" rel="noopener noreferrer">{{ domain_info['items'][0].hostname }}{{ ui.icon('external', 12) }}</a>
+      <a href="{{ domain_info['items'][0].url }}" target="_blank" rel="noopener noreferrer"><span class="truncate">{{ domain_info['items'][0].hostname }}</span>{{ ui.icon('external', 12) }}</a>
       {% else %}
       <span class="muted">Port {{ site.port }}</span><small>No public domain</small>
       {% endif %}
@@ -154,7 +155,7 @@
     </div>
     <div class="site-domains col-domains" role="cell">
       {% if domain_info.main %}
-      <a href="{{ domain_info.main.url }}" target="_blank" rel="noopener noreferrer">{{ domain_info.main.hostname }}{{ ui.icon('external', 12) }}</a>
+      <a href="{{ domain_info.main.url }}" target="_blank" rel="noopener noreferrer"><span class="truncate">{{ domain_info.main.hostname }}</span>{{ ui.icon('external', 12) }}</a>
       {% else %}<span class="muted">No public domain</span>{% endif %}
     </div>
     <div class="col-status" role="cell">{{ ui.status_badge(site.status, attention=reasons) }}</div>
@@ -295,7 +296,7 @@
       <div class="used-by">
         <strong>Used by</strong>
         {% if users_of %}
-        <ul class="plain-list">
+        <ul class="plain-list used-by">
           {% for site in users_of %}<li><a href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ ui.icon('box' if site.kind == 'app' else 'globe', 12) }} {{ site.name }}</a> <span class="faint">{{ "app" if site.kind == "app" else "website" }} · {{ site.status }}</span></li>{% endfor %}
         </ul>
         {% else %}

@@ -29,7 +29,7 @@
     </div>
     <div role="cell" class="log-what">
       <strong>{{ entry.action }}</strong>{% if not entry.ok %} <span class="badge badge-danger">Failed</span>{% endif %}
-      {% if entry.detail %}<small class="muted log-detail" title="{{ entry.detail }}">{{ entry.detail }}</small>{% endif %}
+      {% if entry.detail %}<small class="muted log-detail" title="{{ entry.detail }}" data-expand>{{ entry.detail }}</small>{% endif %}
     </div>
   </div>
   {% endfor %}
