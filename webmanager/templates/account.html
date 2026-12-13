@@ -134,8 +134,8 @@
         {% if domain.verify_by %}<p class="hint" data-verify-by><strong>Verify by {{ domain.verify_by }} UTC or it's removed.</strong></p>{% endif %}
         <dl class="dns-record">
           <div><dt>Type</dt><dd><code>TXT</code></dd></div>
-          <div class="copy-row"><dt>Name</dt><dd><code data-copy-source>{{ domain.record.name }}</code></dd><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
-          <div class="copy-row"><dt>Value</dt><dd><code data-copy-source>{{ domain.record.value }}</code></dd><button class="btn btn-sm" type="button" data-copy>Copy</button></div>
+          <div><dt>Name</dt><dd class="copy-row"><code data-copy-source>{{ domain.record.name }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></dd></div>
+          <div><dt>Value</dt><dd class="copy-row"><code data-copy-source>{{ domain.record.value }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></dd></div>
         </dl>
         <p class="hint">Some providers want only the first part of the name (<code>_webmanager-verify</code>) and add your domain themselves. New records can take a few minutes, sometimes an hour, to show up.</p>
         {% if domain.verify_error %}<div class="alert warning" data-verify-error>{{ ui.icon('alert') }}<div class="alert-body"><strong>Last check{% if domain.verify_checked_at %} ({{ domain.verify_checked_at|ago }}){% endif %}:</strong> {{ domain.verify_error }}</div></div>{% endif %}
