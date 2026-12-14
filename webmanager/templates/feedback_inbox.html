@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
 {% block content %}
-<header class="page-header">
+<header class="page-header narrow">
   <div>
     <h1>Feedback inbox</h1>
     <p>Everyone's feedback. Reply and set its status; the sender gets an email for each.{% if not mail %} Email isn't set up, so nobody gets emails yet (System → Settings → Email).{% endif %}</p>

@@ -294,7 +294,7 @@
       </ul>
     </div>
     {% endif %}
-    <form class="form-row" method="post" action="{{ url_for('sharing.add_share', site_id=site.id) }}" data-loading>
+    <form class="form-row share-form" method="post" action="{{ url_for('sharing.add_share', site_id=site.id) }}" data-loading>
       {{ ui.csrf() }}
       <label class="field grow"><span>Share with</span>
         {% if share_teams %}

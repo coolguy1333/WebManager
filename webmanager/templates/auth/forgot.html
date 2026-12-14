@@ -2,6 +2,10 @@
 {% import "_ui.html" as ui with context %}
 {% block content %}
 <section class="card auth-card">
+  <div class="brand">
+    <img src="{{ static_asset('logo-mark.svg') }}" alt="">
+    <span><strong>WebManager</strong><small>{{ "Site & app hosting" if config.APPS_ENABLED else "Static site hosting" }}</small></span>
+  </div>
   <h1>Forgot your password?</h1>
   <p>Enter your email and we'll send a link to choose a new password.</p>
   <form class="stack" method="post" action="{{ url_for('accounts.forgot') }}" data-loading>

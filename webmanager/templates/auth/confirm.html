@@ -2,6 +2,10 @@
 {% import "_ui.html" as ui with context %}
 {% block content %}
 <section class="card auth-card">
+  <div class="brand">
+    <img src="{{ static_asset('logo-mark.svg') }}" alt="">
+    <span><strong>WebManager</strong><small>{{ "Site & app hosting" if config.APPS_ENABLED else "Static site hosting" }}</small></span>
+  </div>
   <h1>Confirm your email</h1>
   <p>Confirm <strong>{{ email }}</strong> to finish creating your account.</p>
   <form method="post" action="{{ url_for('accounts.verify') }}" data-loading>
