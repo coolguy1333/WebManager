@@ -801,8 +801,9 @@ if (deployChoice) {
   const slugify = (value) => value.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "").slice(0, 48).replace(/-+$/, "");
   // Typed by hand: then a different choice no longer replaces it.
-  let nameEdited = false;
-  let slugEdited = false;
+  // A form shown again after a refused deploy keeps what was typed.
+  let nameEdited = "restored" in deployChoice.dataset;
+  let slugEdited = "restored" in deployChoice.dataset;
   const chosen = () => deployChoice.querySelector('input[name="choice"]:checked');
   const showUrl = () => {
     if (!urlHint || !domainSelect) return;

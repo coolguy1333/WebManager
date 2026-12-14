@@ -35,7 +35,7 @@
 <div class="alert error mb-16">{{ ui.icon('info') }}<div class="alert-body"><strong>Site limit reached</strong>You're using all {{ quota.sites.limit }} of your sites. Delete one or ask an administrator to raise your limit.</div></div>
 {% endif %}
 
-<form class="deploy-simple" method="post" action="{{ url_for('deployments.deploy_choice', repository_id=repository.id) }}" data-loading data-deploy-choice data-public-scheme="{{ site_public_scheme }}">
+<form class="deploy-simple" method="post" action="{{ url_for('deployments.deploy_choice', repository_id=repository.id) }}" data-loading data-deploy-choice{% if draft %} data-restored{% endif %} data-public-scheme="{{ site_public_scheme }}">
   {{ ui.csrf() }}
 
   <section class="card">
@@ -78,7 +78,7 @@
           <input name="slug" value="{{ selected_choice.slug }}" maxlength="48" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" aria-label="Subdomain" autocomplete="off" spellcheck="false" data-choice-slug>
           <span class="hostname-dot" aria-hidden="true">.</span>
           <select name="domain_id" aria-label="Domain" data-choice-domain>
-            {% for domain in site_domains %}<option value="{{ domain.id }}" data-domain="{{ domain.name }}" {% if domain.is_default %}selected{% endif %}>{{ domain.name }}</option>{% endfor %}
+            {% for domain in site_domains %}<option value="{{ domain.id }}" data-domain="{{ domain.name }}" {% if draft.domain_id %}{% if draft.domain_id == domain.id|string %}selected{% endif %}{% elif domain.is_default %}selected{% endif %}>{{ domain.name }}</option>{% endfor %}
           </select>
         </div>
         <span class="hint mono" data-choice-url></span>
@@ -86,17 +86,17 @@
         <p class="hint">No public domains are set up, so a website gets an internal port ({{ port_min }}–{{ port_max }}). {% if g.user.is_admin %}Add a domain under System → Domains.{% else %}An administrator can add a domain.{% endif %}</p>
         {% endif %}
       </div>
-      <details class="inline-disclosure">
+      <details class="inline-disclosure"{% if draft.use_domain_root or draft.additional_domain_ids or (draft and not draft.spa_fallback) %} open{% endif %}>
         <summary>{{ ui.icon('settings', 14) }}More options</summary>
         <div class="stack mt-16">
           {% if site_domains %}
           <label class="check plain">
-            <input type="checkbox" name="use_domain_root" data-choice-root>
+            <input type="checkbox" name="use_domain_root" data-choice-root{% if draft.use_domain_root %} checked{% endif %}>
             <span><strong>Use the bare domain</strong><small>For example <code>example.com</code> instead of <code>name.example.com</code>. Only one site or app per domain can.</small></span>
           </label>
           {% endif %}
           <label class="check plain" data-site-only>
-            <input type="checkbox" name="spa_fallback" checked>
+            <input type="checkbox" name="spa_fallback"{% if not draft or draft.spa_fallback %} checked{% endif %}>
             <span><strong>Single-page app</strong><small>Unknown paths show the index page (React, Vue and similar routers need this).</small></span>
           </label>
           {% if site_domains|length > 1 %}
@@ -104,7 +104,7 @@
             <legend>Also on other domains</legend>
             <div class="choice-list">
               {% for domain in site_domains %}
-              <label class="check"><input type="checkbox" name="additional_domain_ids" value="{{ domain.id }}"><span>{{ domain.name }}</span></label>
+              <label class="check"><input type="checkbox" name="additional_domain_ids" value="{{ domain.id }}"{% if domain.id|string in (draft.additional_domain_ids or []) %} checked{% endif %}><span>{{ domain.name }}</span></label>
               {% endfor %}
             </div>
           </fieldset>

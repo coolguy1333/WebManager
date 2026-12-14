@@ -207,5 +207,36 @@ class AdminPagesTests(Case):
                         answer.headers["Location"])
 
 
+class TypedValuesTests(AdminPagesTests):
+    """A refused form comes back with what was typed in it, once."""
+
+    def test_add_domain_forms_keep_what_was_typed(self):
+        for path, field in (("/admin/domains/dashboard", "is_primary"), ("/admin/domains", "is_default")):
+            with self.subTest(path=path):
+                answer = self.client.post(path, data={"_csrf_token": self.csrf(), "name": "not a domain!",
+                                                      field: "on"}, follow_redirects=True)
+                page = answer.get_data(as_text=True)
+                self.assertIn('value="not a domain!"', page)
+                self.assertRegex(page, rf'name="{field}" checked')
+                self.assertNotIn('value="not a domain!"', self.page("/admin/domains"))
+
+    def test_a_refused_deploy_keeps_what_was_typed(self):
+        self.login_user(self.alice)
+        self.add_site(self.alice, self.repository, self.root)
+        taken = self.site_row(1)["slug"]
+        select = f"/repositories/{self.repository}/select"
+        answer = self.client.post(f"/repositories/{self.repository}/deploy-choice", data={
+            "_csrf_token": self.csrf(), "choice": "site:public", "site_name": "My typed name", "slug": taken})
+        self.assertEqual(answer.headers["Location"], select)
+        page = self.page(select)
+        self.assertIn('value="My typed name"', page)
+        self.assertIn(f'name="slug" value="{taken}"', page)
+        self.assertIn("data-restored", page)
+        self.assertNotIn("spa_fallback\" checked", page)
+        again = self.page(select)
+        self.assertNotIn('value="My typed name"', again)
+        self.assertNotIn("data-restored", again)
+
+
 if __name__ == "__main__":
     unittest.main()

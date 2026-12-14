@@ -15,6 +15,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    session,
     url_for,
 )
 
@@ -479,6 +480,8 @@ def domains_dashboard():
         cloudflare_service=cloudflare.settings(database)["service"] if cloudflare_on else "http://localhost:8080",
         groups=database.execute("SELECT id, name FROM groups ORDER BY name COLLATE NOCASE").fetchall(),
         dashboard_domains=dashboard_domain_rows,
+        dashboard_domain_draft=session.pop("dashboard_domain_draft", None) or {},
+        domain_draft=session.pop("domain_draft", None) or {},
         blocked_domains=sorted(blocked),
         dashboard_host=dashboard_hostname(),
         can_manage_users=has_permission(USERS_MANAGE),
@@ -486,6 +489,17 @@ def domains_dashboard():
         can_manage_access=has_permission(ACCESS_MANAGE),
         super_admin=True,
     )
+
+
+def _keep_typed_domain(form_key):
+    """Remember what was typed in an Add domain form, so the page shows it again after an error.
+
+    Kept in the session for the next page view only (domains_dashboard pops it).
+    """
+    session[form_key] = {
+        "name": request.form.get("name", "")[:253],
+        "checked": request.form.get("is_primary" if form_key == "dashboard_domain_draft" else "is_default") == "on",
+    }
 
 
 def _apply_dashboard_domain_change(database, success_message):
@@ -514,6 +528,7 @@ def create_dashboard_domain():
         name = normalize_domain(request.form.get("name", ""))
     except ValueError as exc:
         flash(str(exc), "error")
+        _keep_typed_domain("dashboard_domain_draft")
         return redirect(url_for("admin.domains_dashboard"))
     database = get_db()
     assigned_hostnames = {
@@ -523,6 +538,7 @@ def create_dashboard_domain():
     }
     if name in assigned_hostnames:
         flash("That hostname is already assigned to a hosted site.", "error")
+        _keep_typed_domain("dashboard_domain_draft")
         return redirect(url_for("admin.domains_dashboard"))
     make_primary = request.form.get("is_primary") == "on"
     has_primary = database.execute(
@@ -539,6 +555,7 @@ def create_dashboard_domain():
     except sqlite3.IntegrityError:
         database.rollback()
         flash("That dashboard domain already exists.", "error")
+        _keep_typed_domain("dashboard_domain_draft")
         return redirect(url_for("admin.domains_dashboard"))
     return _apply_dashboard_domain_change(
         database,
@@ -609,6 +626,7 @@ def create_domain():
         name = normalize_domain(request.form.get("name", ""))
     except ValueError as exc:
         flash(str(exc), "error")
+        _keep_typed_domain("domain_draft")
         return redirect(url_for("admin.domains_dashboard"))
     database = get_db()
     from . import own_domains
@@ -621,6 +639,7 @@ def create_domain():
             f"{name} is blocked by the deployment-domain blocklist.",
             "error",
         )
+        _keep_typed_domain("domain_draft")
         return redirect(url_for("admin.domains_dashboard"))
     make_default = request.form.get("is_default") == "on"
     try:
@@ -642,6 +661,7 @@ def create_domain():
     except sqlite3.IntegrityError:
         database.rollback()
         flash("That domain already exists.", "error")
+        _keep_typed_domain("domain_draft")
     else:
         flash(f"Domain {name} added.", "success")
     return redirect(url_for("admin.domains_dashboard"))
