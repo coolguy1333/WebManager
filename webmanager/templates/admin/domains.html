@@ -126,7 +126,7 @@
               <li>Test DNS with <code>nslookup project.{{ domain.name }} 1.1.1.1</code>.</li>
               <li>Test routing with <code>curl -I -H 'Host: project.{{ domain.name }}' http://127.0.0.1:8080/</code>.</li>
             </ol>
-            <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">Always include <code>:8080</code>. A target such as <code>http://192.168.10.20</code> uses port 80 and may reach Debian's default Nginx site instead of WebManager.</div></div>
+            <div class="alert warning">{{ ui.icon('alert') }}<div class="alert-body">Always include <code>:8080</code>. A target such as <code>http://192.168.1.20</code> uses port 80 and may reach Debian's default Nginx site instead of WebManager.</div></div>
           </div>
         </details>
         {% if not domain.owner_user_id %}

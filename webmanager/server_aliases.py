@@ -1,6 +1,6 @@
 """Public addresses for replicas: replica1.<dashboard domain>, replica2…
 
-A replica usually sits on the local network (http://192.168.10.116:8080),
+A replica usually sits on the local network (http://192.168.1.21:8080),
 which a browser outside that network can't open. The dashboard domain
 (webmgr.dev) already reaches the primary, and so does every name under it,
 so the primary serves replica1.webmgr.dev by passing it through to that
