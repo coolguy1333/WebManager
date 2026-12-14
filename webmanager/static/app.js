@@ -1277,3 +1277,19 @@ document.querySelectorAll("[data-expand]").forEach((detail) => {
     }
   });
 });
+
+// ---------- Charts: a tap shows that day's total (touch screens show no hover tooltip) ----------
+document.querySelectorAll("svg.chart").forEach((chart) => {
+  if (!chart.querySelector(".chart-point")) return;
+  const readout = document.createElement("p");
+  readout.className = "chart-readout";
+  readout.setAttribute("aria-live", "polite");
+  chart.after(readout);
+  chart.addEventListener("click", (event) => {
+    const point = event.target.closest(".chart-point");
+    if (!point) return;
+    chart.querySelectorAll(".chart-point.active").forEach((item) => item.classList.remove("active"));
+    point.classList.add("active");
+    readout.textContent = point.querySelector("title")?.textContent || "";
+  });
+});

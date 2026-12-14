@@ -35,7 +35,7 @@
 </section>
 
 <section class="card mb-16">
-  <div class="card-header"><div><h2>Requests per day</h2><p>Hover the chart for daily totals.</p></div></div>
+  <div class="card-header"><div><h2>Requests per day</h2><p>Hover or tap the chart for daily totals.</p></div></div>
   <div class="card-body">
     {% if data.requests %}{{ ui.area_chart(data.daily) }}
     {% else %}<p class="muted">No requests recorded in this period. Traffic appears once sites receive visits through their public addresses (sites reachable only by internal port aren't logged).</p>{% endif %}

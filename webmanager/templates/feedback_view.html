@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "_ui.html" as ui with context %}
 {% block content %}
-<header class="page-header">
+<header class="page-header narrow">
   <div>
     <a class="back-link" href="{{ url_for('feedback.inbox') if can_answer and not mine else url_for('feedback.index') }}">{{ ui.icon('arrow-left', 14) }}{{ "Feedback inbox" if can_answer and not mine else "Feedback" }}</a>
     <h1>{{ item.subject }}</h1>
