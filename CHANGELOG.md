@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.17.4](https://github.com/coolguy1333/WebManager/compare/v2.17.3...v2.17.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* replace personal email with routing address ([08dbffd](https://github.com/coolguy1333/WebManager/commit/08dbffd06d78c41c117ed775f10d9d12318ec8ba))
+* replace personal email with routing address ([594fda9](https://github.com/coolguy1333/WebManager/commit/594fda928a1d6aa20fcda4ee650ddacfc21658fe))
+* use generic example LAN addresses in hints ([d6c8901](https://github.com/coolguy1333/WebManager/commit/d6c890129e1f57d78b23ad7ed0bbe53f72295275))
+
 ## [2.17.3](https://github.com/coolguy1333/WebManager/compare/v2.17.2...v2.17.3) (2026-12-14)
 
 
