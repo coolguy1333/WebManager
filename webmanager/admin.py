@@ -1144,7 +1144,7 @@ def add_server():
     back = url_for("admin.dashboard", section="updates") + "#servers"
     url = mesh.normalize_peer_url(request.form.get("url", ""))
     if url is None:
-        flash("Enter the other server's address, for example http://192.168.10.30:8080.", "error")
+        flash("Enter the other server's address, for example http://192.168.1.21:8080.", "error")
         return redirect(back)
     hub = current_app.extensions["mesh_hub"]
     if not hub.token:

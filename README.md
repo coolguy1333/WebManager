@@ -244,7 +244,7 @@ The default installation uses:
 Port `5000` should not be exposed publicly. Debian's system Nginx forwards dashboard traffic from port `8080` to `127.0.0.1:5000`.
 
 Requests to port `8080` that are addressed to a bare IP (for example
-`http://192.168.10.20:8080`, which is how other WebManager servers reach this
+`http://192.168.1.20:8080`, which is how other WebManager servers reach this
 one on a private network, and how you can open the dashboard before setting up
 a hostname) go to WebManager itself; requests for a hostname go to the site
 gateway as described below.
@@ -1107,7 +1107,7 @@ The manual steps below do the same thing without the page.
 
 Peers reach each other at the dashboard address. On a private network that
 can simply be the server's IP and port `8080` (for example
-`http://192.168.10.20:8080`); otherwise use its public `https://` address. A
+`http://192.168.1.20:8080`); otherwise use its public `https://` address. A
 hosted site's address, or port 80, does **not** work (it returns the site
 gateway's 404 page).
 
