@@ -2,6 +2,7 @@
 server, never reaches outside this machine, and every page it lists opens."""
 
 import importlib.util
+import os
 import subprocess
 import sys
 import unittest
@@ -12,6 +13,13 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("webmanager_demo", ROOT / "scripts" / "demo.py")
 demo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(demo)
+
+# The demo refuses to start on a real WebManager by design. The server runs this
+# suite before installing an update, so the tests that start it skip there.
+REAL_SERVER = demo.production_signs({key: value for key, value in os.environ.items()
+                                     if not key.startswith("WEBMANAGER_")})
+SKIP_ON_REAL_SERVER = unittest.skipIf(
+    REAL_SERVER, "the demo refuses to run on a real WebManager: " + "; ".join(REAL_SERVER))
 
 # Run in its own process: the demo turns off outside connections and starting
 # programs for the whole process, which must not leak into the other tests.
@@ -91,6 +99,7 @@ class RefusesProductionTests(unittest.TestCase):
         self.assertNotIn("http://127.0.0.1", result.stdout)
 
 
+@SKIP_ON_REAL_SERVER
 class DemoRunsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -141,6 +150,7 @@ class DemoRunsTests(unittest.TestCase):
         self.assertGreater(self.found["outbox"], 0)
 
 
+@SKIP_ON_REAL_SERVER
 class StoppedFromOutsideTests(unittest.TestCase):
     def test_a_stopped_demo_removes_its_data_and_the_new_person_starts_empty(self):
         import os
