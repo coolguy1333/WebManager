@@ -712,7 +712,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
     <div class="card-footer">
       <form class="actions" method="post" action="{{ url_for('admin.add_server') }}" data-loading>
         {{ ui.csrf() }}
-        <input type="text" name="url" placeholder="http://192.168.1.30:8080" aria-label="Server address" autocomplete="off" spellcheck="false" required>
+        <input type="text" name="url" placeholder="http://192.168.1.21:8080" aria-label="Server address" autocomplete="off" spellcheck="false" required>
         <button class="btn" type="submit" data-loading-text="Checking…">{{ ui.icon('plus', 14) }}Add by address</button>
       </form>
     </div>
