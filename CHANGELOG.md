@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.17.3](https://github.com/coolguy1333/WebManager/compare/v2.17.2...v2.17.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* let servers install updates again by skipping demo runs there ([63b747b](https://github.com/coolguy1333/WebManager/commit/63b747b05f91768887a836ad72043a7b6fca2d5b))
+* let servers install updates again by skipping demo runs there ([9cb22db](https://github.com/coolguy1333/WebManager/commit/9cb22db393083759d918937e7874f3ea52d22f6a))
+
 ## [2.17.2](https://github.com/coolguy1333/WebManager/compare/v2.17.1...v2.17.2) (2026-12-14)
 
 
