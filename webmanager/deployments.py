@@ -4,7 +4,7 @@ import sqlite3
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.datastructures import MultiDict
 
 from .access_control import (
@@ -865,11 +865,27 @@ def select_folder(repository_id):
     )
     app_candidates = app_support.find_app_folders(Path(repository["local_path"]), include_incomplete=True)
     choices = _deploy_choices(repository, candidates, app_candidates, recommended)
+    selected_choice = next((choice for choice in choices if not choice["blocked"]), None)
+    # After a refused deploy (deploy_choice): show what was typed again.
+    draft = session.pop("deploy_draft", None)
+    if not isinstance(draft, dict) or draft.get("repository_id") != repository_id:
+        draft = None
+    if draft:
+        picked = next(
+            (choice for choice in choices if choice["value"] == draft.get("choice") and not choice["blocked"]),
+            None,
+        )
+        if picked:
+            selected_choice = {**picked, "name": draft.get("site_name") or picked["name"],
+                               "slug": draft.get("slug") or picked["slug"]}
+        else:
+            draft = None
     return render_template(
         "select_folder.html",
         title=f"Deploy {repository['name']}",
         choices=choices,
-        selected_choice=next((choice for choice in choices if not choice["blocked"]), None),
+        selected_choice=selected_choice,
+        draft=draft or {},
         app_candidates=app_candidates,
         can_host_apps=can_host_apps(),
         apps_enabled=bool(current_app.config.get("APPS_ENABLED")),
@@ -1804,6 +1820,24 @@ def deploy_choice(repository_id):
     slug = request.form.get("slug", "").strip().lower()
     domain_id = request.form.get("domain_id", "").strip()
     at_root = request.form.get("use_domain_root") == "on"
+    response = _deploy_choice(repository_id, kind, folder, name, slug, domain_id, at_root)
+    back_to = url_for("deployments.select_folder", repository_id=repository_id)
+    if urlsplit(getattr(response, "location", "") or "").path == back_to:
+        # Refused: the page shows the form again with what was typed (select_folder pops it).
+        session["deploy_draft"] = {
+            "repository_id": repository_id,
+            "choice": request.form.get("choice", "")[:600],
+            "site_name": name[:80],
+            "slug": slug[:48],
+            "domain_id": domain_id[:20],
+            "use_domain_root": at_root,
+            "spa_fallback": request.form.get("spa_fallback") == "on",
+            "additional_domain_ids": [value[:20] for value in request.form.getlist("additional_domain_ids")[:50]],
+        }
+    return response
+
+
+def _deploy_choice(repository_id, kind, folder, name, slug, domain_id, at_root):
     if kind == "app":
         return _deploy_app(repository_id, MultiDict([
             ("folder", folder), ("site_name", name), ("slug", slug), ("domain_id", domain_id),

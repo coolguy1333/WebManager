@@ -23,11 +23,11 @@
       <div class="form-grid">
         <label class="field">
           <span>Base domain</span>
-          <input name="name" maxlength="253" placeholder="example.com" required autocomplete="off">
+          <input name="name" maxlength="253" placeholder="example.com" required autocomplete="off" value="{{ domain_draft.name or '' }}">
           <span class="hint">Sites become <code>site.example.com</code>. The dashboard may use the root while sites use subdomains.</span>
         </label>
         <label class="check">
-          <input type="checkbox" name="is_default">
+          <input type="checkbox" name="is_default"{% if domain_draft.checked %} checked{% endif %}>
           <span><strong>Make default</strong><small>Preselect this domain for new deployments.</small></span>
         </label>
       </div>
@@ -195,8 +195,8 @@
   <form class="card-footer dash-domain-add" method="post" action="{{ url_for('admin.create_dashboard_domain') }}" data-loading>
     {{ ui.csrf() }}
     <div class="form-row">
-      <label class="field grow"><span>Add dashboard domain</span><input name="name" maxlength="253" placeholder="web.example.com" required autocomplete="off"></label>
-      <label class="check plain"><input type="checkbox" name="is_primary"><span><strong>Make primary</strong></span></label>
+      <label class="field grow"><span>Add dashboard domain</span><input name="name" maxlength="253" placeholder="web.example.com" required autocomplete="off" value="{{ dashboard_domain_draft.name or '' }}"></label>
+      <label class="check plain"><input type="checkbox" name="is_primary"{% if dashboard_domain_draft.checked %} checked{% endif %}><span><strong>Make primary</strong></span></label>
       <button class="btn" type="submit" data-loading-text="Adding…">{{ ui.icon('plus', 14) }}Add</button>
     </div>
     <details class="more-info">
