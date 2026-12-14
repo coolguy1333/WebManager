@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.17.2](https://github.com/coolguy1333/WebManager/compare/v2.17.1...v2.17.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* keep what was typed when adding a domain or deploying is refused ([fb80e84](https://github.com/coolguy1333/WebManager/commit/fb80e84685d66c43220e4c3ec3b687078585808b))
+* keep what was typed when adding a domain or deploying is refused ([0cd4416](https://github.com/coolguy1333/WebManager/commit/0cd4416cd3a4e17081e4f688926092f6db483191))
+* line up headers, tables and phone layouts that still slipped ([a507ec9](https://github.com/coolguy1333/WebManager/commit/a507ec97a84ecf7f62ce43a9421dc6d7733cb3ef))
+* line up headers, tables and phone layouts that still slipped ([4e97e5b](https://github.com/coolguy1333/WebManager/commit/4e97e5b598bfded0e664ef836ac1f8d46cef1db5))
+
 ## [2.17.1](https://github.com/coolguy1333/WebManager/compare/v2.17.0...v2.17.1) (2026-12-13)
 
 
