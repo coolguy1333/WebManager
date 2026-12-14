@@ -5,7 +5,7 @@
     the repository (deployments._deploy_choices): an app if a folder has a
     Dockerfile and webmanager.json, a website if it has an index page. -#}
 {% set default_domain = site_domains[0] if site_domains else none %}
-<header class="page-header">
+<header class="page-header narrow">
   <div>
     <a class="back-link" href="{{ url_for('deployments.new_site') }}">{{ ui.icon('arrow-left', 14) }}New site</a>
     <h1>Deploy {{ repository.name }}</h1>
