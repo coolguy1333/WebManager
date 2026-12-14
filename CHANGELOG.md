@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.17.1](https://github.com/coolguy1333/WebManager/compare/v2.17.0...v2.17.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* one spacing scale, and pages that fit, wrap and read properly on phones ([b8b7065](https://github.com/coolguy1333/WebManager/commit/b8b70652679ece4b5ef3acb7fc5bb27e2e115a4b))
+* one spacing scale, and pages that fit, wrap and read properly on phones ([a14e4cf](https://github.com/coolguy1333/WebManager/commit/a14e4cfadcbe5b2884c39bc0481e00e7b00297db))
+* stop a symlinked index page reading files outside a site ([693b456](https://github.com/coolguy1333/WebManager/commit/693b456d6554424879f518b6fd213b079eb55612))
+* stop a symlinked index page reading files outside a site ([0eb9270](https://github.com/coolguy1333/WebManager/commit/0eb927022d9aadddc5b2e0b706f573bd3d9326ab))
+* stop Enter and Reset on settings forms throwing away what was typed ([9dcfb50](https://github.com/coolguy1333/WebManager/commit/9dcfb508b54418a01903b2bf96c26ca0102ace96))
+* stop Enter and Reset on settings forms throwing away what was typed ([6f8faba](https://github.com/coolguy1333/WebManager/commit/6f8fabae4abd3fe9118902cd95e1ce01f18f9665))
+
 ## [2.17.0](https://github.com/coolguy1333/WebManager/compare/v2.16.4...v2.17.0) (2026-12-10)
 
 
