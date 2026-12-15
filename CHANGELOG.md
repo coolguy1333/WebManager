@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.17.5](https://github.com/coolguy1333/WebManager/compare/v2.17.4...v2.17.5) (2026-12-15)
+
+
+### Bug Fixes
+
+* remove owner-specific setup details ([f3b4d92](https://github.com/coolguy1333/WebManager/commit/f3b4d9292dee8b248803599fdb85570aec3bfb68))
+* remove owner-specific setup details ([8848c36](https://github.com/coolguy1333/WebManager/commit/8848c3612da6a755483e8e13151d1f72e1deac3b))
+
 ## [2.17.4](https://github.com/coolguy1333/WebManager/compare/v2.17.3...v2.17.4) (2026-12-14)
 
 
