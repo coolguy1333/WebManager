@@ -79,8 +79,8 @@ class NormalizeTests(unittest.TestCase):
 
     def test_lan_git_hosts(self):
         key = "WEBMANAGER_LAN_GIT_HOSTS"
-        self.assertEqual(settings_editor.normalize(key, "Gitea, gitea.lan. 192.168.0.20 gitea"),
-                         "gitea,gitea.lan,192.168.0.20")
+        self.assertEqual(settings_editor.normalize(key, "Gitea, gitea.lan. 192.168.1.20 gitea"),
+                         "gitea,gitea.lan,192.168.1.20")
         self.assertEqual(settings_editor.normalize(key, ""), "")
         for raw in ("192.168.0.0/24", "fd00::1", "999.1.1.1", "bad_host", "a$(id)", "-x.lan"):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
@@ -90,7 +90,7 @@ class NormalizeTests(unittest.TestCase):
         """Whatever normalize returns for any setting holds only these characters."""
         samples = {"flag": ["on", "off"], "choice": ["http", "https"], "int": ["1", "365"],
                    "float": ["0.05", "2", "1.5"], "emails": ["me@example.com,first.last+tag@example.co.uk"],
-                   "domains": ["example.com,a-b.example.org"], "hosts": ["gitea,gitea.lan,192.168.0.20"]}
+                   "domains": ["example.com,a-b.example.org"], "hosts": ["gitea,gitea.lan,192.168.1.20"]}
         for setting in settings_editor.SETTINGS:
             for raw in samples[setting["kind"]]:
                 try:

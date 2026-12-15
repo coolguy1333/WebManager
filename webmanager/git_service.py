@@ -60,7 +60,7 @@ def repository_host(url: str) -> str:
 
 
 def parse_lan_git_hosts(text) -> tuple[set[str], set[str]]:
-    """WEBMANAGER_LAN_GIT_HOSTS ("gitea.lan,192.168.0.20") as (host names,
+    """WEBMANAGER_LAN_GIT_HOSTS ("gitea.lan,192.168.1.20") as (host names,
     IP addresses): the LAN Git servers a super admin lets everyone use."""
     names, addresses = set(), set()
     for item in str(text or "").replace(";", ",").replace(" ", ",").split(","):

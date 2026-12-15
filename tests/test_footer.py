@@ -10,6 +10,11 @@ from tests.test_accounts import AccountsBase
 from webmanager import version
 from webmanager.db import get_db, set_setting
 
+# The notice the footer must show, read straight from LICENSE (not through the code under test).
+_HOLDER = re.search(r"Copyright \(c\)\s*(\d{4})\s+([^<(\n]+)",
+                    (Path(__file__).resolve().parent.parent / "LICENSE").read_text(encoding="utf-8"))
+NOTICE = f"© {_HOLDER.group(1)} {_HOLDER.group(2).strip()}"
+
 
 class FooterTests(AccountsBase):
     def footer(self, path):
@@ -28,7 +33,7 @@ class FooterTests(AccountsBase):
                 self.assertNotIn("/license", footer)
                 self.assertIn(f'<a href="https://github.com/coolguy1333/WebManager" rel="noopener" '
                               f'data-version-link>WebManager {version.VERSION}</a>', footer)
-                self.assertIn("© 2026 Lawson Fingland", footer)
+                self.assertIn(NOTICE, footer)
                 self.assertNotIn("&lt;", footer)
 
     def test_signed_out_pages_have_it_without_the_signed_in_links(self):

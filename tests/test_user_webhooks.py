@@ -119,7 +119,7 @@ class FanOutTests(Fixture):
         notifier = self.app.extensions["notifier"]
         notifier.send("site_down", "Shop is down", "x", "error", owners=[self.bob])
         self.assertEqual(self.urls(), [])
-        with patch.object(notifications.socket, "getaddrinfo", return_value=resolving("10.1.2.3")):
+        with patch.object(notifications.socket, "getaddrinfo", return_value=resolving("10.0.0.3")):
             notifier.send("site_down", "Shop is down", "x", "error", owners=[self.alice])
         self.assertEqual(self.urls(), [], "its DNS now points at a private address")
 

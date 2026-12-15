@@ -274,9 +274,9 @@ replica's) as soon as it appears, and removes the ones it made when an address
 goes away. Nginx routes requests on port `8080` by their original hostname.
 
 Cloudflare's free certificate covers the zone apex and names directly under
-it. Keeping site names directly under the zone, such as `demo.mhsit.club`,
+it. Keeping site names directly under the zone, such as `demo.example.com`,
 means that normal certificate covers them; a deeper name such as
-`a.b.mhsit.club` needs an Advanced Certificate (the routes report says so).
+`a.b.example.com` needs an Advanced Certificate (the routes report says so).
 
 The dashboard Nginx server has the exact `server_name` of the dashboard
 (setup derives it from the Google callback URL), so the dashboard always
@@ -687,8 +687,8 @@ WebManager prevents two sites from claiming the same resulting hostname. Site
 cards group root domains, subdomains, and aliases without hiding any connected
 address. Analytics combine traffic from every address assigned to the site.
 
-A primary address or additional alias can be assigned to the domain root, such as `https://mhsit.club`,
-instead of `https://site.mhsit.club`. Only one site can claim each domain root,
+A primary address or additional alias can be assigned to the domain root, such as `https://example.com`,
+instead of `https://site.example.com`. Only one site can claim each domain root,
 and the WebManager dashboard hostname cannot be assigned to a site. Root mode
 can use multiple domains, such as both `example.com` and `example.net`, provided
 no other site owns either root.
@@ -1722,7 +1722,7 @@ Defaults below are the values in the installed file.
 | `WEBMANAGER_GOOGLE_ALLOWED_EMAILS` | empty | Comma-separated verified Google emails allowed to sign in. With both lists empty, only existing accounts (and the first account on a new install) can sign in; no new accounts are created |
 | `WEBMANAGER_AUTO_REFRESH_ENABLED` | `1` | Enables the background repository scheduler |
 | `WEBMANAGER_AUTO_REFRESH_POLL_SECONDS` | `30` | How often the scheduler checks for due repositories |
-| `WEBMANAGER_LAN_GIT_HOSTS` | empty | Comma-separated host names or IPv4 addresses of LAN Git servers (for example `gitea.lan,192.168.0.20`) that people who aren't super admins may use as sources. Other private-network addresses (10.x, 172.16-31.x, 192.168.x, 100.64.x, fd00::/8…) are refused for them; super admins can use any. Also on **System > Settings** |
+| `WEBMANAGER_LAN_GIT_HOSTS` | empty | Comma-separated host names or IPv4 addresses of LAN Git servers (for example `gitea.lan,192.168.1.20`) that people who aren't super admins may use as sources. Other private-network addresses (10.x, 172.16-31.x, 192.168.x, 100.64.x, fd00::/8…) are refused for them; super admins can use any. Also on **System > Settings** |
 | `WEBMANAGER_MAX_REPOSITORY_MB` | `1024` | Largest repository checkout accepted; bigger clones are rejected |
 | `WEBMANAGER_APPS_ENABLED` | `0` | Turns on [app hosting](docs/APP_HOSTING.md); use **System → App hosting** or `sudo webmanager-enable-apps` rather than editing by hand |
 | `WEBMANAGER_DASHBOARD_SETTINGS` | `1` | `0` turns off **System > Settings**, keeping this file a shell-only matter |

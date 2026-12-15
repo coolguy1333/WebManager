@@ -297,7 +297,7 @@ class StaleReplicaNameTests(ReplicaNameTests):
         self.addCleanup(hub.urls.remove, REPLICA)
         with hub._lock:
             hub._remote[REPLICA] = {"reachable": True, "checked_at": 1, "last_ok_at": 1,
-                                    "data": {"hostname": "WebManager2", "role": "replica", "sites": {}}}
+                                    "data": {"hostname": "wm-replica", "role": "replica", "sites": {}}}
         with self.app.app_context():
             server_aliases.assign(self.db(), REPLICA)
         self.login_user(self.add_user("root", is_admin=True))
@@ -305,7 +305,7 @@ class StaleReplicaNameTests(ReplicaNameTests):
             page = self.client.get("/admin/?section=updates").get_data(as_text=True)
         self.assertIn("data-replica-names", page)
         self.assertRegex(page, r"<code>replica1\.webmanager\.example</code> <span class=\"faint\">→</span> "
-                               r"<strong>WebManager2</strong>")
+                               r"<strong>wm-replica</strong>")
         self.assertIn('data-replica-name title="Its replica name">replica1.webmanager.example</span>', page)
 
 

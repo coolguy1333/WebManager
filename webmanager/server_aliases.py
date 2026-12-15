@@ -2,8 +2,8 @@
 
 A replica usually sits on the local network (http://192.168.1.21:8080),
 which a browser outside that network can't open. The dashboard domain
-(webmgr.dev) already reaches the primary, and so does every name under it,
-so the primary serves replica1.webmgr.dev by passing it through to that
+(example.com) already reaches the primary, and so does every name under it,
+so the primary serves replica1.example.com by passing it through to that
 replica over the local network (its managed Nginx; see build_main_config).
 The replica answers that name as its own dashboard.
 

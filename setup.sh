@@ -88,7 +88,7 @@ if [[ -z $SITE_BASE_DOMAIN ]]; then
     echo "======================="
     echo
     echo "Enter the base domain used for hosted sites."
-    echo "For example, mhsit.club creates site addresses such as project.mhsit.club."
+    echo "For example, example.com creates site addresses such as project.example.com."
     while true; do
         read -r -p "Initial deployment domain: " SITE_BASE_DOMAIN
         if SITE_BASE_DOMAIN=$(python3 - "$SITE_BASE_DOMAIN" <<'PY'
@@ -101,7 +101,7 @@ pattern = re.compile(
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
 )
 if not pattern.fullmatch(value):
-    raise SystemExit("Enter a valid domain such as mhsit.club.")
+    raise SystemExit("Enter a valid domain such as example.com.")
 print(value)
 PY
         ); then

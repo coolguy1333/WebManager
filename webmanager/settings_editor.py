@@ -59,7 +59,7 @@ SETTINGS = [
              "Check Git sources for updates on their schedules.", "Sites", config="AUTO_REFRESH_ENABLED"),
     _setting("WEBMANAGER_LAN_GIT_HOSTS", "Allowed LAN Git hosts", "hosts",
              "Git servers on your private network that everyone may use, for example gitea.lan "
-             "or 192.168.0.20. Super admins can use any.", "Sites", config="LAN_GIT_HOSTS"),
+             "or 192.168.1.20. Super admins can use any.", "Sites", config="LAN_GIT_HOSTS"),
     _setting("WEBMANAGER_MAX_REPOSITORY_MB", "Largest Git source (MB)", "int",
              "Bigger repositories are refused.", "Sites", config="MAX_REPOSITORY_BYTES", low=1, high=102400),
     _setting("WEBMANAGER_BACKUPS_ENABLED", "Daily backups", "flag",
