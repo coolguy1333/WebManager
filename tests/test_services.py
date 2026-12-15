@@ -283,7 +283,7 @@ class ConcurrentStartTests(unittest.TestCase):
     """Several sites/apps starting at once (after a restart or an update) must
     not trip over each other's Nginx changes. On a real server they did:
     one start deleted another's config file while that one was being tested
-    ('open() .../38-fantasy-frc.conf failed'), and two starts each launched
+    ('open() .../38-my-site.conf failed'), and two starts each launched
     Nginx ('bind() to 127.0.0.1:8090 failed (98: Address already in use)')."""
 
     setUp_base = base.WebManagerTestCase.setUp

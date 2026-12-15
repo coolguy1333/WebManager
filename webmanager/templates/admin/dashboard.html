@@ -932,7 +932,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
           {% elif setting.kind in ("int", "float") %}
             <input id="{{ field_id }}" type="number" name="{{ setting.key }}" value="{{ value }}" min="{{ setting.low }}" max="{{ setting.high }}" step="{{ '1' if setting.kind == 'int' else '0.05' }}" required{% if setting.help %} aria-describedby="{{ field_id }}-help"{% endif %}>
           {% else %}
-            <input id="{{ field_id }}" name="{{ setting.key }}" value="{{ value|replace(',', ', ') }}" autocomplete="off" spellcheck="false" placeholder="{{ 'you@gmail.com, someone@example.com' if setting.kind == 'emails' else ('gitea.lan, 192.168.0.20' if setting.kind == 'hosts' else 'example.com') }}"{% if setting.help %} aria-describedby="{{ field_id }}-help"{% endif %}>
+            <input id="{{ field_id }}" name="{{ setting.key }}" value="{{ value|replace(',', ', ') }}" autocomplete="off" spellcheck="false" placeholder="{{ 'you@gmail.com, someone@example.com' if setting.kind == 'emails' else ('gitea.lan, 192.168.1.20' if setting.kind == 'hosts' else 'example.com') }}"{% if setting.help %} aria-describedby="{{ field_id }}-help"{% endif %}>
           {% endif %}
           </div>
         </div>

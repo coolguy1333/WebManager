@@ -97,18 +97,18 @@ class RepositoryHostGuardTests(unittest.TestCase):
         self.assertIn("http.curloptResolve=git.example.com:3000:[2606:4700::1],93.184.215.14", options)
 
     def test_private_addresses_need_the_lan_allow_list(self):
-        for address in ("192.168.0.20", "10.1.2.3", "172.16.0.5", "100.100.1.1", "fd00::5"):
+        for address in ("192.168.1.20", "10.0.0.3", "172.16.0.5", "100.64.0.9", "fd00::5"):
             with self.subTest(address=address), self.assertRaises(git_service.GitError) as raised:
                 self.check("https://gitea.lan/you/site.git", [address])
             self.assertIn("private network", str(raised.exception))
         # Listed by name, or by address.
-        options = self.check("https://gitea.lan/you/site.git", ["192.168.0.20"], "gitea.lan")
-        self.assertIn("http.curloptResolve=gitea.lan:443:192.168.0.20", options)
-        self.check("http://192.168.0.20/you/site.git", ["192.168.0.20"], "other.lan,192.168.0.20")
+        options = self.check("https://gitea.lan/you/site.git", ["192.168.1.20"], "gitea.lan")
+        self.assertIn("http.curloptResolve=gitea.lan:443:192.168.1.20", options)
+        self.check("http://192.168.1.20/you/site.git", ["192.168.1.20"], "other.lan,192.168.1.20")
         # A listed name that resolves to another private address is still fine; an unlisted name
         # resolving to a listed address too. Anything else isn't.
         with self.assertRaises(git_service.GitError):
-            self.check("https://evil.example/you/site.git", ["192.168.0.21"], "gitea.lan,192.168.0.20")
+            self.check("https://evil.example/you/site.git", ["192.168.1.21"], "gitea.lan,192.168.1.20")
 
     def test_this_server_and_metadata_are_refused_even_when_listed(self):
         for address in ("127.0.0.1", "169.254.169.254", "::1", "::ffff:127.0.0.1", "0.0.0.0"):
@@ -455,7 +455,7 @@ class SourcesPageTests(unittest.TestCase):
         # Scheduled pulls check the owner's source again.
         with self.app.app_context():
             database = get_db()
-            with patch.object(git_service.socket, "getaddrinfo", return_value=resolving("192.168.0.20")), \
+            with patch.object(git_service.socket, "getaddrinfo", return_value=resolving("192.168.1.20")), \
                     self.assertRaises(git_service.GitError):
                 git_service.owner_git_options(database, self.alice, "https://gitea.lan/you/site.git")
             root = self.add_user("root", "root@example.com", is_admin=True)
@@ -463,7 +463,7 @@ class SourcesPageTests(unittest.TestCase):
 
     def test_lan_git_hosts_setting_lets_non_admins_use_a_lan_server(self):
         result = {"ok": True, "message": "Connected.", "default_branch": "main", "branches": ["main"]}
-        lan = resolving("192.168.0.20")
+        lan = resolving("192.168.1.20")
         with patch.object(git_service.socket, "getaddrinfo", return_value=lan), \
                 patch("webmanager.deployments.test_repository_access", return_value=result) as tested:
             body = json.loads(self.client.post("/sources/test", headers={"Accept": "application/json"}, data={
@@ -484,7 +484,7 @@ class SourcesPageTests(unittest.TestCase):
         with patch("webmanager.deployments.test_repository_access", return_value=result) as tested, \
                 patch("webmanager.deployments.check_repository_host") as checked:
             self.client.post("/sources/test", headers={"Accept": "application/json"}, data={
-                "_csrf_token": self.csrf(), "repository_url": "https://192.168.0.20/you/site.git",
+                "_csrf_token": self.csrf(), "repository_url": "https://192.168.1.20/you/site.git",
             })
         checked.assert_not_called()
         self.assertIsNone(tested.call_args.kwargs["git_options"])

@@ -1653,7 +1653,7 @@ class WebManagerTestCase(unittest.TestCase):
         with self.app.app_context():
             database = get_db()
             domain_id = database.execute(
-                "INSERT INTO domains (name) VALUES ('mhsit.club')"
+                "INSERT INTO domains (name) VALUES ('example.com')"
             ).lastrowid
             database.commit()
         self.login_user(user_id)
@@ -1680,15 +1680,15 @@ class WebManagerTestCase(unittest.TestCase):
                 follow_redirects=True,
             )
 
-        self.assertIn(b"https://mhsit.club", response.data)
+        self.assertIn(b"https://example.com", response.data)
         with self.app.app_context():
             site = get_db().execute(
                 "SELECT * FROM sites WHERE domain_id = ?",
                 (domain_id,),
             ).fetchone()
         self.assertEqual(site["use_domain_root"], 1)
-        self.assertIn("server_name mhsit.club", site["nginx_config"])
-        self.assertNotIn("server_name main-site.mhsit.club", site["nginx_config"])
+        self.assertIn("server_name example.com", site["nginx_config"])
+        self.assertNotIn("server_name main-site.example.com", site["nginx_config"])
         self.assertIn(
             b"Cloudflare Tunnel must include this exact root hostname",
             response.data,
@@ -1698,8 +1698,8 @@ class WebManagerTestCase(unittest.TestCase):
         self.assertIn(b"Keep <code>:8080</code>", response.data)
 
         dashboard = self.client.get("/")
-        self.assertIn(b">mhsit.club<", dashboard.data)
-        self.assertNotIn(b"main-site.mhsit.club", dashboard.data)
+        self.assertIn(b">example.com<", dashboard.data)
+        self.assertNotIn(b"main-site.example.com", dashboard.data)
 
     def test_site_can_be_deployed_on_multiple_domains(self):
         user_id = self.add_user("alice")
@@ -2005,7 +2005,7 @@ class WebManagerTestCase(unittest.TestCase):
         with self.app.app_context():
             database = get_db()
             domain_id = database.execute(
-                "INSERT INTO domains (name) VALUES ('mhsit.club')"
+                "INSERT INTO domains (name) VALUES ('example.com')"
             ).lastrowid
             database.commit()
         self.login_user(user_id)
