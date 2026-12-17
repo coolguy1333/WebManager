@@ -290,6 +290,9 @@ def migrate_structure(database, local_defaults=False):
     from . import feedback
 
     feedback.ensure_tables(database)
+    from . import mcp_oauth
+
+    mcp_oauth.ensure_tables(database)
     if local_defaults:
         _migrate_domains(database)
         _migrate_dashboard_domains(database)

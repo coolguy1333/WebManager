@@ -76,7 +76,7 @@ class RulesTests(unittest.TestCase):
         self.assertIn('<div role="cell" class="mesh-manage-cell">', admin)
         account = (TEMPLATES / "account.html").read_text(encoding="utf-8")
         self.assertNotRegex(account, r'<div class="copy-row"><dt>')  # only dt and dd inside a dl's div
-        self.assertEqual(account.count('<dd class="copy-row">'), 2)
+        self.assertEqual(account.count('<dd class="copy-row">'), 3)
         self.assertIn('role="region" aria-labelledby="failover-title"',
                       (TEMPLATES / "_failover.html").read_text(encoding="utf-8"))
         login = (TEMPLATES / "auth" / "login.html").read_text(encoding="utf-8")

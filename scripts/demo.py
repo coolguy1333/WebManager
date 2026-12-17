@@ -38,6 +38,7 @@ import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
@@ -677,11 +678,23 @@ def seed(app, port: int) -> dict:
             hub.saved_urls.add(url)
             hub._remote[url] = remote
 
-        pages = build_pages(db, ids, sites, repos)
+        # Riley connected Claude last week (made up: no token for it exists anywhere).
+        from webmanager import mcp_oauth
+
+        claude = mcp_oauth.register_client(db, {"client_name": "Claude", "redirect_uris": [
+            mcp_oauth.DEFAULT_REDIRECTS[0]]})["client_id"]
+        db.execute(
+            "INSERT INTO mcp_grants (id, client_id, user_id, resource, scope, created_at) "
+            "VALUES ('gdemo', ?, ?, 'demo', 'read', ?)", (claude, ids["riley"], int(time.time()) - 6 * 86400))
+        db.execute("INSERT INTO mcp_tokens (token_hash, grant_id, kind, expires_at) VALUES ('demo', 'gdemo', "
+                   "'refresh', ?)", (int(time.time()) + 86400,))
+        db.commit()
+
+        pages = build_pages(db, ids, sites, repos, claude)
     return {"ids": ids, "pages": pages, "sites": sites}
 
 
-def build_pages(db, ids, sites, repos) -> dict:
+def build_pages(db, ids, sites, repos, claude) -> dict:
     """Every page worth looking at, by who can open it (for tests/ui_shots.py
     and the browser check)."""
     thread = db.execute("SELECT id FROM feedback ORDER BY id LIMIT 1").fetchone()["id"]
@@ -706,6 +719,10 @@ def build_pages(db, ids, sites, repos) -> dict:
         "analytics": "/analytics",
         "analytics-one-site": f"/analytics?site={sites['portfolio']}&days=7",
         "account": "/account",
+        # The page where someone lets Claude in (it normally opens from Claude).
+        "connect-claude": "/oauth/authorize?" + urlencode({
+            "client_id": claude, "redirect_uri": "https://claude.ai/api/mcp/auth_callback", "response_type": "code",
+            "code_challenge": "c" * 43, "code_challenge_method": "S256", "state": "demo"}),
         "teams": "/teams",
         "feedback": "/feedback",
         "feedback-thread": f"/feedback/{thread}",
@@ -728,6 +745,7 @@ def build_pages(db, ids, sites, repos) -> dict:
         "admin-domains": "/admin/domains",
         "admin-access": "/admin/access",
         "admin-activity": "/admin/activity",
+        "connect-claude-as-admin": person["connect-claude"],
         "feedback-inbox": "/feedback/inbox",
         "feedback-thread-as-staff": f"/feedback/{thread}",
         "failover-banner": "/demo/failover/on?next=/",

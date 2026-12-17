@@ -18,7 +18,7 @@ from .access_control import (
     site_access_levels,
     can_delete_site,
 )
-from . import accounts, app_limits, cloudflare, github, mailer, notifications, own_domains, sharing
+from . import accounts, app_limits, cloudflare, github, mailer, mcp_oauth, notifications, own_domains, sharing
 from .watchdog import uptime_summary
 from .analytics import aggregate_analytics
 from .db import get_db
@@ -998,6 +998,9 @@ def account():
         mail_ready=mail_ready,
         github_ready=github.connect_ready(database),
         has_password=accounts.has_password(user),
+        claude_on=mcp_oauth.enabled(),
+        claude_url=f"{mcp_oauth.base_url()}/mcp",
+        claude_connections=mcp_oauth.connections(database, user["id"]),
         own_domains=own,
         domain_allowance=own_domains.allowance(database, user),
         point_to=dashboard_hostname(),

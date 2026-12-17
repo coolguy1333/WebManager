@@ -9,7 +9,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from . import (
     accounts, activity, admin, auth, backups, config_sync, data_replication, db, deployments, domains, github, hooks, mesh, sharing,
-    cloudflare, feedback, notifications, replication, status_api, watchdog,
+    cloudflare, feedback, mcp, mcp_oauth, notifications, replication, status_api, watchdog,
 )
 from .data_replication import DataReplicationManager
 from .repository_refresh import RepositoryRefreshManager
@@ -156,6 +156,11 @@ def create_app(test_config=None):
         # The read-only status feed for monitors (/status/v1): off when empty.
         STATUS_TOKEN=os.environ.get("WEBMANAGER_STATUS_TOKEN", "").strip(),
         STATUS_ALLOW=os.environ.get("WEBMANAGER_STATUS_ALLOW", "").strip(),
+        # The read-only Claude connector (/mcp, with its own sign-in under
+        # /oauth): 0 turns it off. Extra redirect addresses, comma-separated,
+        # for a client that isn't Claude's own site or on your own computer.
+        MCP_ENABLED=_env_flag("WEBMANAGER_MCP_ENABLED", "1"),
+        MCP_REDIRECT_ALLOWLIST=os.environ.get("WEBMANAGER_MCP_REDIRECT_ALLOWLIST", "").strip(),
     )
 
     if test_config:
@@ -265,6 +270,8 @@ def create_app(test_config=None):
     app.register_blueprint(accounts.bp)
     app.register_blueprint(accounts.callback_bp)
     app.register_blueprint(status_api.bp)
+    app.register_blueprint(mcp_oauth.bp)
+    app.register_blueprint(mcp.bp)
     replication_manager = ReplicationManager(app, app.config["REPLICA_OF"], app.config["MESH_TOKEN"])
     app.extensions["replication_manager"] = replication_manager
     data_replication_manager = DataReplicationManager(app, app.config["REPLICA_OF"], app.config["MESH_TOKEN"])

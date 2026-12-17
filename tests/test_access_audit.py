@@ -27,6 +27,8 @@ SELF_SERVICE = {
     "accounts.change_password",
     "feedback.index", "feedback.submit",
     "deployments.apps_stats_json", "static", "health",
+    # The Claude connector: approving your own connection and ending it (tests/test_mcp.py).
+    "mcp_oauth.authorize", "mcp_oauth.disconnect",
 }
 PUBLIC_OR_TOKEN = {
     "auth.login", "auth.google_login", "auth.google_callback", "auth.handoff", "auth.handoff_complete",
@@ -37,6 +39,9 @@ PUBLIC_OR_TOKEN = {
     "mesh.mesh_status", "mesh.mesh_update",
     "replication.db_snapshot", "replication.find_or_create_user", "data_replication.data_snapshot",
     "config_sync.config_sync_endpoint", "license_page",
+    # Open by design (Claude calls them before anyone signed in) or only opened by a connector token.
+    "mcp_oauth.resource_metadata", "mcp_oauth.server_metadata", "mcp_oauth.register", "mcp_oauth.token",
+    "mcp.endpoint",
 }
 TABLES = ("users", "plans", "groups", "user_groups", "group_permissions", "sites", "repositories", "domains",
           "dashboard_domains", "pools", "pool_sites", "pool_acl", "site_acl", "app_settings", "blocked_domains",
