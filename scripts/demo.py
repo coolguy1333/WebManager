@@ -685,7 +685,7 @@ def seed(app, port: int) -> dict:
             mcp_oauth.DEFAULT_REDIRECTS[0]]})["client_id"]
         db.execute(
             "INSERT INTO mcp_grants (id, client_id, user_id, resource, scope, created_at) "
-            "VALUES ('gdemo', ?, ?, 'demo', 'read', ?)", (claude, ids["riley"], int(time.time()) - 6 * 86400))
+            "VALUES ('gdemo', ?, ?, 'demo', 'read write', ?)", (claude, ids["riley"], int(time.time()) - 6 * 86400))
         db.execute("INSERT INTO mcp_tokens (token_hash, grant_id, kind, expires_at) VALUES ('demo', 'gdemo', "
                    "'refresh', ?)", (int(time.time()) + 86400,))
         db.commit()

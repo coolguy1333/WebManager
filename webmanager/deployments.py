@@ -847,6 +847,30 @@ def inspect_repository():
 @login_required
 def select_folder(repository_id):
     repository = owned_repository(repository_id, manage=True)
+    candidates, app_candidates, choices, recommended, suggested_name = deploy_options(repository)
+    selected_choice = next((choice for choice in choices if not choice["blocked"]), None)
+    # After a refused deploy (deploy_choice): show what was typed again.
+    draft = session.pop("deploy_draft", None)
+    if not isinstance(draft, dict) or draft.get("repository_id") != repository_id:
+        draft = None
+    if draft:
+        picked = next(
+            (choice for choice in choices if choice["value"] == draft.get("choice") and not choice["blocked"]),
+            None,
+        )
+        if picked:
+            selected_choice = {**picked, "name": draft.get("site_name") or picked["name"],
+                               "slug": draft.get("slug") or picked["slug"]}
+        else:
+            draft = None
+    return _select_folder_page(repository, candidates, app_candidates, choices, recommended, suggested_name,
+                               selected_choice, draft)
+
+
+def deploy_options(repository):
+    """What a source holds that can be deployed: (site folders, app folders,
+    choices best first, index of the recommended site folder, suggested name).
+    For the New site page and the Claude connector (mcp.py)."""
     candidates = find_index_folders(Path(repository["local_path"]))
     suggested_name = _title_from(repository["name"])
     for candidate in candidates:
@@ -865,21 +889,11 @@ def select_folder(repository_id):
     )
     app_candidates = app_support.find_app_folders(Path(repository["local_path"]), include_incomplete=True)
     choices = _deploy_choices(repository, candidates, app_candidates, recommended)
-    selected_choice = next((choice for choice in choices if not choice["blocked"]), None)
-    # After a refused deploy (deploy_choice): show what was typed again.
-    draft = session.pop("deploy_draft", None)
-    if not isinstance(draft, dict) or draft.get("repository_id") != repository_id:
-        draft = None
-    if draft:
-        picked = next(
-            (choice for choice in choices if choice["value"] == draft.get("choice") and not choice["blocked"]),
-            None,
-        )
-        if picked:
-            selected_choice = {**picked, "name": draft.get("site_name") or picked["name"],
-                               "slug": draft.get("slug") or picked["slug"]}
-        else:
-            draft = None
+    return candidates, app_candidates, choices, recommended, suggested_name
+
+
+def _select_folder_page(repository, candidates, app_candidates, choices, recommended, suggested_name,
+                        selected_choice, draft):
     return render_template(
         "select_folder.html",
         title=f"Deploy {repository['name']}",

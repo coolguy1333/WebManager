@@ -1445,13 +1445,35 @@ curl -H "Authorization: Bearer $WEBMANAGER_STATUS_TOKEN" https://<dashboard host
 
 ## Claude connector
 
-Claude can read WebManager through a built-in, read-only MCP server at
+Claude can work with WebManager through a built-in MCP server at
 `https://<dashboard host>/mcp`. Everyone connects their own Claude and it sees
 what they see on the dashboard: their sites and apps and the ones shared with
-them (status, addresses, uptime, source, last error) and their own activity. A
-super admin's connection can also read the server itself: version and updates,
-CPU, memory and disk, replication and failover, the server group, health
-checks, backups and everyone's activity.
+them (status, addresses, uptime, source, last error), their sources, domains,
+teams and their own activity. A super admin's connection can also read the
+server itself: version and updates, CPU, memory and disk, replication and
+failover, the server group, health checks, backups and everyone's activity.
+
+When you approve a connection you choose whether it may **make changes too**
+(ticked by default) or only read. With changes allowed, Claude can do what
+you can do yourself:
+
+| For everyone | For a super admin as well |
+| --- | --- |
+| Start, stop, restart and delete sites and apps | Make a backup |
+| Add a source and deploy a site or app from it | Check for, approve and automate WebManager updates |
+| Check a source for updates; approve, discard or force one; set its schedule; delete it | Check every source for updates |
+| Rename a site or change its address | Add, remove and choose the default shared domain |
+| Set an app's variables and its memory, CPU and process limits | Turn app hosting on or off |
+| Share a site with a person or team, and stop sharing | Update another server of the group or change its settings; sync a replica |
+| Add, verify and remove your own domains | |
+| Make, rename and delete teams and their people | |
+
+Every change runs the dashboard's own action as you, so the same permissions,
+plan limits and checks apply, the answer is the message the dashboard would
+show, and it is recorded in the activity log with "(through Claude: …)".
+Out of reach on purpose: people's accounts and permissions, sign-in settings,
+credentials (GitHub, Cloudflare, email), WebManager's settings, raw Nginx
+configuration, plans and pools, and adding, removing or promoting servers.
 
 To connect, open **Your account → Claude** and copy the connector address:
 
@@ -1461,10 +1483,15 @@ To connect, open **Your account → Claude** and copy the connector address:
   then `/mcp` to sign in.
 
 Claude sends you to WebManager, where you sign in as usual and approve it.
-Disconnect it any time on the same page.
+Each connection is listed on the same page with **Can make changes** or
+**Read-only**; disconnect it there any time. To change what a connection may
+do, disconnect it and connect again.
 
-- It can't change anything, and it never returns app variables, repository
-  addresses, local paths, settings or tokens (error texts are scrubbed).
+- A read-only connection is not even offered the tools that change things,
+  and what the client asks for never decides: only the tick on the approval
+  page does.
+- It never returns secret app variables (only whether each is set), local
+  paths, settings, passwords or tokens (error texts are scrubbed).
 - Only tokens from that approval open `/mcp`: not a signed-in session, the
   status token or the peer token. Access tokens last an hour, refresh tokens
   30 days and are replaced on every use; only their hashes are stored.

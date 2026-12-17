@@ -196,6 +196,11 @@ def _after(app, response):
     # The messages this request showed, or is about to show after its redirect.
     shown = getattr(request_ctx, "flashes", None) or session.get("_flashes") or []
     messages = [message for _category, message in shown]
+    from .security import connector_request
+
+    acting = connector_request()
+    if acting is not None:
+        messages.append(f"(through Claude: {acting['client']})")
     failed = response.status_code >= 400 or any(category == "error" for category, _ in shown)
     record(
         get_db(),

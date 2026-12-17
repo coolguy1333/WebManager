@@ -156,7 +156,7 @@ def create_app(test_config=None):
         # The read-only status feed for monitors (/status/v1): off when empty.
         STATUS_TOKEN=os.environ.get("WEBMANAGER_STATUS_TOKEN", "").strip(),
         STATUS_ALLOW=os.environ.get("WEBMANAGER_STATUS_ALLOW", "").strip(),
-        # The read-only Claude connector (/mcp, with its own sign-in under
+        # The Claude connector (/mcp, with its own sign-in under
         # /oauth): 0 turns it off. Extra redirect addresses, comma-separated,
         # for a client that isn't Claude's own site or on your own computer.
         MCP_ENABLED=_env_flag("WEBMANAGER_MCP_ENABLED", "1"),

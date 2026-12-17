@@ -41,7 +41,7 @@ CODE_TTL = 300
 REFRESH_GRACE = 120
 MAX_CLIENTS = 200
 UNUSED_CLIENT_TTL = 24 * 3600
-SCOPES = ("read", "offline_access")
+SCOPES = ("read", "write", "offline_access")
 DEFAULT_REDIRECTS = (
     "https://claude.ai/api/mcp/auth_callback",
     "https://claude.com/api/mcp/auth_callback",
@@ -296,6 +296,17 @@ def _scope(requested) -> str:
     return " ".join(dict.fromkeys(["read", *asked]))
 
 
+def _chosen_scope(requested, changes: bool) -> str:
+    """What is granted: the person decides on the approval page whether Claude
+    may change things ("write"), whatever the client asked for."""
+    kept = [item for item in _scope(requested).split() if item != "write"]
+    return " ".join(["read", *(["write"] if changes else []), *[item for item in kept if item != "read"]])
+
+
+def can_change(scope) -> bool:
+    return "write" in str(scope or "").split()
+
+
 def check_authorize(database, params) -> dict:
     """The checked parameters of an authorization request (the page's address,
     or the hidden fields of its form)."""
@@ -458,13 +469,13 @@ def _refresh(database, client, params) -> dict:
 
 def verify(database, access_token):
     """The connection behind a Bearer access token for /mcp: {"grant_id",
-    "client_id", "client_name", "user_id", "resource"}, or None."""
+    "client_id", "client_name", "user_id", "resource", "scope", "can_change"}, or None."""
     if not isinstance(access_token, str) or not access_token.startswith("wm_at_"):
         return None
     row = database.execute(
         """
         SELECT mcp_grants.id AS grant_id, mcp_grants.client_id, mcp_grants.user_id, mcp_grants.resource,
-               mcp_clients.name AS client_name
+               mcp_grants.scope, mcp_clients.name AS client_name
         FROM mcp_tokens
         JOIN mcp_grants ON mcp_grants.id = mcp_tokens.grant_id
         JOIN mcp_clients ON mcp_clients.id = mcp_grants.client_id
@@ -472,14 +483,16 @@ def verify(database, access_token):
         """,
         (_hash(access_token), _now()),
     ).fetchone()
-    return dict(row) if row is not None else None
+    return {**dict(row), "can_change": can_change(row["scope"])} if row is not None else None
 
 
 def connections(database, user_id) -> list[dict]:
-    """What a person has connected, newest first: [{id, name, host, connected_at}]."""
+    """What a person has connected, newest first: [{id, name, host,
+    connected_at, can_change}]."""
     rows = database.execute(
         """
-        SELECT mcp_grants.id, mcp_grants.created_at, mcp_clients.name, mcp_clients.redirect_uris
+        SELECT mcp_grants.id, mcp_grants.created_at, mcp_grants.scope, mcp_clients.name,
+               mcp_clients.redirect_uris
         FROM mcp_grants JOIN mcp_clients ON mcp_clients.id = mcp_grants.client_id
         WHERE mcp_grants.user_id = ?
           AND mcp_grants.id IN (SELECT grant_id FROM mcp_tokens WHERE kind = 'refresh' AND expires_at >= ?)
@@ -493,7 +506,7 @@ def connections(database, user_id) -> list[dict]:
             host = urlsplit(json.loads(row["redirect_uris"])[0]).hostname
         except (ValueError, IndexError, TypeError):
             host = None
-        found.append({"id": row["id"], "name": row["name"], "host": host,
+        found.append({"id": row["id"], "name": row["name"], "host": host, "can_change": can_change(row["scope"]),
                       "connected_at": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(row["created_at"]))})
     return found
 
@@ -536,7 +549,7 @@ def resource_metadata():
     return _json({
         "resource": f"{base}/mcp",
         "authorization_servers": [base],
-        "scopes_supported": ["read"],
+        "scopes_supported": ["read", "write"],
         "bearer_methods_supported": ["header"],
         "resource_name": "WebManager",
     }, Access_Control_Allow_Origin="*")
@@ -634,8 +647,11 @@ def authorize():
     validate_csrf()
     if request.form.get("decision") != "approve":
         return _back(checked["redirect_uri"], error="access_denied", state=checked["state"])
+    changes = request.form.get("changes") == "on"
+    checked["scope"] = _chosen_scope(checked["scope"], changes)
     code = issue_code(database, checked, g.user["id"])
-    activity.record(database, "Connected Claude", f"{checked['client_name']} (read-only)", user=g.user,
+    activity.record(database, "Connected Claude",
+                    f"{checked['client_name']} ({'can make changes' if changes else 'read-only'})", user=g.user,
                     path=request.path)
     return _back(checked["redirect_uri"], code=code, state=checked["state"], iss=base_url())
 
