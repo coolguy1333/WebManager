@@ -238,6 +238,33 @@ def _refuse_on_replica():
     return redirect(url_for("auth.login"))
 
 
+def load_permissions(user_id):
+    """Fill g.permissions, g.plan and g.delegable_permissions for g.user (the
+    signed-in person, or the one a Claude connector acts for: mcp.py)."""
+    g.permissions = {
+        row["permission_code"]
+        for row in get_db().execute(
+            """
+            SELECT DISTINCT group_permissions.permission_code
+            FROM user_groups
+            JOIN group_permissions
+              ON group_permissions.group_id = user_groups.group_id
+            WHERE user_groups.user_id = ?
+            """,
+            (user_id,),
+        ).fetchall()
+    }
+    # A plan can let its people host apps.
+    from .plans import plan_for
+
+    g.plan = plan_for(get_db(), {"id": user_id})
+    # What teams grant can be handed on (access_control.delegable); what
+    # the plan grants can't, or a delegated admin could get round plans.
+    g.delegable_permissions = set(g.permissions)
+    if g.plan is not None and g.plan["can_host_apps"]:
+        g.permissions.add("apps.host")
+
+
 @bp.before_app_request
 def load_logged_in_user():
     user_id = session.get("user_id")
@@ -262,28 +289,7 @@ def load_logged_in_user():
             # Signed in before this shipped, a session from the primary, or
             # one a forwarded password sign-in just set.
             return _refuse_on_replica()
-        g.permissions = {
-            row["permission_code"]
-            for row in get_db().execute(
-                """
-                SELECT DISTINCT group_permissions.permission_code
-                FROM user_groups
-                JOIN group_permissions
-                  ON group_permissions.group_id = user_groups.group_id
-                WHERE user_groups.user_id = ?
-                """,
-                (user_id,),
-            ).fetchall()
-        }
-        # A plan can let its people host apps.
-        from .plans import plan_for
-
-        g.plan = plan_for(get_db(), {"id": user_id})
-        # What teams grant can be handed on (access_control.delegable); what
-        # the plan grants can't, or a delegated admin could get round plans.
-        g.delegable_permissions = set(g.permissions)
-        if g.plan is not None and g.plan["can_host_apps"]:
-            g.permissions.add("apps.host")
+        load_permissions(user_id)
 
 
 @bp.app_context_processor

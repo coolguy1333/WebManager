@@ -120,7 +120,8 @@ LABELS = {
     "admin.sync_data_replication": "Synced data from the primary",
     "auth.logout": "Signed out",
 }
-SKIPPED_BLUEPRINTS = {"mesh", "replication", "data_replication", "hooks"}
+# mcp, mcp_oauth: the Claude connector records connecting and disconnecting itself.
+SKIPPED_BLUEPRINTS = {"mesh", "replication", "data_replication", "hooks", "mcp", "mcp_oauth"}
 
 
 def is_reserved_name(name) -> bool:

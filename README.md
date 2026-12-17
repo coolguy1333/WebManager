@@ -1443,6 +1443,41 @@ curl -H "Authorization: Bearer $WEBMANAGER_STATUS_TOKEN" https://<dashboard host
   health checks refresh every 5 minutes and container details every minute
   in the background, never per request. `"schema": 1` marks the format.
 
+## Claude connector
+
+Claude can read WebManager through a built-in, read-only MCP server at
+`https://<dashboard host>/mcp`. Everyone connects their own Claude and it sees
+what they see on the dashboard: their sites and apps and the ones shared with
+them (status, addresses, uptime, source, last error) and their own activity. A
+super admin's connection can also read the server itself: version and updates,
+CPU, memory and disk, replication and failover, the server group, health
+checks, backups and everyone's activity.
+
+To connect, open **Your account → Claude** and copy the connector address:
+
+- claude.ai or the Claude apps: Settings → Connectors → Add custom connector,
+  paste the address.
+- Claude Code: `claude mcp add --transport http webmanager https://<dashboard host>/mcp`,
+  then `/mcp` to sign in.
+
+Claude sends you to WebManager, where you sign in as usual and approve it.
+Disconnect it any time on the same page.
+
+- It can't change anything, and it never returns app variables, repository
+  addresses, local paths, settings or tokens (error texts are scrubbed).
+- Only tokens from that approval open `/mcp`: not a signed-in session, the
+  status token or the peer token. Access tokens last an hour, refresh tokens
+  30 days and are replaced on every use; only their hashes are stored.
+- A connection stops working the moment its account is disabled or removed.
+- Clients may only send people back to Claude's own sites or to a program on
+  the person's own computer (Claude Code). Allow another address with
+  `WEBMANAGER_MCP_REDIRECT_ALLOWLIST=https://example.com/callback` (comma-separated).
+- `WEBMANAGER_MCP_ENABLED=0` in `/etc/webmanager/webmanager.env` turns the
+  connector off (`/mcp` and `/oauth/*` then answer 404).
+- Behind a proxy that asks for its own sign-in (for example Cloudflare
+  Access), let `/mcp`, `/oauth/token`, `/oauth/register` and `/.well-known/`
+  through: Claude's servers call those and can't sign in there.
+
 ## Firewall setup
 
 The required public ports are:
