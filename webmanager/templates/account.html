@@ -82,7 +82,7 @@
     <div class="card-header">
       <div>
         <h2>Claude</h2>
-        <p>Let Claude read your sites and apps here: what is running, what isn't answering and why. It can't change anything.</p>
+        <p>Let Claude work with your sites and apps here: see what is running and why something isn't, and, if you allow it, start, stop, deploy and update them for you.</p>
       </div>
       {% if claude_connections %}<span class="badge badge-success">Connected</span>{% endif %}
     </div>
@@ -90,11 +90,11 @@
       <dl class="facts">
         <div class="fact-wide"><dt>Connector address</dt><dd class="copy-row"><code data-copy-source>{{ claude_url }}</code><button class="btn btn-sm" type="button" data-copy>Copy</button></dd></div>
       </dl>
-      <p class="hint">In Claude, add a custom connector with this address (Settings → Connectors), or in Claude Code run <code>claude mcp add --transport http webmanager {{ claude_url }}</code>. Claude then sends you here to approve it.{% if user.is_admin %} As a super admin you also let it read the server itself: updates, health checks, backups and the activity log.{% endif %}</p>
+      <p class="hint">In Claude, add a custom connector with this address (Settings → Connectors), or in Claude Code run <code>claude mcp add --transport http webmanager {{ claude_url }}</code>. Claude then sends you here to approve it, and you choose whether it may make changes or only read.{% if user.is_admin %} As a super admin you also let it see the server itself: updates, health checks, backups and the activity log.{% endif %}</p>
       {% for connection in claude_connections %}
       <div class="actions" data-claude-connection>
-        <span><strong>{{ connection.name }}</strong>{% if connection.host %} <span class="muted">({{ connection.host }})</span>{% endif %}, connected {{ ui.when(connection.connected_at) }}</span>
-        <form method="post" action="{{ url_for('mcp_oauth.disconnect', grant_id=connection.id) }}" data-confirm="Disconnect {{ connection.name }}? It can't read anything here until you connect it again.">
+        <span><strong>{{ connection.name }}</strong>{% if connection.host %} <span class="muted">({{ connection.host }})</span>{% endif %}, connected {{ ui.when(connection.connected_at) }} <span class="badge{% if connection.can_change %} badge-warning{% endif %}">{{ "Can make changes" if connection.can_change else "Read-only" }}</span></span>
+        <form method="post" action="{{ url_for('mcp_oauth.disconnect', grant_id=connection.id) }}" data-confirm="Disconnect {{ connection.name }}? It can't do anything here until you connect it again.">
           {{ ui.csrf() }}<button class="btn btn-sm btn-danger-outline" type="submit">Disconnect</button>
         </form>
       </div>

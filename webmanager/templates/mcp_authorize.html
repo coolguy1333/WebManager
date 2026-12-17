@@ -7,19 +7,25 @@
     <span><strong>WebManager</strong><small>{{ "Site & app hosting" if config.APPS_ENABLED else "Static site hosting" }}</small></span>
   </div>
   <h1>Connect Claude</h1>
-  <p><strong>{{ checked.client_name }}</strong> wants <strong>read-only</strong> access to WebManager as you.</p>
+  <p><strong>{{ checked.client_name }}</strong> wants to use WebManager as you.</p>
   <dl class="facts">
     <div><dt>Signed in as</dt><dd>{{ g.user.email or g.user.username }}</dd></div>
     <div><dt>Sends you back to</dt><dd><code>{{ redirect_host }}</code></dd></div>
   </dl>
-  <p class="hint mt-16">It can read your sites and apps (and the ones shared with you): status, addresses, uptime, source and errors, and your activity.{% if g.user.is_admin %} As a super admin you also let it read the server itself: updates, health checks, backups and everyone's activity.{% endif %} It can't change anything, and it never sees app variables, repository addresses, settings or tokens. You can disconnect it any time on Your account.</p>
-  <form method="post" action="{{ url_for('mcp_oauth.authorize') }}" class="actions mt-16">
+  <p class="hint mt-16">It can read your sites and apps (and the ones shared with you): status, addresses, uptime, source and errors, and your activity.{% if g.user.is_admin %} As a super admin you also let it read the server itself: updates, health checks, backups and everyone's activity.{% endif %} It never sees secret app variables, passwords or tokens. You can disconnect it any time on Your account.</p>
+  <form method="post" action="{{ url_for('mcp_oauth.authorize') }}" class="stack mt-16">
     {#- Enter must never approve: the first submit button of the form is a plain "Deny". -#}
     {{ ui.default_submit("Deny") }}{{ ui.csrf() }}
     {% for name, value in fields.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">
     {% endfor %}
-    <button class="btn" type="submit" name="decision" value="deny">Deny</button>
-    <button class="btn btn-primary" type="submit" name="decision" value="approve">Approve</button>
+    <div>
+      <label class="check plain"><input type="checkbox" name="changes" checked><span><strong>Let it make changes too</strong></span></label>
+      <p class="hint">Everything you can do yourself with sites, apps, sources, sharing, teams and your domains (start, stop, deploy, update, delete){% if g.user.is_admin %}, and as a super admin backups, WebManager updates, domains and the other servers{% endif %}. Not people's accounts, sign-in or the server's settings. Untick it for read-only.</p>
+    </div>
+    <div class="actions">
+      <button class="btn" type="submit" name="decision" value="deny">Deny</button>
+      <button class="btn btn-primary" type="submit" name="decision" value="approve">Approve</button>
+    </div>
   </form>
 </section>
 {% endblock %}

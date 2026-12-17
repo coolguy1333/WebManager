@@ -267,7 +267,10 @@ def load_permissions(user_id):
 
 @bp.before_app_request
 def load_logged_in_user():
-    user_id = session.get("user_id")
+    from .security import connector_request
+
+    acting = connector_request()
+    user_id = acting["user_id"] if acting is not None else session.get("user_id")
     if user_id is None:
         g.user = None
         g.permissions = set()

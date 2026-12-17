@@ -1,18 +1,21 @@
 """The Claude connector (/mcp) and its sign-in (/oauth): only a token a
 signed-in person approved opens it, it acts for that person and shows what they
-may see, it changes nothing and leaks no app variables, repository addresses
-or tokens."""
+may see, it leaks no secret app variables, passwords or tokens, and it changes
+things only for a connection approved for that, with the dashboard's own rules."""
 
 import base64
 import hashlib
 import json
 import unittest
 from pathlib import Path
+from unittest.mock import PropertyMock, patch
 from urllib.parse import parse_qs, urlsplit
 
 from tests import test_app as base
 from webmanager import mcp, mcp_oauth
 from webmanager.db import get_db
+from webmanager.security import CONNECTOR_ENVIRON
+from webmanager.services import RuntimeManager
 
 CLAUDE = "https://claude.ai/api/mcp/auth_callback"
 VERIFIER = "v" * 50
@@ -60,10 +63,11 @@ class McpBase(unittest.TestCase):
         params.update(overrides)
         return params
 
-    def approve(self, user_id, client_id, redirect=CLAUDE, decision="approve"):
+    def approve(self, user_id, client_id, redirect=CLAUDE, decision="approve", changes=False):
         self.login_user(user_id)
         answer = self.client.post("/oauth/authorize", data={
-            **self.authorize_params(client_id, redirect), "_csrf_token": self.csrf(), "decision": decision})
+            **self.authorize_params(client_id, redirect), "_csrf_token": self.csrf(), "decision": decision,
+            **({"changes": "on"} if changes else {})})
         with self.client.session_transaction() as session:
             session.clear()
         return answer
@@ -73,10 +77,11 @@ class McpBase(unittest.TestCase):
             "grant_type": "authorization_code", "client_id": client_id, "code": code,
             "redirect_uri": redirect, "code_verifier": verifier})
 
-    def connect(self, user_id):
-        """(client id, tokens) of a connection this person approved."""
+    def connect(self, user_id, changes=False):
+        """(client id, tokens) of a connection this person approved (read-only
+        unless they ticked "Let it make changes too")."""
         client_id = self.register().get_json()["client_id"]
-        answer = self.approve(user_id, client_id)
+        answer = self.approve(user_id, client_id, changes=changes)
         code = parse_qs(urlsplit(answer.headers["Location"]).query)["code"][0]
         return client_id, self.exchange(client_id, code).get_json()
 
@@ -418,6 +423,310 @@ class ToolTests(McpBase):
                            ("get_server", {}), ("get_health", {}), ("list_backups", {}), ("list_activity", {})):
             self.tool(admin, name, args)
         self.assertEqual(self.dump(), before)
+
+
+class ControlTests(McpBase):
+    """A connection approved with "Let it make changes too"."""
+
+    def token_for(self, user_id, changes=True):
+        return self.connect(user_id, changes=changes)[1]["access_token"]
+
+    def row(self, table, row_id):
+        with self.app.app_context():
+            return get_db().execute(f"SELECT * FROM {table} WHERE id = ?", (row_id,)).fetchone()
+
+    def share(self, user_id, role):
+        with self.app.app_context():
+            database = get_db()
+            database.execute("INSERT INTO site_shares (site_id, user_id, role, created_by) VALUES (?, ?, ?, ?)",
+                             (self.site, user_id, role, self.owner))
+            database.commit()
+
+    def stop(self, token, site_id=None):
+        with patch.object(RuntimeManager, "stop_site", return_value=None) as stopped:
+            answer, failed = self.tool(token, "control_site", {"site_id": site_id or self.site, "action": "stop"})
+        return answer, failed, stopped
+
+    # -- who may change things -------------------------------------------------
+    def test_the_person_chooses_read_only_or_changes(self):
+        _client_id, tokens = self.connect(self.owner, changes=True)
+        self.assertEqual(tokens["scope"].split()[:2], ["read", "write"])
+        tools = self.rpc(tokens["access_token"], "tools/list").get_json()["result"]["tools"]
+        by_name = {tool["name"]: tool for tool in tools}
+        self.assertEqual(set(by_name), {name for name, *_ in mcp.TOOLS} | {name for name, *_ in mcp.CHANGES})
+        self.assertFalse(by_name["control_site"]["annotations"]["readOnlyHint"])
+        self.assertTrue(by_name["delete_site"]["annotations"]["destructiveHint"])
+        self.assertTrue(by_name["list_sites"]["annotations"]["readOnlyHint"])
+        told = self.rpc(tokens["access_token"], "initialize", {}).get_json()["result"]["instructions"]
+        self.assertIn("may also change things", told)
+        overview, _failed = self.tool(tokens["access_token"], "get_overview")
+        self.assertTrue(overview["can_change_things"])
+        self.login_user(self.owner)
+        self.assertIn("Can make changes", self.client.get("/account").get_data(as_text=True))
+
+    def test_asking_for_write_is_not_enough(self):
+        """The scope a client asks for never decides: the tick on the page does."""
+        client_id = self.register().get_json()["client_id"]
+        self.login_user(self.owner)
+        answer = self.client.post("/oauth/authorize", data={
+            **self.authorize_params(client_id, scope="read write"), "_csrf_token": self.csrf(),
+            "decision": "approve"})
+        code = parse_qs(urlsplit(answer.headers["Location"]).query)["code"][0]
+        tokens = self.exchange(client_id, code).get_json()
+        self.assertNotIn("write", tokens["scope"].split())
+
+    def test_a_read_only_connection_changes_nothing(self):
+        token = self.token_for(self.owner, changes=False)
+        tools = self.rpc(token, "tools/list").get_json()["result"]["tools"]
+        self.assertEqual({tool["name"] for tool in tools}, {name for name, *_ in mcp.TOOLS})
+        self.assertIn("read-only", self.rpc(token, "initialize", {}).get_json()["result"]["instructions"])
+        before = self.dump()
+        for name, _description, spec, _run, _deletes in mcp.CHANGES:
+            arguments = {key: (self.site if rule["type"] == "integer" else "x" if rule["type"] == "string" else True)
+                         for key, rule in spec.items() if rule.get("required")}
+            answer, failed = self.tool(token, name, arguments)
+            self.assertTrue(failed, name)
+            self.assertIn("read-only", answer, name)
+        self.assertEqual(self.dump(), before)
+
+    def test_the_owner_stops_their_site_and_it_is_logged(self):
+        answer, failed, stopped = self.stop(self.token_for(self.owner))
+        self.assertFalse(failed, answer)
+        self.assertEqual(answer, {"ok": True, "message": "Site stopped."})
+        stopped.assert_called_once_with(self.site)
+        with self.app.app_context():
+            entry = get_db().execute("SELECT * FROM activity ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertEqual((entry["action"], entry["user_id"], entry["ok"]), ("Stopped a site", self.owner, 1))
+        self.assertEqual(entry["detail"], "Site stopped. (through Claude: Claude)")
+
+    def test_a_failure_is_an_error_with_the_dashboards_words(self):
+        from webmanager.services import RuntimeErrorDetail
+
+        with patch.object(RuntimeManager, "stop_site", side_effect=RuntimeErrorDetail("nginx said no")):
+            answer, failed = self.tool(self.token_for(self.owner), "control_site",
+                                       {"site_id": self.site, "action": "stop"})
+        self.assertTrue(failed)
+        self.assertEqual(answer, "Could not stop site: nginx said no")
+
+    def test_someone_elses_site_is_out_of_reach(self):
+        token = self.token_for(self.other)
+        answer, failed, stopped = self.stop(token)
+        self.assertTrue(failed)
+        self.assertIn("Not found", answer)
+        stopped.assert_not_called()
+        for name, arguments in (("delete_site", {"site_id": self.site}),
+                                ("update_site", {"site_id": self.site, "name": "Mine now"}),
+                                ("share_site", {"site_id": self.site, "email": "other@example.com"}),
+                                ("delete_source", {"source_id": self.repository}),
+                                ("update_source", {"source_id": self.repository, "action": "force"}),
+                                ("get_source", {"source_id": self.repository})):
+            answer, failed = self.tool(token, name, arguments)
+            self.assertTrue(failed, name)
+        self.assertEqual(self.row("sites", self.site)["name"], "Demo")
+        self.assertIsNotNone(self.row("repositories", self.repository))
+
+    def test_a_share_to_view_cannot_change_but_one_to_manage_can(self):
+        self.share(self.other, "viewer")
+        _answer, failed, stopped = self.stop(self.token_for(self.other))
+        self.assertTrue(failed)
+        stopped.assert_not_called()
+        with self.app.app_context():
+            get_db().execute("UPDATE site_shares SET role = 'operator'")
+            get_db().commit()
+        token = self.token_for(self.other)
+        answer, failed, stopped = self.stop(token)
+        self.assertFalse(failed, answer)
+        stopped.assert_called_once()
+        answer, failed = self.tool(token, "delete_site", {"site_id": self.site})
+        self.assertTrue(failed)
+        self.assertIn("Only the site's owner", answer)
+        self.assertIsNotNone(self.row("sites", self.site))
+
+    def test_the_owner_deletes_their_site(self):
+        with patch.object(RuntimeManager, "stop_site", return_value=None), \
+                patch("webmanager.deployments.refresh_routing", return_value=None):
+            answer, failed = self.tool(self.token_for(self.owner), "delete_site", {"site_id": self.site})
+        self.assertFalse(failed, answer)
+        self.assertIn("was deleted", answer["message"])
+        self.assertIsNone(self.row("sites", self.site))
+
+    def test_server_changes_are_for_super_admins(self):
+        owner = self.token_for(self.owner)
+        with patch("webmanager.backups.create_backup") as backup:
+            for name, arguments in (("create_backup", {}), ("check_all_sources", {}), ("install_update", {}),
+                                    ("set_auto_update", {"enabled": True}), ("add_domain", {"name": "new.example"}),
+                                    ("set_app_hosting", {"enabled": True})):
+                answer, failed = self.tool(owner, name, arguments)
+                self.assertTrue(failed, name)
+            backup.assert_not_called()
+            backup.return_value = Path("webmanager-backup-1.tar.gz")
+            answer, failed = self.tool(self.token_for(self.admin), "create_backup")
+            self.assertFalse(failed, answer)
+            self.assertIn("webmanager-backup-1.tar.gz", answer["message"])
+            backup.assert_called_once()
+        with self.app.app_context():
+            self.assertIsNone(get_db().execute("SELECT 1 FROM domains WHERE name = 'new.example'").fetchone())
+
+    def test_a_super_admin_adds_and_removes_a_domain(self):
+        token = self.token_for(self.admin)
+        with patch("webmanager.admin.refresh_routing", return_value=None, create=True):
+            answer, failed = self.tool(token, "add_domain", {"name": "sites.example"})
+            self.assertFalse(failed, answer)
+            domains, _failed = self.tool(token, "list_domains")
+            found = [domain for domain in domains["for_new_sites"] if domain["name"] == "sites.example"]
+            self.assertEqual(len(found), 1)
+            answer, failed = self.tool(token, "remove_domain", {"domain_id": found[0]["id"]})
+            self.assertFalse(failed, answer)
+        with self.app.app_context():
+            self.assertIsNone(get_db().execute("SELECT 1 FROM domains WHERE name = 'sites.example'").fetchone())
+
+    # -- sites, sources, teams ---------------------------------------------------
+    def test_a_site_is_renamed_and_keeps_its_address(self):
+        before = self.row("sites", self.site)
+        with patch.object(RuntimeManager, "restart_site", return_value=None), \
+                patch.object(RuntimeManager, "sync_nginx", return_value=None, create=True):
+            answer, failed = self.tool(self.token_for(self.owner), "update_site",
+                                       {"site_id": self.site, "name": "Shop front"})
+        self.assertFalse(failed, answer)
+        after = self.row("sites", self.site)
+        self.assertEqual(after["name"], "Shop front")
+        for kept in ("slug", "folder", "port", "spa_fallback", "domain_id", "use_domain_root"):
+            self.assertEqual(after[kept], before[kept], kept)
+
+    def test_sources_show_what_can_be_deployed_without_credentials(self):
+        token = self.token_for(self.owner)
+        sources, _failed = self.tool(token, "list_sources")
+        self.assertEqual([source["id"] for source in sources["items"]], [self.repository])
+        self.assertEqual(sources["items"][0]["sites"][0]["id"], self.site)
+        source, failed = self.tool(token, "get_source", {"source_id": self.repository})
+        self.assertFalse(failed, source)
+        self.assertEqual([(choice["kind"], choice["folder"]) for choice in source["can_deploy"]],
+                         [("site", "public")])
+        said = json.dumps([sources, source])
+        for secret in ("hunter2", "bob:", self.temp_directory.name):
+            self.assertNotIn(secret, said)
+        others, _failed = self.tool(self.token_for(self.other), "list_sources")
+        self.assertEqual(others["items"], [])
+
+    def test_a_site_is_deployed_from_a_source(self):
+        token = self.token_for(self.owner)
+        with patch.object(RuntimeManager, "start_site", return_value="builtin"):
+            answer, failed = self.tool(token, "deploy", {
+                "source_id": self.repository, "kind": "site", "folder": "public", "name": "Second"})
+        self.assertFalse(failed, answer)
+        made = self.row("sites", answer["site_id"])
+        self.assertEqual((made["name"], made["user_id"], made["folder"]), ("Second", self.owner, "public"))
+        answer, failed = self.tool(token, "deploy", {
+            "source_id": self.repository, "kind": "site", "folder": "nowhere", "name": "Third"})
+        self.assertTrue(failed, answer)
+
+    def test_a_sources_updates_are_set_and_checked(self):
+        from webmanager.repository_refresh import RefreshResult
+
+        token = self.token_for(self.owner)
+        answer, failed = self.tool(token, "set_source_updates",
+                                   {"source_id": self.repository, "updates": "automatic", "every": 2,
+                                    "unit": "hours"})
+        self.assertFalse(failed, answer)
+        row = self.row("repositories", self.repository)
+        self.assertEqual((row["update_mode"], row["auto_refresh_minutes"]), ("auto", 120))
+        manager = self.app.extensions["repository_refresh_manager"]
+        with patch.object(manager, "refresh", return_value=RefreshResult("current", "Already up to date.")) as check:
+            answer, failed = self.tool(token, "update_source", {"source_id": self.repository, "action": "check"})
+        self.assertFalse(failed, answer)
+        self.assertEqual(answer["message"], "Already up to date.")
+        check.assert_called_once_with(self.repository)
+
+    def test_teams_and_sharing(self):
+        token = self.token_for(self.owner)
+        answer, failed = self.tool(token, "create_team", {"name": "Friends"})
+        self.assertFalse(failed, answer)
+        team = self.tool(token, "list_teams")[0]["teams"][0]
+        self.assertEqual((team["name"], team["yours"]), ("Friends", True))
+        answer, failed = self.tool(token, "add_team_member", {"team_id": team["id"], "email": "other@example.com"})
+        self.assertFalse(failed, answer)
+        answer, failed = self.tool(token, "add_team_member", {"team_id": team["id"], "email": "nobody@example.com"})
+        self.assertTrue(failed)
+        answer, failed = self.tool(token, "share_site", {"site_id": self.site, "team_id": team["id"],
+                                                         "can": "manage"})
+        self.assertFalse(failed, answer)
+        shared = self.tool(token, "get_site", {"site_id": self.site})[0]["shared_with"]
+        self.assertEqual([(share["team"], share["can"]) for share in shared], [("Friends", "can manage")])
+        sites, _failed = self.tool(self.token_for(self.other), "list_sites")
+        self.assertEqual([site["id"] for site in sites["items"]], [self.site])
+        answer, failed = self.tool(token, "unshare_site", {"site_id": self.site, "share_id": shared[0]["share_id"]})
+        self.assertFalse(failed, answer)
+        answer, failed = self.tool(token, "delete_team", {"team_id": team["id"]})
+        self.assertFalse(failed, answer)
+        self.assertEqual(self.tool(token, "list_teams")[0]["teams"], [])
+
+    def test_app_variables_are_set_without_showing_or_losing_secrets(self):
+        from webmanager import apps
+
+        root = Path(self.row("sites", self.site)["document_root"])
+        (root / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
+        (root / "webmanager.json").write_text(json.dumps({
+            "type": "app", "health": "/", "memory_mb": 128,
+            "env": [{"name": "ADMIN_PASSWORD", "secret": True, "required": True},
+                    {"name": "SITE_TITLE", "default": "Uptime"}, {"name": "MODE", "choices": ["a", "b"]}]}),
+            encoding="utf-8")
+        secret = self.app.config["SECRET_KEY"]
+        with self.app.app_context():
+            get_db().execute("UPDATE sites SET kind = 'app', status = 'stopped', app_env = ? WHERE id = ?", (
+                apps.encrypt_env({"ADMIN_PASSWORD": "keep-this-password", "MODE": "a"}, secret), self.site))
+            get_db().commit()
+        token = self.token_for(self.owner)
+        settings = self.rpc(token, "tools/call", {"name": "get_app_settings", "arguments": {"site_id": self.site}})
+        self.assertNotIn("keep-this-password", settings.get_data(as_text=True))
+        variables = {item["name"]: item for item in
+                     json.loads(settings.get_json()["result"]["content"][0]["text"])["variables"]}
+        self.assertEqual((variables["ADMIN_PASSWORD"]["is_set"], variables["ADMIN_PASSWORD"]["value"]), (True, None))
+        self.assertEqual(variables["MODE"]["value"], "a")
+        with patch.object(RuntimeManager, "container_runtime", new_callable=PropertyMock, return_value=None), \
+                patch.object(RuntimeManager, "start_app_async", return_value=True):
+            answer, failed = self.tool(token, "set_app_variables",
+                                       {"site_id": self.site, "set": {"SITE_TITLE": "Status"}})
+            self.assertFalse(failed, answer)
+            stored = apps.decrypt_env(self.row("sites", self.site)["app_env"], secret)
+            self.assertEqual(stored, {"ADMIN_PASSWORD": "keep-this-password", "SITE_TITLE": "Status", "MODE": "a"})
+            answer, failed = self.tool(token, "set_app_variables", {"site_id": self.site, "set": {"MODE": "z"}})
+            self.assertTrue(failed, answer)
+            answer, failed = self.tool(token, "set_app_variables", {"site_id": self.site, "set": {"NOPE": "1"}})
+            self.assertTrue(failed, answer)
+            answer, failed = self.tool(token, "set_app_variables", {"site_id": self.site, "remove": ["MODE"]})
+            self.assertFalse(failed, answer)
+        stored = apps.decrypt_env(self.row("sites", self.site)["app_env"], secret)
+        self.assertEqual(stored, {"ADMIN_PASSWORD": "keep-this-password", "SITE_TITLE": "Status"})
+
+    # -- the way in ---------------------------------------------------------------
+    def test_a_web_request_cannot_pose_as_the_connector(self):
+        """What marks the connector's own actions is a WSGI key no client can
+        send: headers arrive as HTTP_*."""
+        self.assertFalse(CONNECTOR_ENVIRON.upper().startswith("HTTP_"))
+        with patch.object(RuntimeManager, "stop_site", return_value=None) as stopped:
+            answer = self.client.post(f"/sites/{self.site}/stop", headers={
+                "webmanager.connector": json.dumps({"user_id": self.owner, "client": "x"}),
+                "Webmanager-Connector": json.dumps({"user_id": self.owner, "client": "x"})})
+        self.assertIn(answer.status_code, (302, 303, 400, 401))
+        stopped.assert_not_called()
+        self.login_user(self.owner)
+        with patch.object(RuntimeManager, "stop_site", return_value=None) as stopped:
+            self.assertEqual(self.client.post(f"/sites/{self.site}/stop").status_code, 400)  # no CSRF token
+        stopped.assert_not_called()
+
+    def test_changes_take_checked_arguments(self):
+        token = self.token_for(self.owner)
+        for name, arguments in (("control_site", {"site_id": self.site, "action": "explode"}),
+                                ("control_site", {"site_id": "one", "action": "stop"}),
+                                ("delete_site", {"site_id": self.site, "delete_data": "maybe"}),
+                                ("set_app_variables", {"site_id": self.site, "set": ["A"]}),
+                                ("set_app_resources", {"site_id": self.site, "cpus": "lots"}),
+                                ("share_site", {"site_id": self.site}),
+                                ("deploy", {"source_id": self.repository})):
+            answer, failed = self.tool(token, name, arguments)
+            self.assertTrue(failed, (name, answer))
+            self.assertNotEqual(answer, "Internal error", name)
+        self.assertEqual(self.row("sites", self.site)["status"], "running")
 
 
 if __name__ == "__main__":

@@ -28,7 +28,21 @@ def csrf_token():
     return token
 
 
+# Set only by the Claude connector for the dashboard action it runs inside this
+# process (mcp.py). A web request can't set it: a WSGI server only fills in
+# HTTP_* keys from what a client sends.
+CONNECTOR_ENVIRON = "webmanager.connector"
+
+
+def connector_request():
+    """Who the Claude connector is acting for in this request ({"user_id",
+    "client"}), or None for an ordinary request."""
+    return request.environ.get(CONNECTOR_ENVIRON)
+
+
 def validate_csrf():
+    if connector_request() is not None:
+        return  # it came with a Bearer token, which a browser never sends by itself
     expected = session.get("_csrf_token", "")
     supplied = request.form.get("_csrf_token", "")
     if not expected or not supplied or not hmac.compare_digest(expected, supplied):
