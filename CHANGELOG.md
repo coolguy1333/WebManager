@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.19.0](https://github.com/coolguy1333/WebManager/compare/v2.18.0...v2.19.0) (2026-12-17)
+
+
+### Features
+
+* let the Claude connector make changes, not only read ([7c7484e](https://github.com/coolguy1333/WebManager/commit/7c7484ef10dc8fd488e184240b5d5a5051916eb3))
+* let the Claude connector make changes, not only read ([0625ae5](https://github.com/coolguy1333/WebManager/commit/0625ae5cd19ebd0dbdfe2b87638e2b6a030f087a))
+
 ## [2.18.0](https://github.com/coolguy1333/WebManager/compare/v2.17.5...v2.18.0) (2026-12-17)
 
 
