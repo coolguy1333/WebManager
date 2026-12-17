@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.18.0](https://github.com/coolguy1333/WebManager/compare/v2.17.5...v2.18.0) (2026-12-17)
+
+
+### Features
+
+* add a read-only Claude connector (MCP) at /mcp ([a6810ee](https://github.com/coolguy1333/WebManager/commit/a6810ee9d8a6d6597a3b6c6c63767b3b3bf50e94))
+* add a read-only Claude connector (MCP) at /mcp ([85cd853](https://github.com/coolguy1333/WebManager/commit/85cd8531ff1018bfd89e8bd471efa39864dac560))
+
 ## [2.17.5](https://github.com/coolguy1333/WebManager/compare/v2.17.4...v2.17.5) (2026-12-15)
 
 
