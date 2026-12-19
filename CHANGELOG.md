@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.20.1](https://github.com/coolguy1333/WebManager/compare/v2.20.0...v2.20.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* keep managed nginx configs owned by the webmanager user ([e788c5c](https://github.com/coolguy1333/WebManager/commit/e788c5c43579b7f52cce7baba1fc4c1f04596417))
+* keep managed nginx configs owned by the webmanager user ([108130d](https://github.com/coolguy1333/WebManager/commit/108130d0fde00bc5b109d5da9d37bb953a3b655c))
+
 ## [2.20.0](https://github.com/coolguy1333/WebManager/compare/v2.19.0...v2.20.0) (2026-12-19)
 
 
