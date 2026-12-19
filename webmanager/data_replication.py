@@ -16,6 +16,7 @@ import contextlib
 import http.client
 import os
 import posixpath
+import re
 import shutil
 import tarfile
 import tempfile
@@ -35,7 +36,40 @@ TIMEOUT_SECONDS = 300
 REPOSITORIES_PREFIX = "repositories"
 APP_DATA_PREFIX = "app-data"
 
+# Folders Git is still cloning into, or old copies being removed, next to a
+# source's checkout (git_service.clone_repository): .<name>.clone-<hex> and
+# .<name>.backup-<hex>. They come and go while the snapshot is being made.
+TRANSIENT_RE = re.compile(r"^\..+\.(?:clone|backup)-[0-9a-f]{32}$")
+
 bp = Blueprint("data_replication", __name__)
+
+
+def _add_tree(archive, path: Path, arcname: str):
+    """Add a folder like archive.add would, but leave out clones still being
+    made and skip anything that disappears while it is read, instead of
+    failing the whole snapshot (an update can swap a checkout meanwhile)."""
+    try:
+        info = archive.gettarinfo(str(path), arcname)
+    except FileNotFoundError:
+        return
+    if info is None:  # a socket or other file tar can't hold
+        return
+    if info.isreg():
+        try:
+            with open(path, "rb") as handle:
+                archive.addfile(info, handle)
+        except FileNotFoundError:
+            return
+        return
+    archive.addfile(info)
+    if info.isdir():
+        try:
+            names = sorted(os.listdir(path))
+        except (FileNotFoundError, NotADirectoryError):
+            return
+        for name in names:
+            if not TRANSIENT_RE.match(name):
+                _add_tree(archive, path / name, f"{arcname}/{name}")
 
 
 def _link_stays_inside(relative: str, target: str) -> bool:
@@ -275,7 +309,7 @@ def data_snapshot():
     try:
         with tarfile.open(archive_path, mode="w") as archive:
             if repository_root.is_dir():
-                archive.add(repository_root, arcname=REPOSITORIES_PREFIX)
+                _add_tree(archive, repository_root, REPOSITORIES_PREFIX)
             if runtime is not None:
                 app_ids = [
                     row["id"]

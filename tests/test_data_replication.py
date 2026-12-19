@@ -260,6 +260,40 @@ class DataSnapshotEndpointTests(unittest.TestCase):
             hub.token = ""
             hub._token_hash = None
 
+    def test_clones_in_progress_and_files_that_vanish_are_left_out(self):
+        """A source update can be cloning (or swapping a checkout) while the
+        snapshot is made: that must not fail the snapshot."""
+        from webmanager import data_replication
+
+        repository_root = Path(self.app.config["REPOSITORY_ROOT"])
+        (repository_root / "1" / "4").mkdir(parents=True)
+        (repository_root / "1" / "4" / "index.html").write_text("hi", encoding="utf-8")
+        (repository_root / "1" / ".4.pending").mkdir()
+        (repository_root / "1" / ".4.pending" / "index.html").write_text("next", encoding="utf-8")
+        clone = repository_root / "1" / f"..4.pending.clone-{'a' * 32}"
+        (clone / "images").mkdir(parents=True)
+        (clone / "images" / "photo.jpg").write_text("x", encoding="utf-8")
+        (repository_root / "1" / f".4.backup-{'b' * 32}").mkdir()
+        real_open = open
+
+        def vanishing_open(path, *args, **kwargs):
+            if str(path).endswith("gone.txt"):
+                raise FileNotFoundError(path)
+            return real_open(path, *args, **kwargs)
+
+        (repository_root / "1" / "4" / "gone.txt").write_text("soon gone", encoding="utf-8")
+        buffer = io.BytesIO()
+        with patch("builtins.open", side_effect=vanishing_open), \
+                tarfile.open(fileobj=buffer, mode="w") as archive:
+            data_replication._add_tree(archive, repository_root, "repositories")
+        buffer.seek(0)
+        with tarfile.open(fileobj=buffer) as archive:
+            names = archive.getnames()
+        self.assertIn("repositories/1/4/index.html", names)
+        self.assertIn("repositories/1/.4.pending/index.html", names)
+        self.assertFalse([name for name in names if ".clone-" in name or ".backup-" in name], names)
+        self.assertNotIn("repositories/1/4/gone.txt", names)
+
 
 class SyncDataAdminRouteTests(unittest.TestCase):
     setUp_base = base.WebManagerTestCase.setUp
