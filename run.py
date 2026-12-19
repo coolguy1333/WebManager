@@ -29,6 +29,17 @@ if len(sys.argv) > 1 and sys.argv[1] == "restore":
         print(f"The backup's settings file was saved as {outcome['settings']}.")
     raise SystemExit(0)
 
+if len(sys.argv) > 1 and sys.argv[1] == "source-address":
+    # `sudo webmanager-source-address [ID NEW_ADDRESS [--branch B]]`: list the
+    # sources, or point one at its repository's new address (see source_address.py).
+    from webmanager.source_address import run_command
+
+    try:
+        raise SystemExit(run_command(sys.argv[2:]))
+    except StartupError as exc:
+        print(f"WebManager cannot start: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
+
 if len(sys.argv) > 1 and sys.argv[1] == "doctor":
     # `sudo webmanager-doctor`: check everything WebManager depends on, without
     # starting it (and without needing to be able to sign in).

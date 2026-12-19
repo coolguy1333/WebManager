@@ -637,6 +637,41 @@ class ControlTests(McpBase):
         self.assertEqual(answer["message"], "Already up to date.")
         check.assert_called_once_with(self.repository)
 
+    def test_a_sources_address_is_changed_in_place(self):
+        token = self.token_for(self.owner)
+        readable = {"ok": True, "message": "Connected.", "default_branch": "main", "branches": ["main"]}
+        site_before = dict(self.row("sites", self.site))
+        with patch("webmanager.source_address.test_repository_access", return_value=readable) as tested, \
+                patch("webmanager.git_service.check_repository_host", return_value=[]):
+            answer, failed = self.tool(token, "change_source_address", {
+                "source_id": self.repository, "address": "https://git.example.com/new-home/shop"})
+        self.assertFalse(failed, answer)
+        self.assertEqual(tested.call_args.args, ("https://git.example.com/new-home/shop.git", None))
+        self.assertEqual(answer["source"]["id"], self.repository)
+        self.assertEqual(answer["source"]["address"], "https://git.example.com/new-home/shop.git")
+        self.assertIn("now comes from", answer["message"])
+        self.assertNotIn("hunter2", json.dumps(answer))
+        self.assertEqual(dict(self.row("sites", self.site)), site_before)
+        with self.app.app_context():
+            entry = get_db().execute("SELECT * FROM activity ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertEqual(entry["action"], "Changed a source's address")
+        self.assertIn("(through Claude: Claude)", entry["detail"])
+        # A failed test is an error, and nothing changes.
+        with patch("webmanager.source_address.test_repository_access", return_value={
+                    "ok": False, "message": "No repository at that address.", "default_branch": None,
+                    "branches": []}), \
+                patch("webmanager.git_service.check_repository_host", return_value=[]):
+            answer, failed = self.tool(token, "change_source_address", {
+                "source_id": self.repository, "address": "https://git.example.com/nowhere/shop", "branch": "dev"})
+        self.assertTrue(failed)
+        self.assertIn("was not changed", answer)
+        self.assertEqual(self.row("repositories", self.repository)["url"], "https://git.example.com/new-home/shop.git")
+        # Not for someone else's source.
+        answer, failed = self.tool(self.token_for(self.other), "change_source_address", {
+            "source_id": self.repository, "address": "https://git.example.com/theirs/shop"})
+        self.assertTrue(failed)
+        self.assertIn("Not found", answer)
+
     def test_teams_and_sharing(self):
         token = self.token_for(self.owner)
         answer, failed = self.tool(token, "create_team", {"name": "Friends"})

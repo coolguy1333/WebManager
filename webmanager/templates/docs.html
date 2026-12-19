@@ -114,6 +114,8 @@
     {% else %}
     <p>On other Git hosts, private repositories need an administrator's help.</p>
     {% endif %}
+    <h3>The repository moved or was renamed</h3>
+    <p>Don't remove the source: that deletes every site that uses it. Open it on <a href="{{ url_for('deployments.dashboard', view='sources') }}">Sources</a> and use <strong>Change address</strong>. The new address is tested first; if this server can't read it, nothing changes. Its sites, addresses and settings stay, and keep running until the next update pulls from the new address.</p>
   {% endcall %}
 
   {% call topic("limits", "Limits and plans", "grid") %}

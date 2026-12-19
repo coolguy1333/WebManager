@@ -15,6 +15,7 @@ UPDATER_TIMER=/etc/systemd/system/webmanager-update.timer
 UPDATER_PATH=/etc/systemd/system/webmanager-update.path
 UNINSTALL_COMMAND=/usr/local/sbin/webmanager-uninstall
 DOCTOR_COMMAND=/usr/local/sbin/webmanager-doctor
+SOURCE_ADDRESS_COMMAND=/usr/local/sbin/webmanager-source-address
 RESTORE_COMMAND=/usr/local/sbin/webmanager-restore
 PROMOTE_COMMAND=/usr/local/sbin/webmanager-promote
 ENABLE_APPS_COMMAND=/usr/local/sbin/webmanager-enable-apps
@@ -60,7 +61,7 @@ if [[ $PURGE_DATA -eq 1 ]] && command -v docker >/dev/null 2>&1; then
     docker volume ls -q --filter name=webmanager-app- | xargs -r docker volume rm >/dev/null 2>&1 || true
 fi
 
-rm -f "$SERVICE_FILE" "$UPDATER_SERVICE" "$UPDATER_TIMER" "$UPDATER_PATH" "$UPDATER_SCRIPT" "$UNINSTALL_COMMAND" "$DOCTOR_COMMAND" "$RESTORE_COMMAND" "$PROMOTE_COMMAND" "$LOGROTATE_FILE" \
+rm -f "$SERVICE_FILE" "$UPDATER_SERVICE" "$UPDATER_TIMER" "$UPDATER_PATH" "$UPDATER_SCRIPT" "$UNINSTALL_COMMAND" "$DOCTOR_COMMAND" "$SOURCE_ADDRESS_COMMAND" "$RESTORE_COMMAND" "$PROMOTE_COMMAND" "$LOGROTATE_FILE" \
     "$ENABLE_APPS_COMMAND" "$CONTROL_COMMAND" "$CONTROL_SERVICE" "$CONTROL_PATH"
 systemctl daemon-reload
 systemctl reset-failed webmanager webmanager-update.service 2>/dev/null || true

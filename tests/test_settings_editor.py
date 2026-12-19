@@ -244,6 +244,17 @@ class DoctorEnvLoaderTests(unittest.TestCase):
         self.assertNotRegex(doctor, r"(?m)^\s*(source|\.)\s+/etc/webmanager")
         self.assertIn("load_env_file /etc/webmanager/webmanager.env", doctor)
 
+    def test_source_address_reads_the_settings_the_same_way(self):
+        def loader(name):
+            text = (ROOT / "deploy" / "debian" / name).read_text(encoding="utf-8")
+            body = text.split("# --- load_env_file: begin", 1)[1].split("# --- load_env_file: end ---", 1)[0]
+            return body.split("\n", 1)[1]  # past the marker line's own comment
+
+        self.assertEqual(loader("source-address.sh"), loader("doctor.sh"))
+        script = (ROOT / "deploy" / "debian" / "source-address.sh").read_text(encoding="utf-8")
+        self.assertIn("load_env_file /etc/webmanager/webmanager.env", script)
+        self.assertIn("run.py source-address", script)
+
     def test_no_script_sources_a_file_the_dashboard_can_write(self):
         for path in [*sorted((ROOT / "deploy").rglob("*.sh")), ROOT / "setup.sh", ROOT / "configure-google.sh",
                      ROOT / "uninstall.sh"]:

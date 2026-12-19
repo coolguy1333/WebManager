@@ -15,6 +15,7 @@ UPDATER_TIMER=/etc/systemd/system/webmanager-update.timer
 UPDATER_PATH=/etc/systemd/system/webmanager-update.path
 UNINSTALL_COMMAND=/usr/local/sbin/webmanager-uninstall
 DOCTOR_COMMAND=/usr/local/sbin/webmanager-doctor
+SOURCE_ADDRESS_COMMAND=/usr/local/sbin/webmanager-source-address
 RESTORE_COMMAND=/usr/local/sbin/webmanager-restore
 PROMOTE_COMMAND=/usr/local/sbin/webmanager-promote
 ENABLE_APPS_COMMAND=/usr/local/sbin/webmanager-enable-apps
@@ -131,6 +132,7 @@ for required in \
     webmanager \
     deploy/debian/uninstall.sh \
     deploy/debian/doctor.sh \
+    deploy/debian/source-address.sh \
     deploy/debian/restore.sh \
     deploy/debian/promote.sh \
     deploy/debian/enable-apps.sh \
@@ -649,6 +651,13 @@ fi
 if ! install -o root -g root -m 0755 "$SCRIPT_DIR/doctor.sh" "$DOCTOR_COMMAND"; then
     if [[ $SELF_UPDATE -eq 1 ]]; then
         echo "The existing updater sandbox deferred $DOCTOR_COMMAND until the next update."
+    else
+        exit 1
+    fi
+fi
+if ! install -o root -g root -m 0755 "$SCRIPT_DIR/source-address.sh" "$SOURCE_ADDRESS_COMMAND"; then
+    if [[ $SELF_UPDATE -eq 1 ]]; then
+        echo "The existing updater sandbox deferred $SOURCE_ADDRESS_COMMAND until the next update."
     else
         exit 1
     fi

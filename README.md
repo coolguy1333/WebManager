@@ -981,6 +981,41 @@ All browser actions use POST/Redirect/GET with a `303 See Other` response.
 Refreshing a result page or navigating back does not repeat start, stop,
 restart, update, settings, or deletion requests.
 
+### When a repository moves: change a source's address
+
+If a repository is renamed or moved to another account or organisation, don't
+delete its source (that deletes every site, domain and setting that uses it).
+Change its address instead. Open the source under **Sources**, then
+**Change address**, enter the new address (and branch, if it changes), and
+select **Test and change**. Everything else stays: the source's id, its sites,
+domains and addresses, settings, deploy hook, history and app data.
+
+- The new address is tested first, the way **Test connection** does, with the
+  owner's access. For a private GitHub repository WebManager first asks GitHub
+  again which repositories the owner's GitHub App installations reach (their
+  own account's and every organisation's), so a repository that moved to an
+  organisation where the App is installed is found. If this server can't read
+  the new address, nothing changes.
+- Nothing is cloned right away, so the sites keep running. The source is
+  checked straight after (when it has a schedule): the new address is cloned
+  into a separate folder and swapped in only after a good clone, like every
+  update. An update that was waiting from the old address is dropped.
+- Tokens WebManager kept in memory for the old address are forgotten.
+- It is recorded in the activity log. A replica gets the new address with its
+  next copy of the database.
+
+On the server (over SSH, no sign-in needed), on the primary:
+
+```bash
+sudo webmanager-source-address                 # list the sources with their ids
+sudo webmanager-source-address 12 https://github.com/new-owner/site.git
+sudo webmanager-source-address 12 https://github.com/new-owner/site.git --branch main
+```
+
+`--default-branch` switches to the repository's default branch; without
+`--branch`, the branch stays. Claude can do the same with the connector's
+`change_source_address` tool.
+
 ### Needs attention
 
 The Sites summary counts only conditions WebManager can verify:
@@ -1461,7 +1496,7 @@ you can do yourself:
 | --- | --- |
 | Start, stop, restart and delete sites and apps | Make a backup |
 | Add a source and deploy a site or app from it | Check for, approve and automate WebManager updates |
-| Check a source for updates; approve, discard or force one; set its schedule; delete it | Check every source for updates |
+| Check a source for updates; approve, discard or force one; set its schedule; change its address; delete it | Check every source for updates |
 | Rename a site or change its address | Add, remove and choose the default shared domain |
 | Set an app's variables and its memory, CPU and process limits | Turn app hosting on or off |
 | Share a site with a person or team, and stop sharing | Update another server of the group or change its settings; sync a replica |
@@ -1942,6 +1977,7 @@ sudo systemctl reload nginx
   webmanager-update
   webmanager-uninstall
   webmanager-doctor
+  webmanager-source-address
   webmanager-restore
   webmanager-promote
   webmanager-enable-apps
