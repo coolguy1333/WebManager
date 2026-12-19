@@ -407,6 +407,12 @@ install -d -o webmanager -g webmanager -m 0750 \
     "$DATA_DIR/repositories" \
     "$DATA_DIR/nginx" \
     "$DATA_DIR/logs"
+# Everything WebManager's own Nginx reads or writes is the service's. A config
+# left behind by something that ran as root (mode 644, owner root) can't be
+# rewritten by the service, so every change failed with "Permission denied"
+# and apps went 503: hand anything like that back. -h: never follow a link.
+find "$DATA_DIR/nginx" -xdev \( ! -user webmanager -o ! -group webmanager \) \
+    -exec chown -h webmanager:webmanager {} + 2>/dev/null || true
 install -d -o root -g webmanager -m 0710 "$UPDATER_STATE"
 install -d -o webmanager -g webmanager -m 0750 "$UPDATER_STATE/requests"
 # The System page's "Install updates automatically" switch is this file

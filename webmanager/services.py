@@ -12,6 +12,7 @@ from pathlib import Path
 from . import app_limits, apps as app_support
 from .db import get_db
 from .domains import site_hostname, site_hostnames
+from .managed_files import ensure_directory, remove_stale_temporary_files, write_managed_file
 from .usage_sampler import UsageSampler
 from .nginx import (
     NginxConfigError,
@@ -941,18 +942,23 @@ class RuntimeManager:
 
     def _write_all_nginx_configs_locked(self, database, activating_site_id=None):
         # A host without IPv6 can't open [::1]; Nginx would refuse to start.
+        # Each file is replaced in one step (never half-written for a reload)
+        # and ends up WebManager's own, even if something running as root
+        # left a root-owned copy that this user couldn't open for writing.
         if ipv6_loopback_available():
             def emit(path, text):
-                path.write_text(text, encoding="utf-8")
+                write_managed_file(path, text)
         else:
             def emit(path, text):
-                path.write_text(drop_ipv6_listeners(text), encoding="utf-8")
+                write_managed_file(path, drop_ipv6_listeners(text))
         try:
             root = Path(self.app.config["NGINX_ROOT"])
             config_dir = root / "conf.d"
-            config_dir.mkdir(parents=True, exist_ok=True)
+            ensure_directory(config_dir)
             for directory in ("client_body", "proxy", "fastcgi", "uwsgi", "scgi"):
-                (root / "temp" / directory).mkdir(parents=True, exist_ok=True)
+                ensure_directory(root / "temp" / directory)
+            remove_stale_temporary_files(config_dir)
+            remove_stale_temporary_files(root)
 
             # Running sites, plus every site some thread is starting right now
             # (it isn't marked running yet, but its config must stay).

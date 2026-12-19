@@ -1,13 +1,24 @@
+import os
 import sys
+from pathlib import Path
 
 from webmanager import StartupError, create_app
+from webmanager.managed_files import drop_to_data_owner
+
+# Started as root (sudo python run.py, a root shell on the server): become the
+# user that owns the data folder first, so nothing written below (Nginx
+# configs, the database, logs) ends up owned by root where the server can't
+# change it any more.
+_switched_to = drop_to_data_owner(
+    Path(os.environ.get("WEBMANAGER_DATA_DIR") or Path(__file__).resolve().parent / "instance")
+    .expanduser()
+)
+if _switched_to:
+    print(f"Running as {_switched_to}, the owner of WebManager's data.", file=sys.stderr)
 
 if len(sys.argv) > 1 and sys.argv[1] == "restore":
     # `sudo webmanager-restore FILE` (WebManager must be stopped): put a backup's
     # database and keys in place. Sources are cloned again when it next starts.
-    import os
-    from pathlib import Path
-
     from webmanager.backups import BackupError, restore_backup
 
     if len(sys.argv) != 3:
@@ -53,7 +64,8 @@ if len(sys.argv) > 1 and sys.argv[1] == "doctor":
 
 
 try:
-    app = create_app()
+    # The server itself: it starts sites and runs the background work.
+    app = create_app({"BACKGROUND_TASKS": True})
 except StartupError as exc:
     # A configuration problem: say what to fix, not where in the code it failed.
     print(f"WebManager cannot start: {exc}", file=sys.stderr)
