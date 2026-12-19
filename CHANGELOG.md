@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.20.0](https://github.com/coolguy1333/WebManager/compare/v2.19.0...v2.20.0) (2026-12-19)
+
+
+### Features
+
+* change a source's address in place when its repository moves ([7fd17cd](https://github.com/coolguy1333/WebManager/commit/7fd17cdb06acbce2b712d47dea3b8499118e1ec7))
+* change a source's address in place when its repository moves ([1476e41](https://github.com/coolguy1333/WebManager/commit/1476e41fbb19719984d54cf2f01f19019f417c24))
+
+
+### Bug Fixes
+
+* explain git host resets and server errors in plain words ([9092011](https://github.com/coolguy1333/WebManager/commit/9092011f68f7bc2898efb34a2dbc62fec9c6d903))
+* keep the replica data snapshot going while a source is cloned ([fb55bbf](https://github.com/coolguy1333/WebManager/commit/fb55bbf261e46e1e183798bae9b3cd68bd2d1742))
+
 ## [2.19.0](https://github.com/coolguy1333/WebManager/compare/v2.18.0...v2.19.0) (2026-12-17)
 
 
