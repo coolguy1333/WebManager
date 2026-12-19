@@ -269,8 +269,9 @@
   {% set update = repository_update_states[repository.id] %}
   {% set can_edit = manage_all or repository.user_id == g.user.id %}
   {% set hook_open = request.args.get('hook') == repository.id|string %}
+  {% set address_open = request.args.get('address') == repository.id|string %}
   {% set users_of = repository_sites.get(repository.id, []) %}
-  <details class="record" id="source-{{ repository.id }}" {% if hook_open or repository.pending_commit or update.state in ['failed', 'checking', 'updating'] or repository.status == 'error' %}open{% endif %}>
+  <details class="record" id="source-{{ repository.id }}" {% if hook_open or address_open or repository.pending_commit or update.state in ['failed', 'checking', 'updating'] or repository.status == 'error' %}open{% endif %}>
     <summary>
       <span class="record-icon">{{ ui.icon('git', 18) }}</span>
       <span class="record-title"><strong>{{ repository.name }}</strong><small>{{ repository.url }} · <span class="mono">{{ repository.branch or "default branch" }}</span> · {% if repository.last_refreshed_at %}pulled {{ repository.last_refreshed_at|ago }}{% else %}not pulled yet{% endif %}</small></span>
@@ -396,6 +397,19 @@
           </form>
           {% endif %}
         </div>
+      </details>
+
+      <details class="inline-disclosure" {% if address_open %}open{% endif %}>
+        <summary>{{ ui.icon('git', 14) }}Change address</summary>
+        <form class="stack mt-16" method="post" action="{{ url_for('deployments.change_repository_address', repository_id=repository.id) }}" data-loading>
+          {{ ui.csrf() }}
+          <p class="hint">The repository moved or was renamed? Give its new address. This server reads it first (with the owner's GitHub connection for a private repository); if it can't, nothing changes. Everything else stays: its sites, addresses, settings and history. They keep running until the next update pulls from the new address.</p>
+          <div class="form-row">
+            <label class="field grow"><span>New repository address</span><input name="repository_url" maxlength="2048" value="{{ repository.url }}" required autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span>Branch <span class="hint">optional</span></span><input name="branch" maxlength="200" value="{{ repository.branch or '' }}" placeholder="Its default branch" autocomplete="off" spellcheck="false"></label>
+          </div>
+          <div class="actions"><button class="btn btn-sm" type="submit" data-loading-text="Testing…">Test and change</button></div>
+        </form>
       </details>
 
       <div class="record-actions">

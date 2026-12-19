@@ -36,6 +36,7 @@ LABELS = {
     "deployments.delete_site": "Deleted a site",
     "deployments.delete_repository": "Deleted a Git source",
     "deployments.repository_hook": "Changed a source's deploy hook",
+    "deployments.change_repository_address": "Changed a source's address",
     "admin.install_program_update": "Approved a WebManager update",
     "admin.set_program_auto_install": "Changed automatic WebManager updates",
     "admin.check_program_update": "Checked for WebManager updates",

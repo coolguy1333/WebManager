@@ -357,11 +357,58 @@ def installation_token(database, installation_id: int, repository: str) -> str |
 
 
 def _installation_for(database, user_id, repository: str) -> int | None:
+    # GitHub matches owner and repository names in any case, so do we.
     row = database.execute(
-        "SELECT installation_id FROM github_app_repositories WHERE user_id = ? AND full_name = ?",
+        "SELECT installation_id FROM github_app_repositories WHERE user_id = ? AND full_name = ? COLLATE NOCASE",
         (user_id, repository),
     ).fetchone()
     return row["installation_id"] if row is not None else None
+
+
+def _installation_from_github(database, user_id, repository: str) -> int | None:
+    """Ask GitHub again which of this person's installations (their own
+    account's or an organisation's) reaches a repository, saving the answer."""
+    token = user_token(database, user_id)
+    if not token:
+        return None
+    try:
+        for repo in app_repositories(database, user_id, token):
+            if repo["full_name"].lower() == repository.lower():
+                return repo["installation_id"]
+    except GitHubError:
+        return None
+    return None
+
+
+def refresh_app_repositories(database, user_id) -> bool:
+    """Ask GitHub again which repositories this person's installations of the
+    App reach (their own account's and every organisation's they can see), so
+    a repository that was moved or newly given to the App is found. True if
+    GitHub answered. Nothing to do for OAuth connections or without one."""
+    _repo_cache.pop(user_id, None)
+    row = database.execute("SELECT github_kind FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None or row["github_kind"] != "app" or app(database) is None:
+        return False
+    token = user_token(database, user_id)
+    if not token:
+        return False
+    try:
+        app_repositories(database, user_id, token)
+    except GitHubError as exc:
+        current_app.logger.warning("Could not list the GitHub app's repositories: %s", exc)
+        return False
+    return True
+
+
+def forget_repository(url: str):
+    """Drop the installation tokens kept in memory for one repository (for
+    example its old address after it moved), so none is reused for it."""
+    repository = repository_path(url)
+    if repository is None:
+        return
+    with _installation_lock:
+        for key in [key for key in _installation_tokens if key[1] == repository.lower()]:
+            _installation_tokens.pop(key, None)
 
 
 def _app_token_for(database, user_id, url: str) -> str | None:
@@ -369,23 +416,20 @@ def _app_token_for(database, user_id, url: str) -> str | None:
     their own installations of the App (as GitHub told us with their own
     token), or None."""
     repository = repository_path(url)
-    if repository is None:
+    if repository is None or app(database) is None:
         return None
     installation = _installation_for(database, user_id, repository)
-    if installation is None:
-        # Perhaps installed or given access since we last asked GitHub.
-        token = user_token(database, user_id)
+    if installation is not None:
+        token = installation_token(database, installation, repository)
         if token:
-            try:
-                for repo in app_repositories(database, user_id, token):
-                    if repo["full_name"].lower() == repository.lower():
-                        installation = repo["installation_id"]
-                        break
-            except GitHubError:
-                return None
-    if installation is None:
+            return token
+    # Not known yet, or that installation no longer reaches it (the repository
+    # moved to another account or organisation, or the App was installed
+    # again): perhaps installed or given access since we last asked GitHub.
+    found = _installation_from_github(database, user_id, repository)
+    if found is None or found == installation:
         return None
-    return installation_token(database, installation, repository)
+    return installation_token(database, found, repository)
 
 
 def failure_hint(database, user_id, url: str) -> str:

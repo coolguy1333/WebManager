@@ -808,6 +808,25 @@ def update_source(args):
     return _done(_act(_SOURCE_ACTIONS[args["action"]], repository_id=args["source_id"]))
 
 
+CHANGE_SOURCE_ADDRESS = {
+    **SOURCE,
+    "address": {"type": "string", "maxLength": 500, "required": True,
+                "description": "The repository's new https address, e.g. https://github.com/new-owner/site"},
+    "branch": {"type": "string", "maxLength": 200,
+               "description": "A new branch. Leave it out to keep the current one"},
+}
+
+
+def change_source_address(args):
+    form = {"repository_url": args["address"]}
+    if args["branch"] is not None:
+        form["branch"] = args["branch"]
+    outcome = _done(_act("deployments.change_repository_address", form, repository_id=args["source_id"]))
+    from .deployments import owned_repository
+
+    return {**outcome, "source": _source_view(owned_repository(args["source_id"], manage=True))}
+
+
 SET_SOURCE_UPDATES = {
     **SOURCE,
     "updates": {"type": "string", "enum": ["approval", "automatic"], "required": True,
@@ -1005,6 +1024,10 @@ CHANGES = [
      ADD_SOURCE, add_source, False),
     ("update_source", "Look for a source's new commit, or approve, discard or force the update that is "
      "waiting. Its sites and apps get the new version.", UPDATE_SOURCE, update_source, False),
+    ("change_source_address", "Point a source at its repository's new address after the repository moved "
+     "(to another account or organisation) or was renamed. Its sites, domains, settings and history stay; "
+     "the new address is tested first and nothing changes if this server can't read it.",
+     CHANGE_SOURCE_ADDRESS, change_source_address, False),
     ("set_source_updates", "Choose whether a source's updates wait for approval or install by themselves, "
      "and how often.", SET_SOURCE_UPDATES, set_source_updates, False),
     ("delete_source", "Delete a source and every site and app deployed from it. This can't be undone.",

@@ -64,7 +64,7 @@ from .repository_refresh import (
     split_interval,
 )
 from . import apps as app_support
-from . import quotas
+from . import quotas, source_address
 from .security import login_required, safe_local_path, validate_csrf
 from .services import RuntimeErrorDetail, allocate_port, port_is_available
 
@@ -1370,6 +1370,34 @@ def repository_hook(repository_id):
     # Come back with this source (and its Deploy hook section) open.
     return redirect(
         url_for("deployments.dashboard", view="sources", hook=repository_id) + f"#source-{repository_id}",
+        code=303,
+    )
+
+
+@bp.post("/repositories/<int:repository_id>/address")
+@login_required
+def change_repository_address(repository_id):
+    """Point a source at its repository's new address (it moved or was
+    renamed), keeping its sites, domains, settings and history. The new
+    address is tested first; if this server can't read it, nothing changes."""
+    validate_csrf()
+    owned_repository(repository_id, manage=True)
+    database = get_db()
+    # No branch field (the Claude connector without one): keep the branch.
+    branch = request.form.get("branch") if "branch" in request.form else None
+    address = request.form.get("repository_url", "")
+    try:
+        _refuse_ssh(database, normalize_repo_url(address)[0])
+        outcome = source_address.change_address(
+            current_app, database, repository_id, address, branch, actor_is_admin=bool(g.user["is_admin"]))
+    except GitError as exc:
+        flash(f"The address was not changed: {exc}", "error")
+    except source_address.AddressError as exc:
+        flash(str(exc), "error")
+    else:
+        flash(outcome["message"], "success")
+    return redirect(
+        url_for("deployments.dashboard", view="sources", address=repository_id) + f"#source-{repository_id}",
         code=303,
     )
 
