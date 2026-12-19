@@ -11,6 +11,7 @@ from . import (
     accounts, activity, admin, auth, backups, config_sync, data_replication, db, deployments, domains, github, hooks, mesh, sharing,
     cloudflare, feedback, mcp, mcp_oauth, notifications, replication, status_api, watchdog,
 )
+from . import managed_files
 from .data_replication import DataReplicationManager
 from .repository_refresh import RepositoryRefreshManager
 from .replication import ReplicationError, ReplicationManager
@@ -251,7 +252,7 @@ def create_app(test_config=None):
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
     for key in ("REPOSITORY_ROOT", "NGINX_ROOT", "LOG_ROOT"):
-        Path(app.config[key]).mkdir(parents=True, exist_ok=True)
+        managed_files.ensure_directory(app.config[key])
 
     db.init_app(app)
     auth.init_app(app)
@@ -470,9 +471,21 @@ def create_app(test_config=None):
             peer_urls.append(saved_url)
     app.extensions["mesh_hub"] = mesh_hub
 
-    # Background work (starting sites, polling peers, scheduled Git checks) is
-    # skipped under test and for one-off commands such as `run.py doctor`.
-    if not app.config.get("TESTING") and app.config.get("BACKGROUND_TASKS", True):
+    # Background work (starting sites, polling peers, scheduled Git checks)
+    # runs only in the server itself: run.py asks for it. Anything else that
+    # builds the app (`run.py doctor`, a one-off script, the tests) must not
+    # start, stop or re-route sites behind the running server's back.
+    background = bool(app.config.get("BACKGROUND_TASKS")) and not app.config.get("TESTING")
+    if background and managed_files.owned_by_someone_else(app.instance_path):
+        # As root, everything it wrote (Nginx configs above all) would end up
+        # root-owned, and the server couldn't change it any more.
+        app.logger.warning(
+            "Not starting WebManager's background work: this process runs as root but "
+            "%s belongs to another user. Run it as that user (runuser -u webmanager -- ...).",
+            app.instance_path,
+        )
+        background = False
+    if background:
         if replication_manager.is_replica:
             # A replica mirrors config and data on their own schedules; it
             # doesn't start apps or run scheduled Git checks itself (see

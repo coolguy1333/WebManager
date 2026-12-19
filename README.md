@@ -2064,6 +2064,25 @@ sudo ss -ltnp | grep ':5000'
 
 Confirm `proxy_pass` uses the same host and port as `/etc/webmanager/webmanager.env`.
 
+### "Could not write the managed Nginx configuration: Permission denied"
+
+Something that ran as root wrote one of WebManager's own Nginx files (in
+`/var/lib/webmanager/nginx`), so the service (user `webmanager`) couldn't change it.
+WebManager now replaces those files instead of rewriting them, so the next change
+(or `sudo systemctl restart webmanager`) puts them right, and every update hands
+anything in that folder back to `webmanager`. To fix it by hand:
+
+```bash
+sudo chown -R webmanager:webmanager /var/lib/webmanager/nginx
+sudo systemctl restart webmanager
+```
+
+To run your own Python against an installed WebManager, run it as the service user
+(`sudo runuser -u webmanager -- /opt/webmanager/.venv/bin/python ...`). Building the
+app with `create_app()` in a script doesn't start, stop or re-route any site; only
+the server (`run.py`) does that, and `run.py` started as root switches to the user
+that owns the data folder first.
+
 ### Repository clone fails
 
 View service logs:
