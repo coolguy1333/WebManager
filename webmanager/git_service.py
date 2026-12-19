@@ -204,6 +204,10 @@ def explain_git_error(detail: str, url: str = "", branch: str | None = None) -> 
                 "Use the repository's current address, ending in .git.")
     if "connection timed out" in text or "timed out" in text or "connection refused" in text or "no route to host" in text:
         return "The server couldn't reach that Git host. It may be down, or blocked from this server."
+    if (re.search(r"returned error: 5\d\d", text) or "connection reset" in text or "recv failure" in text
+            or "unexpected disconnect" in text or "early eof" in text or "remote end hung up" in text):
+        return ("The Git host broke off the connection or had a problem of its own (it may be busy or "
+                "down for a moment). WebManager tries again at the next check.")
     return ""
 
 
