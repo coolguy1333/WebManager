@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.22.0](https://github.com/coolguy1333/WebManager/compare/v2.21.0...v2.22.0) (2026-12-20)
+
+
+### Features
+
+* add a What to do line to alerts that lacked one ([637653b](https://github.com/coolguy1333/WebManager/commit/637653b046e55f5475c581314029aa3151ce05b9))
+* add a What to do line to alerts that lacked one ([76df8be](https://github.com/coolguy1333/WebManager/commit/76df8be21a4457d84e53cf8508a2d2e5056837b4))
+
 ## [2.21.0](https://github.com/coolguy1333/WebManager/compare/v2.20.1...v2.21.0) (2026-12-20)
 
 
