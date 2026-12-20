@@ -20,7 +20,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import activity, failover, health, update_status
+from . import activity, cleanup, failover, health, update_status
 from .db import get_db
 from .domains import site_hostnames
 from .redact import scrub
@@ -191,6 +191,7 @@ class Watchdog:
                 self._prune_unverified_domains(database)
                 self._release_replica_names(database)
             self._watch_program_update()
+            self._tidy_disk()
             self._watch_disk()
             self._watch_failover()
         self._primed = True
@@ -563,6 +564,27 @@ class Watchdog:
                          ("What to do", "Join the older one to the newer one as a replica."), *FAILOVER_CHECKLIST],
                 link=link,
             )
+
+    def _tidy_disk(self):
+        """Clear leftovers once a day, and right away when free space drops
+        under cleanup.LOW_FREE_PERCENT (at most every 10 minutes then)."""
+        now = time.time()
+        low = cleanup.free_percent(self.app.instance_path) < cleanup.LOW_FREE_PERCENT
+        last = float(self._state.get("cleanup_at", 0))
+        if now - last < (600 if low else cleanup.ROUTINE_SECONDS):
+            return
+        self._state["cleanup_at"] = now
+        runtime = self.app.extensions.get("runtime_manager")
+        container = getattr(runtime, "container_runtime", None)
+        try:
+            result = cleanup.run(getattr(container, "binary", None), self.app.config.get("LOG_ROOT"),
+                                 self.app.instance_path, aggressive=low)
+        except Exception:  # noqa: BLE001 - never stop the watchdog round
+            self.app.logger.exception("Automatic cleanup failed")
+            return
+        if result["done"]:
+            activity.record_system(self.app, "Cleaned up disk space" + (" (disk was low)" if low else ""),
+                                   cleanup.summary(result), ok=True)
 
     def _watch_disk(self):
         path = self.app.instance_path
