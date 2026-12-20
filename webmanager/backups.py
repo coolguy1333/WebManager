@@ -323,7 +323,10 @@ class BackupScheduler:
                     details=[("Error", scrub(str(exc), 500)),
                              ("Free disk", f"{free} MB" if free is not None else None),
                              ("Last good backup", f"{_age(last_good['age_seconds'])} ago ({last_good['created_at']} UTC)"
-                              if last_good else "none yet")],
+                              if last_good else "none yet"),
+                             ("What to do", "Free disk space if it is low, then press Create backup on System → "
+                                            "Updates to try again. Until one succeeds, the newest good backup "
+                                            "above is all you can restore from.")],
                     link=notifier.link("/admin/?section=updates"),
                 )
             return False
