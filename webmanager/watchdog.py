@@ -294,7 +294,11 @@ class Watchdog:
                 self.app, "Restarted the site web server",
                 "It had stopped answering." + ("" if back else " It is still down."), ok=back,
             )
-            details = [("Came back", "yes" if back else "no"), ("Port", str(gateway_port))]
+            details = [("Came back", "yes" if back else "no"), ("Port", str(gateway_port)),
+                       ("What to do", "Nothing, it is serving again; if it happens often check memory and disk "
+                                      "on the System page." if back else
+                                      "Sites are unreachable. Read the Nginx check below, fix the config it "
+                                      "names (or free memory/disk), then restart WebManager.")]
             if not back:
                 details.append(("Nginx check", self._nginx_check(runtime)))
             self._notify(
@@ -387,7 +391,10 @@ class Watchdog:
         self._notify(
             "site_down_many", f"{len(entries)} sites are down",
             f"These stopped answering in the same check:\n{text}", "error",
-            details=[("Sites down", str(len(entries))), ("Since", _iso(time.time()))],
+            details=[("Sites down", str(len(entries))), ("Since", _iso(time.time())),
+                     ("What to do", "Many sites failing at once usually means the server, its network or the "
+                                    "web server in front is the problem, not each app. Check the System page "
+                                    "first (disk, memory, Nginx), then the sites one by one.")],
             link=self._link("/?view=sites"), owners=owners, admin=admin,
         )
 
@@ -429,7 +436,24 @@ class Watchdog:
             "SELECT current_commit FROM repositories WHERE id = ?", (row["repository_id"],)
         ).fetchone() if row["repository_id"] else None
         details.append(("Deployed commit", (commit["current_commit"] or "")[:12] if commit else None))
+        details.append(("What to do", self._site_down_advice(row, details, restarted)))
         return details
+
+    @staticmethod
+    def _site_down_advice(row, details, restarted) -> str:
+        facts = {label: value for label, value in details}
+        if row["kind"] != "app":
+            return ("Open the site on the dashboard and check that its folder still has the files and that "
+                    "the address (DNS or tunnel) still points here. Restart it from its page if it looks fine.")
+        if facts.get("Out of memory") == "yes":
+            return "The app ran out of memory: raise its memory limit on its Resources tab, then restart it."
+        if facts.get("Container") == "not found":
+            return "The app's container is gone: open the site and press Deploy to build and start it again."
+        if restarted or facts.get("Restart started") == "yes":
+            return ("WebManager already started a restart. If the site is still down in a few minutes, open its "
+                    "Logs tab to see why the app exits, fix that, and deploy again.")
+        return "Open the site's Logs tab to see why the app stopped, then restart or redeploy it."
+
 
     def _watch_sources(self, database):
         current = {}
@@ -462,7 +486,10 @@ class Watchdog:
                 scrub(row["update_error"] or "No details were recorded.", 500, hide=hide), "error",
                 details=[("Source", row["name"]), ("Branch", row["branch"] or "default"),
                          ("Commit tried", (row["pending_commit"] or "")[:12] or "the newest"),
-                         ("Error", scrub(row["update_error"], 500, hide=hide)), ("Sites using it", sites)],
+                         ("Error", scrub(row["update_error"], 500, hide=hide)), ("Sites using it", sites),
+                         ("What to do", "Open the source: fix the problem the error names (a failing check, a "
+                                        "bad branch or a lost Git login) and press Check for updates. The "
+                                        "running sites keep their old version meanwhile.")],
                 link=link, owners=[row["user_id"]],
             )
             return
@@ -479,7 +506,9 @@ class Watchdog:
             "source_update_waiting", f"An update for {row['name']} is waiting",
             f"Revision {commit[:12]} passed its checks and waits for approval.", "info",
             details=[("Source", row["name"]), ("Commit", commit[:12]), ("Subject", scrub(subject, 300)),
-                     ("Author", scrub(author, 100)), ("Sites using it", sites)],
+                     ("Author", scrub(author, 100)), ("Sites using it", sites),
+                     ("What to do", "Open the source and approve the update to deploy it, or leave it to "
+                                    "keep the current version.")],
             link=link, owners=[row["user_id"]],
         )
 
@@ -498,7 +527,9 @@ class Watchdog:
                     details=[("From", (installed or "")[:12] or None),
                              ("To", (status.get("available_commit") or "")[:12] or None),
                              ("State", state), ("Detail", scrub(status.get("detail"), 500)),
-                             ("Message", scrub(status.get("message"), 500))],
+                             ("Message", scrub(status.get("message"), 500)),
+                             ("What to do", "WebManager keeps running its old version. Open System → Updates, "
+                                            "read the detail, and press Install again once it is fixed.")],
                     link=self._link("/admin/?section=updates"),
                 )
         self._state["update_error"] = key
@@ -615,6 +646,8 @@ class Watchdog:
             "Updates, backups and deploys will start failing.", "warning",
             details=[("Where", "WebManager's data folder"), ("Free", f"{usage.free // (1024 * 1024)} MB"),
                      ("Free %", f"{free_percent:.0f}%"),
+                     ("What to do", "Free space now: delete old backups and unused sites, and prune old "
+                                    "Docker images/build cache (System → Updates shows the biggest folders)."),
                      *[(f"{label} use", f"{size // (1024 * 1024)} MB") for label, size in folders[:3]]],
             link=self._link("/admin/?section=updates"),
         )
