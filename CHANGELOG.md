@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.21.0](https://github.com/coolguy1333/WebManager/compare/v2.20.1...v2.21.0) (2026-12-20)
+
+
+### Features
+
+* clear leftover disk space automatically ([30ea8b2](https://github.com/coolguy1333/WebManager/commit/30ea8b2cedda0fcdfa6694cba46c64e659cd32bb))
+* clear leftover disk space automatically ([f895adb](https://github.com/coolguy1333/WebManager/commit/f895adb0273c88df327ce40ce0a1e42e2b8b7506))
+
 ## [2.20.1](https://github.com/coolguy1333/WebManager/compare/v2.20.0...v2.20.1) (2026-12-19)
 
 
