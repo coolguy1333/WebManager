@@ -671,6 +671,10 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 4px; }
 .danger-zone { border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
 .danger-zone .card-body { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; }
 .danger-zone p { color: var(--text-muted); margin-top: var(--space-0h); }
+/* Words on the left, the button on the right: the same for a site, an app (which has a
+   tick box too) and the delete boxes on the admin pages. */
+.danger-zone .card-body > div:first-child { flex: 1 1 280px; min-width: 0; }
+.danger-zone .card-body > form { flex: none; margin-left: auto; }
 
 /* ---------- Deploy flow ---------- */
 
@@ -901,6 +905,8 @@ fieldset.field legend { margin-bottom: var(--space-1h); }
 }
 .google-button:hover { background: var(--surface-hover); text-decoration: none; }
 .google-mark { width: 18px; height: 18px; }
+/* Every button of the sign-in card is as tall as the Google and GitHub ones. */
+.auth-card .btn-block { min-height: 44px; border-radius: var(--radius); }
 .auth-card > .auth-foot { margin: var(--space-4) 0 0; text-align: center; color: var(--text-faint); font-size: 0.8rem; }
 .auth-page .flash-stack { width: min(400px, 100%); }
 .auth-wrap { display: flex; flex-direction: column; align-items: center; width: 100%; }
@@ -1443,8 +1449,8 @@ input.switch:disabled { opacity: 0.55; cursor: not-allowed; }
 .record-danger {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap;
   margin: 0; padding: var(--space-2h) var(--space-3h);
-  border: 1px dashed color-mix(in srgb, var(--danger) 40%, transparent); border-radius: var(--radius);
-  background: color-mix(in srgb, var(--danger-soft) 45%, transparent);
+  /* The same frame as the delete card on a site's page (.danger-zone). */
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: var(--radius);
 }
 .record-danger > span { display: flex; flex-direction: column; min-width: 0; flex: 1 1 220px; }
 .record-danger strong { font-weight: 580; font-size: 0.88rem; }
