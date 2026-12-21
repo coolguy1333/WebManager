@@ -242,6 +242,13 @@
   </form>
   {% endif %}
 
+  <section class="card" id="sign-ins">
+    <div class="card-header">
+      <div><h2>Signed in somewhere else?</h2><p>Sign out of every browser and device at once, this one included. Changing your password does the same for the others.</p></div>
+      <form method="post" action="{{ url_for('accounts.sign_out_everywhere') }}" data-confirm="Sign out everywhere? You will need to sign in again here too.">{{ ui.csrf() }}<button class="btn" type="submit">{{ ui.icon('logout', 14) }}Sign out everywhere</button></form>
+    </div>
+  </section>
+
   <form class="card" method="post" data-loading>
     {{ ui.csrf() }}
     <div class="card-header"><div><h2>Your name</h2><p>Shown to administrators and on things you own.</p></div></div>

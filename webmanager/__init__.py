@@ -248,6 +248,10 @@ def create_app(test_config=None):
         else:
             app.config["SECRET_KEY"] = _load_or_create_secret(instance_path)
 
+    from .security import session_cookie_name
+
+    app.config["SESSION_COOKIE_NAME"] = session_cookie_name(app.config["SESSION_COOKIE_SECURE"])
+
     if app.config["TRUST_PROXY"]:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 

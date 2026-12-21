@@ -38,6 +38,7 @@ from pathlib import Path
 from flask import Blueprint, Response, current_app, jsonify, render_template, request, session
 
 from . import db as database_module
+from .security import HOST_SESSION_COOKIE, PLAIN_SESSION_COOKIE, SESSION_COOKIE_NAMES
 from . import peer_http
 
 DB_POLL_SECONDS = 15
@@ -405,6 +406,13 @@ class ReplicationManager:
             for key, value in request.headers.items()
             if key.lower() not in _DO_NOT_FORWARD_REQUEST_HEADERS
         }
+        # The primary may call the sign-in cookie by its other name (it uses
+        # secure cookies and this server doesn't, or the reverse): send this
+        # server's one under both.
+        own_name = self.app.config.get("SESSION_COOKIE_NAME", PLAIN_SESSION_COOKIE)
+        own_cookie = request.cookies.get(own_name)
+        if own_cookie is not None:
+            headers["Cookie"] = "; ".join(f"{name}={own_cookie}" for name in SESSION_COOKIE_NAMES)
         forwarded_for = request.headers.get("X-Forwarded-For", "")
         client_ip = request.remote_addr or ""
         headers["X-Forwarded-For"] = f"{forwarded_for}, {client_ip}" if forwarded_for else client_ip
@@ -451,21 +459,35 @@ class ReplicationManager:
             if lowered in _DO_NOT_FORWARD_RESPONSE_HEADERS:
                 continue
             if lowered == "set-cookie":
-                value = _cookie_for_this_server(value, self.app.config.get("SESSION_COOKIE_SECURE"))
+                value = _cookie_for_this_server(
+                    value, self.app.config.get("SESSION_COOKIE_SECURE"),
+                    self.app.config.get("SESSION_COOKIE_NAME", PLAIN_SESSION_COOKIE),
+                )
             relayed.headers.add(key, value)
         return relayed
 
 
-def _cookie_for_this_server(header: str, secure_here) -> str:
+def _cookie_for_this_server(header: str, secure_here, own_session_name: str = PLAIN_SESSION_COOKIE) -> str:
     """A cookie set by the primary, adjusted so a browser talking to *this*
-    server keeps it: no Domain (it was the primary's), and no Secure flag when
-    this server is reached over plain http (a LAN replica of an https primary)."""
+    server keeps it: no Domain (it was the primary's), no Secure flag when
+    this server is reached over plain http (a LAN replica of an https primary),
+    and the sign-in cookie under the name this server reads."""
     kept = []
+    renamed_to_host = False
     for index, part in enumerate(header.split(";")):
+        if not index:
+            cookie_name, separator, cookie_value = part.partition("=")
+            if separator and cookie_name.strip() in SESSION_COOKIE_NAMES:
+                part = f"{own_session_name}={cookie_value}"
+                renamed_to_host = own_session_name == HOST_SESSION_COOKIE and bool(secure_here)
         name = part.strip().split("=", 1)[0].lower()
         if index and (name == "domain" or (name == "secure" and not secure_here)):
             continue
+        if index and renamed_to_host and name in ("secure", "path"):
+            continue  # put back below, exactly as a "__Host-" cookie needs them
         kept.append(part)
+    if renamed_to_host:
+        kept += [" Secure", " Path=/"]
     return ";".join(kept)
 
 

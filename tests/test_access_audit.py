@@ -24,7 +24,7 @@ SELF_SERVICE = {
     "deployments.welcome", "deployments.welcome_seen",
     "github.connect", "github.callback", "github.disconnect", "github.repositories",
     "sharing.teams", "sharing.create_team",
-    "accounts.change_password",
+    "accounts.change_password", "accounts.sign_out_everywhere",
     "feedback.index", "feedback.submit",
     "deployments.apps_stats_json", "static", "health",
     # The Claude connector: approving your own connection and ending it (tests/test_mcp.py).

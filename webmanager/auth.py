@@ -291,6 +291,16 @@ def load_logged_in_user():
             g.user = None
             g.permissions = set()
             return
+        if acting is None:
+            from .accounts import session_epoch
+
+            if session.get("epoch", 0) != session_epoch(get_db(), user_id):
+                # The password was changed or reset, or "Sign out everywhere"
+                # was pressed, after this browser signed in.
+                session.clear()
+                g.user = None
+                g.permissions = set()
+                return
         if not g.user["is_admin"] and on_replica():
             # Signed in before this shipped, a session from the primary, or
             # one a forwarded password sign-in just set.
@@ -430,11 +440,12 @@ def google_callback():
         flash(str(exc) or "Google sign-in failed.", "error")
         return redirect(url_for("auth.login"))
 
-    from .accounts import landing
+    from .accounts import keep_signed_in, landing
 
     destination = landing(user_id, session.get("post_login_next"))
     session.clear()
     session["user_id"] = user_id
+    keep_signed_in(get_db(), user_id)
     session.permanent = True
     activity.record_sign_in(current_app, user_id)
     return redirect(destination)
@@ -549,11 +560,12 @@ def handoff_complete():
         return redirect(url_for("auth.login"))
     if not user["is_admin"] and on_replica():
         return _refuse_on_replica()
-    from .accounts import landing
+    from .accounts import keep_signed_in, landing
 
     destination = landing(user["id"], next_url)
     session.clear()
     session["user_id"] = user["id"]
+    keep_signed_in(get_db(), user["id"])
     session.permanent = True
     return redirect(destination)
 
