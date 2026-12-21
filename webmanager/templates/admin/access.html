@@ -19,7 +19,7 @@
   </div>
 </fieldset>
 <details class="card disclosure">
-  <summary>{{ ui.icon('user') }}Individual exceptions<small>· only when one person needs access outside their teams</small><span class="chev">{{ ui.icon('chevron') }}</span></summary>
+  <summary>{{ ui.icon('user') }}Individual exceptions<small>only when one person needs access outside their teams</small><span class="chev">{{ ui.icon('chevron') }}</span></summary>
   <div class="card-body acl-list">
     {% for user in users %}
     {% set person = user.display_name or user.email or user.username %}

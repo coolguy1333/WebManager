@@ -208,7 +208,7 @@
 
 {# ---------- Blocklist ---------- #}
 <details class="card disclosure mb-24"{% if blocked_domains %} open{% endif %}>
-  <summary>{{ ui.icon('shield') }}Blocked deployment domains<small>· {% if blocked_domains %}{{ blocked_domains|length }} blocked{% else %}none{% endif %}</small><span class="chev">{{ ui.icon('chevron') }}</span></summary>
+  <summary>{{ ui.icon('shield') }}Blocked deployment domains<small>{% if blocked_domains %}{{ blocked_domains|length }} blocked{% else %}none{% endif %}</small><span class="chev">{{ ui.icon('chevron') }}</span></summary>
   <form class="card-body stack" method="post" action="{{ url_for('admin.update_domain_blocklist') }}" data-loading>
     {{ ui.csrf() }}
     <label class="field">
@@ -222,7 +222,7 @@
 
 {# ---------- Cloudflare ---------- #}
 <details class="card disclosure">
-  <summary>{{ ui.icon('info') }}Cloudflare Tunnel reference<small>· one origin, multiple domains</small><span class="chev">{{ ui.icon('chevron') }}</span></summary>
+  <summary>{{ ui.icon('info') }}Cloudflare Tunnel reference<small>one origin, multiple domains</small><span class="chev">{{ ui.icon('chevron') }}</span></summary>
   <div class="card-body stack">
     <p class="muted">Every address (the dashboard's, each site's, each replica's) gets its own exact route to the same WebManager origin and its own DNS record; no wildcard is needed. With System → Settings → Cloudflare set up, WebManager makes them by itself.</p>
     <div class="code-lines">

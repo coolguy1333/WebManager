@@ -93,7 +93,7 @@
       {% if site.status == "running" %}<a class="btn btn-sm btn-ghost" href="{{ site_public_url(site) }}" target="_blank" rel="noopener noreferrer" aria-label="Open {{ site.name }}">{{ ui.icon('external', 14) }}Open</a>{% endif %}
       <a class="btn btn-sm" href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ "Manage" if site.id in manageable_site_ids else "View" }}</a>
     </div>
-    {% if reasons %}<div class="site-error" role="cell">{{ ui.icon('alert', 12) }} {{ reasons|join(" ") }}</div>{% endif %}
+    {% if reasons %}<div class="site-error" role="cell">{% for reason in reasons %}<span{% if reason.startswith("A source update") %} class="site-note"{% endif %}>{{ ui.icon('alert', 12) }} {{ reason }}</span>{% endfor %}</div>{% endif %}
   </div>
   {% endfor %}
   <div class="list-empty" data-site-empty hidden>No sites match. <button class="btn btn-sm btn-ghost" type="button" data-site-reset>Clear filters</button></div>
@@ -165,7 +165,7 @@
       {% if site.status == "running" %}<a class="btn btn-sm btn-ghost" href="{{ site_public_url(site) }}" target="_blank" rel="noopener noreferrer" aria-label="Open {{ site.name }}">{{ ui.icon('external', 14) }}Open</a>{% endif %}
       <a class="btn btn-sm" href="{{ url_for('deployments.site_detail', site_id=site.id) }}">{{ "Manage" if site.id in manageable_site_ids else "View" }}</a>
     </div>
-    {% if reasons %}<div class="site-error" role="cell">{{ ui.icon('alert', 12) }} {{ reasons|join(" ") }}</div>{% endif %}
+    {% if reasons %}<div class="site-error" role="cell">{% for reason in reasons %}<span{% if reason.startswith("A source update") %} class="site-note"{% endif %}>{{ ui.icon('alert', 12) }} {{ reason }}</span>{% endfor %}</div>{% endif %}
   </div>
   {% endfor %}
 </div>
