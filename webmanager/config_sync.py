@@ -347,8 +347,10 @@ class ConfigSyncManager:
         self._stop_event = threading.Event()
 
     def _run(self):
+        # This thread's own stop signal: promote() puts a fresh one on the manager.
+        stop = self._stop_event
         # Let the database mirror go first.
-        if self._stop_event.wait(10):
+        if stop.wait(10):
             return
         while True:
             try:
@@ -356,7 +358,7 @@ class ConfigSyncManager:
             except Exception as exc:  # noqa: BLE001 - keep the loop alive
                 self.last_error = str(exc)
                 self.app.logger.exception("Config sync failed unexpectedly; retrying next round")
-            if self._stop_event.wait(CHECK_SECONDS):
+            if stop.wait(CHECK_SECONDS):
                 return
 
     def fetch(self) -> dict:
@@ -377,12 +379,16 @@ class ConfigSyncManager:
             raise RuntimeError("The primary's answer wasn't JSON.") from exc
 
     def sync_once(self) -> bool:
+        if not self.is_replica:
+            return False
         with self.app.app_context():
             try:
                 payload = self.fetch()
             except RuntimeError as exc:
                 self.last_error = str(exc)
                 record(self.app, "connection", "error", str(exc))
+                return False
+            if not self.is_replica:  # promoted while the answer was on its way
                 return False
             record(self.app, "connection", "ok", "Reached the primary.")
             apply_payload(self.app, payload)

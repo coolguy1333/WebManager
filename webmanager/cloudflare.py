@@ -1657,7 +1657,10 @@ class Worker:
             if self._stop.is_set():
                 break
             time.sleep(2)  # let a burst of changes settle
-            self.run_once()
+            try:
+                self.run_once()
+            except Exception:  # noqa: BLE001 - one bad round (a locked database) must not end the thread
+                self.app.logger.exception("Cloudflare sync failed; trying again next round")
 
 
 def request_sync(app=None):

@@ -37,11 +37,19 @@ ENV_FILE=/etc/webmanager/webmanager.env
 DATA_DIR=$(sed -n 's/^WEBMANAGER_DATA_DIR=//p' "$ENV_FILE" | tail -n 1)
 DATA_DIR=${DATA_DIR:-/var/lib/webmanager}
 
+# The copy below is handed to the service user, so it must be the backup
+# itself: a link (which that user could have left in the backups folder)
+# would hand over whatever file it points at.
+if [[ -L $BACKUP || ! -f $BACKUP ]]; then
+    echo "$BACKUP is not a backup file (it is a link or not a regular file)." >&2
+    exit 2
+fi
+
 # The service user must be able to read the file wherever it was copied to.
 STAGED_DIR=$(mktemp -d "$DATA_DIR/.restore.XXXXXX")
 trap 'rm -rf "$STAGED_DIR"' EXIT
 STAGED=$STAGED_DIR/$(basename -- "$BACKUP")
-cp -- "$BACKUP" "$STAGED"
+cp --no-dereference -- "$BACKUP" "$STAGED"
 chown -R webmanager:webmanager "$STAGED_DIR"
 chmod 0700 "$STAGED_DIR"
 chmod 0600 "$STAGED"

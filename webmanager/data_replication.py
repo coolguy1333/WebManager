@@ -122,6 +122,10 @@ class DataReplicationManager:
         self._thread = None
         self.last_sync_at = None
         self.last_error = None
+        # Held while a pulled snapshot is being applied, and by promote(): once
+        # this server is a primary, a sync that was still running must not
+        # replace its files or its apps' data.
+        self._apply_lock = threading.Lock()
 
     @property
     def is_replica(self) -> bool:
@@ -144,13 +148,18 @@ class DataReplicationManager:
         """Stop mirroring data, in memory, right away. See
         ReplicationManager.promote() for what makes it survive a restart."""
         self.stop()
-        self.primary_url = ""
+        with self._apply_lock:
+            self.primary_url = ""
         self._stop_event = threading.Event()
 
     def _run(self):
+        # This thread's own stop signal (see ReplicationManager._run).
+        stop = self._stop_event
+        if stop.is_set():
+            return
         self.stop_leftover_apps()
         self._sync_safely()
-        while not self._stop_event.wait(DATA_POLL_SECONDS):
+        while not stop.wait(DATA_POLL_SECONDS):
             self._sync_safely()
 
     def _sync_safely(self):
@@ -180,11 +189,15 @@ class DataReplicationManager:
     def sync_once(self) -> bool:
         """Pull and apply one data snapshot from the primary. Public so an
         admin action ("sync now") can trigger it on demand too."""
+        if not self.is_replica:
+            return False
         try:
             self._pull_and_apply()
         except (AppError, OSError, RuntimeError, tarfile.TarError) as exc:
             self.last_error = str(exc)
             self.app.logger.warning("Data replication: could not sync from primary: %s", exc)
+            return False
+        if not self.is_replica:
             return False
         self.last_error = None
         self.last_sync_at = time.time()
@@ -200,8 +213,11 @@ class DataReplicationManager:
         return True
 
     def _pull_and_apply(self):
+        primary_url = self.primary_url
+        if not primary_url:
+            raise RuntimeError("This server is not a replica (any more).")
         req = urllib.request.Request(
-            f"{self.primary_url}/replication/data-snapshot",
+            f"{primary_url}/replication/data-snapshot",
             headers={"Authorization": f"Bearer {self.token}"},
         )
         descriptor, temporary_name = tempfile.mkstemp(prefix=".data-sync-", suffix=".tar")
@@ -216,10 +232,15 @@ class DataReplicationManager:
                         shutil.copyfileobj(response, handle)
             except (urllib.error.URLError, http.client.HTTPException) as exc:
                 raise RuntimeError(
-                    f"Could not reach primary {self.primary_url}: "
+                    f"Could not reach primary {primary_url}: "
                     f"{peer_http.describe_failure(exc, TIMEOUT_SECONDS)}"
                 ) from exc
-            self._apply_snapshot(temporary_path)
+            with self._apply_lock:
+                if not self.is_replica:
+                    raise RuntimeError(
+                        "This server was promoted while a copy was on its way; the copy was dropped."
+                    )
+                self._apply_snapshot(temporary_path)
         finally:
             temporary_path.unlink(missing_ok=True)
 

@@ -315,9 +315,19 @@ def add_share(site_id):
     if role not in ROLES:
         abort(400)
     count = database.execute("SELECT COUNT(*) FROM site_shares WHERE site_id = ?", (site_id,)).fetchone()[0]
-    if count >= MAX_SHARES:
+    full = count >= MAX_SHARES
+
+    def already_shared(column, value):
+        # Changing what an existing share may do adds nothing, so the limit
+        # doesn't apply to it.
+        return database.execute(
+            f"SELECT 1 FROM site_shares WHERE site_id = ? AND {column} = ?", (site_id, value)  # noqa: S608
+        ).fetchone() is not None
+
+    def refuse_full():
         flash(f"A site can be shared up to {MAX_SHARES} times.", "error")
         return _site_back(site_id)
+
     raw_team = request.form.get("team_id", "").strip()
     if raw_team:
         if not raw_team.isdigit():
@@ -332,6 +342,8 @@ def add_share(site_id):
         ).fetchone()
         if team is None:
             abort(404)
+        if full and not already_shared("team_id", team["id"]):
+            return refuse_full()
         database.execute(
             """
             INSERT INTO site_shares (site_id, team_id, role, created_by) VALUES (?, ?, ?, ?)
@@ -348,6 +360,8 @@ def add_share(site_id):
         if person["id"] == site["user_id"]:
             flash("That's the site's owner; they already have full access.", "error")
             return _site_back(site_id)
+        if full and not already_shared("user_id", person["id"]):
+            return refuse_full()
         database.execute(
             """
             INSERT INTO site_shares (site_id, user_id, role, created_by) VALUES (?, ?, ?, ?)

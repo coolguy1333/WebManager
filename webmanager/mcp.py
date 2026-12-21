@@ -654,7 +654,9 @@ def update_site(args):
         "folder": args["folder"] or site["folder"], "port": str(site["port"]),
         "hosting_mode": "root" if at_root else "subdomain",
         **({"spa_fallback": "on"} if spa else {}),
-        **({"domain_id": str(args["domain_id"])} if args["domain_id"] else {}),
+        # Always sent, as the Settings page does: left out, a site with no
+        # public domain (internal port only) would be put on the default one.
+        "domain_id": str(args["domain_id"] or site["domain_id"] or ""),
     }
     return _done(_act("deployments.site_settings", form, site_id=site["id"]))
 
@@ -1092,6 +1094,16 @@ def tool_list(can_change: bool) -> list[dict]:
             for name, description, spec, _run, deletes in CHANGES
         ]
     return listed
+
+
+def message_changes_something(message) -> bool:
+    """Whether a JSON-RPC message sent to /mcp can change anything: only a call
+    of one of the change tools. A replica that relayed anything else to the
+    primary has nothing new to fetch afterwards."""
+    if not isinstance(message, dict) or message.get("method") != "tools/call":
+        return False
+    params = message.get("params")
+    return isinstance(params, dict) and params.get("name") in _CHANGES
 
 
 def call_tool(name, supplied) -> dict:

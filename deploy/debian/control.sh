@@ -77,9 +77,13 @@ webmanager_answers() {
         0.0.0.0 | "::") host=127.0.0.1 ;;
         *:*) host="[$host]" ;;
     esac
+    # Given to Python as arguments, never pasted into its code: a setting
+    # must not be able to run anything as root.
+    [[ ${port:-5000} =~ ^[0-9]{1,5}$ ]] || return 1
     for _ in {1..45}; do
         if systemctl is-active --quiet webmanager \
-            && python3 -c "import urllib.request; urllib.request.urlopen('http://${host:-127.0.0.1}:${port:-5000}/healthz', timeout=2).read()" \
+            && python3 -c 'import sys, urllib.request; urllib.request.urlopen("http://%s:%s/healthz" % (sys.argv[1], sys.argv[2]), timeout=2).read()' \
+                "${host:-127.0.0.1}" "${port:-5000}" \
                 >/dev/null 2>&1; then
             return 0
         fi

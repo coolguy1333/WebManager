@@ -46,7 +46,11 @@ systemctl disable --now webmanager-control.path 2>/dev/null || true
 
 if [[ -r "$DATA_DIR/nginx/nginx.pid" ]]; then
     MANAGED_NGINX_PID=$(tr -d '[:space:]' <"$DATA_DIR/nginx/nginx.pid")
-    if [[ $MANAGED_NGINX_PID =~ ^[0-9]+$ ]] && [[ $MANAGED_NGINX_PID -gt 1 ]]; then
+    # The file belongs to the service user, so only believe it when the
+    # process really is that user's Nginx; root must not stop anything else.
+    if [[ $MANAGED_NGINX_PID =~ ^[0-9]+$ ]] && [[ $MANAGED_NGINX_PID -gt 1 ]] \
+        && [[ $(stat -c %U "/proc/$MANAGED_NGINX_PID" 2>/dev/null) == webmanager ]] \
+        && [[ $(readlink "/proc/$MANAGED_NGINX_PID/exe" 2>/dev/null) == */nginx* ]]; then
         kill "$MANAGED_NGINX_PID" 2>/dev/null || true
     fi
 fi
