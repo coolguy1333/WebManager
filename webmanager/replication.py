@@ -228,6 +228,10 @@ class ReplicationManager:
         self.last_sync_at = None
         self.last_error = None
         self._sync_lock = threading.Lock()
+        # Held for the instant a pulled snapshot replaces the database, and
+        # by promote(): a sync still downloading when this server is promoted
+        # must not then overwrite the new primary's database.
+        self._apply_lock = threading.Lock()
         self.started_at = time.time()
 
     @property
@@ -252,12 +256,18 @@ class ReplicationManager:
         makes that survive a restart is the "promoted" marker file (see
         promoted_marker), written by the System page and webmanager-promote."""
         self.stop()
-        self.primary_url = ""
+        with self._apply_lock:
+            self.primary_url = ""
         self._stop_event = threading.Event()
 
     def _run(self):
+        # This thread's own stop signal: promote() puts a fresh one on the
+        # manager, which a sync still running then must not mistake for "go on".
+        stop = self._stop_event
+        if stop.is_set():
+            return
         self._sync_safely()
-        while not self._stop_event.wait(DB_POLL_SECONDS):
+        while not stop.wait(DB_POLL_SECONDS):
             self._sync_safely()
 
     def _sync_safely(self):
@@ -272,7 +282,11 @@ class ReplicationManager:
     def sync_once(self):
         """Pull and apply one database snapshot from the primary. Public so
         an admin action ("sync now") can trigger it on demand too."""
+        if not self.is_replica:
+            return False
         with self._sync_lock:
+            if not self.is_replica:
+                return False
             before = self._served_state()
             try:
                 self._pull_db_snapshot()
@@ -283,6 +297,8 @@ class ReplicationManager:
             self.last_error = None
             self.last_sync_at = time.time()
             after = self._served_state()
+            if not self.is_replica:
+                return False
             if after is not None and after != before:
                 # A site was started, stopped, renamed or re-addressed on the
                 # primary, or a dashboard address or replica name changed: serve
@@ -334,30 +350,42 @@ class ReplicationManager:
 
     def _pull_db_snapshot(self):
         database_path = Path(self.app.config["DATABASE"])
+        primary_url = self.primary_url
+        if not primary_url:
+            raise ReplicationError("This server is not a replica (any more).")
         req = urllib.request.Request(
-            f"{self.primary_url}/replication/db-snapshot",
+            f"{primary_url}/replication/db-snapshot",
             headers={"Authorization": f"Bearer {self.token}"},
         )
         descriptor, temporary_name = tempfile.mkstemp(
             dir=database_path.parent, prefix=".db-sync-", suffix=".sqlite3"
         )
+        # Closed at once and reopened by name: when the primary can't be
+        # reached nothing else would close it, and a replica polling a dead
+        # primary every few seconds would run out of open files.
+        os.close(descriptor)
         try:
             try:
                 with peer_http.open_peer(req, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310 - configured primary URL
                     if response.status != 200:
                         raise ReplicationError(f"Primary returned HTTP {response.status}.")
                     primary_data_dir = response.headers.get(DATA_DIR_HEADER, "") or ""
-                    with os.fdopen(descriptor, "wb") as handle:
+                    with open(temporary_name, "wb") as handle:
                         shutil.copyfileobj(response, handle)
             except (urllib.error.URLError, http.client.HTTPException) as exc:
                 raise ReplicationError(
-                    f"Could not reach primary {self.primary_url}: "
+                    f"Could not reach primary {primary_url}: "
                     f"{peer_http.describe_failure(exc, TIMEOUT_SECONDS)}"
                 ) from exc
             _validate_snapshot(temporary_name)
             _prepare_snapshot(temporary_name, primary_data_dir, str(self.app.instance_path))
             os.chmod(temporary_name, 0o640)
-            os.replace(temporary_name, database_path)
+            with self._apply_lock:
+                if not self.is_replica:
+                    raise ReplicationError(
+                        "This server was promoted while a copy was on its way; the copy was dropped."
+                    )
+                os.replace(temporary_name, database_path)
         except Exception:
             Path(temporary_name).unlink(missing_ok=True)
             raise
@@ -415,6 +443,9 @@ class ReplicationManager:
                 )
             return jsonify({"error": detail}), 502
         relayed = Response(body, status=status)
+        # Response() starts with its own "text/html" Content-Type; the
+        # primary's must replace it, not be sent next to it.
+        relayed.headers.pop("Content-Type", None)
         for key, value in response_headers:
             lowered = key.lower()
             if lowered in _DO_NOT_FORWARD_RESPONSE_HEADERS:
@@ -455,7 +486,14 @@ def register_write_forwarding(app):
         if request.endpoint == "static" or request.endpoint in _LOCAL_ONLY_ENDPOINTS:
             return None
         response = manager.forward_current_request()
-        if getattr(response, "status_code", 502) < 400:
+        changed = True
+        if request.endpoint == "mcp.endpoint":
+            # The connector's reads are POSTs too (list_sites, get_overview):
+            # fetching the whole database again after each one is wasted work.
+            from . import mcp
+
+            changed = mcp.message_changes_something(request.get_json(silent=True))
+        if changed and getattr(response, "status_code", 502) < 400:
             # Show the result straight away: the page this request leads to
             # is read from this server's copy of the database.
             try:

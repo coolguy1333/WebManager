@@ -21,7 +21,7 @@ if [[ -z $PRIMARY ]]; then
     echo "This server is not a replica, so there is nothing to promote."
     exit 0
 fi
-if [[ -e $DATA_DIR/promoted ]]; then
+if [[ -e $DATA_DIR/promoted && ! -L $DATA_DIR/promoted ]]; then
     echo "This server was already promoted and is running as the primary."
     exit 0
 fi
@@ -35,11 +35,15 @@ fi
 
 # What it took over from, and when: the dashboard shows a "failed over"
 # warning with this until someone confirms they have checked things.
+# Written somewhere only root can touch, then put in place with install, which
+# replaces whatever is there: the data folder belongs to the service user, and
+# root must never write through a link left in it.
+MARKER=$(mktemp)
+trap 'rm -f "$MARKER"' EXIT
 python3 -c 'import json, sys, time; print(json.dumps({"from": sys.argv[1], "by": "webmanager-promote", "at": int(time.time())}))' \
-    "$PRIMARY" >"$DATA_DIR/promoted"
-rm -f "$DATA_DIR/promoted-acknowledged"
-chown webmanager:webmanager "$DATA_DIR/promoted"
-chmod 0640 "$DATA_DIR/promoted"
+    "$PRIMARY" >"$MARKER"
+rm -f "$DATA_DIR/promoted" "$DATA_DIR/promoted-acknowledged"
+install -o webmanager -g webmanager -m 0640 "$MARKER" "$DATA_DIR/promoted"
 systemctl restart webmanager
 echo "This server is now the primary. Check it with: sudo webmanager-doctor"
 echo "If $PRIMARY comes back, take it offline or join it to this server as a replica."

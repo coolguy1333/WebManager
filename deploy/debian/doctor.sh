@@ -28,6 +28,11 @@ load_env_file() {
         key="${key%"${key##*[![:space:]]}"}"
         value="${value#"${value%%[![:space:]]*}"}"
         [[ $key =~ ^[A-Z_][A-Z0-9_]*$ ]] || continue
+        # Names that change how this (root) script itself runs are never
+        # taken from the file: where programs and libraries are found.
+        case $key in
+            PATH | IFS | HOME | SHELL | ENV | BASH_ENV | CDPATH | GLOBIGNORE | LD_* | PYTHON* | BASH_FUNC*) continue ;;
+        esac
         if [[ ${#value} -ge 2 && ( ( $value == \"*\" ) || ( $value == \'*\' ) ) ]]; then
             value=${value:1:${#value}-2}
         fi

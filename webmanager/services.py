@@ -202,18 +202,25 @@ class RuntimeManager:
         lock = self._app_lock(site_id)
         if not lock.acquire(blocking=False):
             return False
-        with self.app.app_context():
-            database = get_db()
-            row = database.execute("SELECT status FROM sites WHERE id = ?", (site_id,)).fetchone()
-            # Its last start failed: build the image again instead of reusing
-            # it, so a fix (in WebManager or the base image) takes effect
-            # without waiting for a new commit. Docker's cache keeps it quick.
-            rebuild = bool(row and row["status"] == "error")
-            database.execute(
-                "UPDATE sites SET status = 'starting', last_error = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-                (site_id,),
-            )
-            database.commit()
+        try:
+            with self.app.app_context():
+                database = get_db()
+                row = database.execute("SELECT status FROM sites WHERE id = ?", (site_id,)).fetchone()
+                # Its last start failed: build the image again instead of reusing
+                # it, so a fix (in WebManager or the base image) takes effect
+                # without waiting for a new commit. Docker's cache keeps it quick.
+                rebuild = bool(row and row["status"] == "error")
+                database.execute(
+                    "UPDATE sites SET status = 'starting', last_error = NULL, "
+                    "updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                    (site_id,),
+                )
+                database.commit()
+        except BaseException:
+            # Nothing was started (the database was busy): without this the
+            # app would answer "busy" to every start until WebManager restarts.
+            lock.release()
+            raise
 
         def worker():
             try:
@@ -246,6 +253,24 @@ class RuntimeManager:
             manifest, stored, app_id=site["id"], public_url=self.app_public_url(site)
         )
 
+    @staticmethod
+    def _app_folder_is_its_own(database, site) -> bool:
+        """Whether the folder an app is built from really is inside its own
+        checkout. A repository can turn the folder into a symlink after the
+        app was added; building it would then read (and loosen the file modes
+        of) whatever it points at, such as another person's checkout."""
+        repository = database.execute(
+            "SELECT local_path FROM repositories WHERE id = ?", (site["repository_id"],)
+        ).fetchone()
+        if repository is None or not repository["local_path"]:
+            return True
+        try:
+            root = Path(repository["local_path"]).resolve()
+            folder = Path(site["document_root"]).resolve()
+        except (OSError, RuntimeError):
+            return False
+        return folder == root or root in folder.parents
+
     def _start_app(self, site_id: int, force: bool = False, rebuild: bool = False):
         database = get_db()
         site = database.execute("SELECT * FROM sites WHERE id = ?", (site_id,)).fetchone()
@@ -268,6 +293,11 @@ class RuntimeManager:
             fail(self.apps_status()[1])
         if not site_hostnames(database, site):
             fail("Apps need a public domain. Choose one in Settings.")
+        if not self._app_folder_is_its_own(database, site):
+            fail(
+                "This app's folder is a link to somewhere outside its repository, which isn't "
+                "allowed. Make it a real folder in the repository."
+            )
         try:
             manifest = app_support.load_manifest(
                 Path(site["document_root"]), self.app.config["APP_DEFAULT_MEMORY_MB"]

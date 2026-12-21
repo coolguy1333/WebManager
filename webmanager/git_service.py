@@ -103,9 +103,18 @@ def check_repository_host(url: str, lan_hosts="") -> list[str]:
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"}:
         raise GitError("Use the repository's https address.")
-    host = repository_host(url).strip("[]").rstrip(".")
+    host = repository_host(url).strip("[]")
     if not host:
         raise GitError("The repository URL has no host.")
+    # Git is held to the addresses checked here by a pin on the host's exact
+    # name. A name Git's HTTP library would look up under another spelling
+    # ("example.com." with the dot, or a non-ASCII name it turns into
+    # punycode) slips out of that pin and is looked up again, unchecked.
+    if host.endswith(".") or not host.isascii():
+        raise GitError(
+            "Write the repository's host as a plain name with no dot at the end "
+            "(for a name with accented letters, use its xn-- form)."
+        )
     if host == "localhost" or host.endswith(".localhost"):
         raise GitError("Repositories on this server itself can't be used.")
     try:

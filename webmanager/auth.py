@@ -156,6 +156,9 @@ def _find_or_create_user(claims):
             raise ValueError("This WebManager account has been disabled.")
         if email_user["google_sub"] and email_user["google_sub"] != subject:
             raise ValueError("This email is already linked to another Google identity.")
+        from .accounts import forget_unproven_password
+
+        forget_unproven_password(database, email_user)
         database.execute(
             """
             UPDATE users
