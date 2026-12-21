@@ -89,6 +89,7 @@ LABELS = {
     "admin.mail_dns_check": "Checked the email DNS records",
     "admin.mail_dns_cloudflare": "Added the email DNS records in Cloudflare",
     "accounts.change_password": "Changed their password",
+    "accounts.sign_out_everywhere": "Signed out everywhere",
     "accounts.signup": "Signed up",
     "accounts.verify": "Confirmed their email",
     "accounts.password_login": "Signed in with a password",

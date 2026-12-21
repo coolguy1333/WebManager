@@ -20,6 +20,19 @@ def insecure_cookie_reasons(config) -> list[str]:
     return reasons
 
 
+# With secure cookies on, the sign-in cookie carries the "__Host-" prefix: a
+# browser then only accepts it from this exact host over https, with no Domain.
+# A website hosted on a neighbouring name (site.example.com next to
+# dashboard.example.com) can't plant its own copy for the dashboard any more.
+PLAIN_SESSION_COOKIE = "session"
+HOST_SESSION_COOKIE = "__Host-session"
+SESSION_COOKIE_NAMES = (PLAIN_SESSION_COOKIE, HOST_SESSION_COOKIE)
+
+
+def session_cookie_name(secure) -> str:
+    return HOST_SESSION_COOKIE if secure else PLAIN_SESSION_COOKIE
+
+
 def csrf_token():
     token = session.get("_csrf_token")
     if not token:

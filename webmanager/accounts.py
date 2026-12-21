@@ -26,6 +26,7 @@ forwarded to the primary like everything else.
 """
 
 import secrets
+import sqlite3
 import threading
 import time
 from collections import defaultdict, deque
@@ -70,6 +71,9 @@ def ensure_columns(database):
     for column in ("email_verified_at", "github_login_id", "notify_webhook_url", "notify_prefs"):
         if column not in columns:
             database.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
+    # Raised to end every sign-in of an account at once (see session_epoch).
+    if "session_epoch" not in columns:
+        database.execute("ALTER TABLE users ADD COLUMN session_epoch INTEGER NOT NULL DEFAULT 0")
     database.execute(
         "CREATE UNIQUE INDEX IF NOT EXISTS users_github_login_uq ON users(github_login_id) "
         "WHERE github_login_id IS NOT NULL"
@@ -149,6 +153,34 @@ def has_password(user) -> bool:
     return value.startswith(("scrypt:", "pbkdf2:"))
 
 
+def session_epoch(database, user_id) -> int:
+    """A number every sign-in of this account carries. A sign-in whose number
+    is no longer the account's is over: that is how a password change, a
+    reset or "Sign out everywhere" ends the sign-ins on other devices (the
+    sign-in itself lives in a cookie, which can't be taken back).
+
+    0 where the column isn't there yet: a replica reading a copy from a
+    primary that hasn't been updated."""
+    try:
+        row = database.execute("SELECT session_epoch FROM users WHERE id = ?", (user_id,)).fetchone()
+    except sqlite3.OperationalError:
+        return 0
+    return int(row["session_epoch"] or 0) if row is not None else 0
+
+
+def end_other_sign_ins(database, user_id) -> None:
+    """Every sign-in of this account stops working. Doesn't commit. The
+    caller keeps its own browser signed in with keep_signed_in()."""
+    try:
+        database.execute("UPDATE users SET session_epoch = COALESCE(session_epoch, 0) + 1 WHERE id = ?", (user_id,))
+    except sqlite3.OperationalError:  # no column yet (see session_epoch)
+        pass
+
+
+def keep_signed_in(database, user_id) -> None:
+    session["epoch"] = session_epoch(database, user_id)
+
+
 def forget_unproven_password(database, user) -> None:
     """Called when someone proves an address another way (an emailed sign-in
     link, GitHub, Google) on an account whose password sign-up was never
@@ -157,6 +189,7 @@ def forget_unproven_password(database, user) -> None:
     owner can set their own with "Forgot your password?". Doesn't commit."""
     if user is not None and not user["email_verified_at"] and has_password(user):
         database.execute("UPDATE users SET password_hash = 'email-link-only' WHERE id = ?", (user["id"],))
+        end_other_sign_ins(database, user["id"])
 
 
 def check_new_password(password: str, email: str = "") -> str | None:
@@ -286,6 +319,7 @@ def _sign_in(user_id, next_url=None):
         database.commit()
     session.clear()
     session["user_id"] = user_id
+    keep_signed_in(database, user_id)
     session.permanent = True
     activity.record_sign_in(current_app, user_id)
     return redirect(landing(user_id, next_url))
@@ -598,6 +632,7 @@ def reset():
         database.execute(
             "UPDATE users SET password_hash = ?, email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP) "
             "WHERE id = ?", (generate_password_hash(password), user["id"]))
+        end_other_sign_ins(database, user["id"])
         database.commit()
         flash("Your password is changed.", "success")
         return _sign_in(user["id"])
@@ -621,9 +656,24 @@ def change_password():
         flash(problem, "error")
         return back
     database.execute("UPDATE users SET password_hash = ? WHERE id = ?", (generate_password_hash(password), user["id"]))
+    end_other_sign_ins(database, user["id"])
     database.commit()
-    flash("Your password is changed.", "success")
+    keep_signed_in(database, user["id"])
+    flash("Your password is changed. Other devices signed in to your account were signed out.", "success")
     return back
+
+
+@bp.post("/sign-out-everywhere")
+@login_required
+def sign_out_everywhere():
+    """End every sign-in of this account, this browser's included."""
+    validate_csrf()
+    database = get_db()
+    end_other_sign_ins(database, g.user["id"])
+    database.commit()
+    session.clear()
+    flash("You're signed out everywhere. Sign in again to carry on.", "success")
+    return redirect(url_for("auth.login"))
 
 
 # ---------------------------------------------------------------------------
