@@ -37,10 +37,10 @@
           <summary>{{ ui.icon('settings', 14) }}Rename or delete</summary>
           <div class="actions mt-16">
             <form class="form-row" method="post" action="{{ url_for('sharing.rename_team', team_id=team.id) }}">
-              {{ ui.csrf() }}<label class="field"><span>Name</span><input name="name" value="{{ team.name }}" maxlength="60" required></label><button class="btn btn-sm" type="submit">Rename</button>
+              {{ ui.csrf() }}<label class="field"><span>Name</span><input name="name" value="{{ team.name }}" maxlength="60" required></label><button class="btn" type="submit">Rename</button>
             </form>
             <form method="post" action="{{ url_for('sharing.delete_team', team_id=team.id) }}" data-confirm="Delete the team {{ team.name }}? Sites shared with it stop being shared with its people.">
-              {{ ui.csrf() }}<button class="btn btn-sm btn-danger-outline" type="submit">{{ ui.icon('trash', 14) }}Delete team</button>
+              {{ ui.csrf() }}<button class="btn btn-danger-outline" type="submit">{{ ui.icon('trash', 14) }}Delete team</button>
             </form>
           </div>
         </details>
