@@ -826,6 +826,20 @@ else
     fi
 fi
 ensure_replication_location "$NGINX_AVAILABLE" "$APP_PORT"
+# The dashboard's own server block used to pass on the address of whatever
+# connected to Nginx. Behind a tunnel or CDN that is the tunnel itself, the
+# same for every visitor, so the sign-in limits ("too many tries from here")
+# counted everyone together and one person could lock all the others out. Use
+# the visitor's address as the site gateway file works it out (the tunnel's
+# header, believed only from this machine or a private network). Only when
+# that file, which defines the variable, is in use.
+if [[ -e $SITE_NGINX_ENABLED && -f $NGINX_AVAILABLE ]] \
+    && grep -q 'webmanager_site_client_ip' "$SITE_NGINX_AVAILABLE" 2>/dev/null; then
+    sed -i -E \
+        -e 's/^([[:space:]]*proxy_set_header[[:space:]]+X-Real-IP[[:space:]]+)\$remote_addr;/\1$webmanager_site_client_ip;/' \
+        -e 's/^([[:space:]]*proxy_set_header[[:space:]]+X-Forwarded-For[[:space:]]+)\$proxy_add_x_forwarded_for;/\1$webmanager_site_client_ip;/' \
+        "$NGINX_AVAILABLE" || true
+fi
 if [[ ! -e /proc/net/if_inet6 ]]; then
     drop_ipv6_listeners "$NGINX_AVAILABLE" "$SITE_NGINX_AVAILABLE"
 fi
@@ -924,8 +938,10 @@ esac
 
 READY=0
 for _ in {1..30}; do
+    # Given to Python as arguments, never pasted into its code.
     if "$APP_DIR/.venv/bin/python" -c \
-        "import urllib.request; urllib.request.urlopen('http://${HEALTH_HOST}:${APP_PORT}/healthz', timeout=2).read()" \
+        'import sys, urllib.request; urllib.request.urlopen("http://%s:%s/healthz" % (sys.argv[1], sys.argv[2]), timeout=2).read()' \
+        "$HEALTH_HOST" "$APP_PORT" \
         >/dev/null 2>&1; then
         READY=1
         break

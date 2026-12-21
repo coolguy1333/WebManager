@@ -631,12 +631,26 @@ def _listen_port(endpoint: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+_NGINX_SPACE = " \t\r\n"
+
+
 def _tokenize(config: str) -> list[str]:
+    """Split a config into words the way Nginx itself does. Anything Nginx
+    could read differently from this function is refused, because a word
+    this check doesn't see is a directive nobody checked: a "#" in the middle
+    of a word (Nginx: part of the word, not a comment), a "}" in a word,
+    "${", text right after a closing quote, a quoted "{", "}" or ";", and
+    characters that only one of the two treats as a space."""
+    for character in config:
+        if (character < " " and character not in "\t\r\n") or character > "~":
+            raise NginxConfigError(
+                "Configuration may only contain plain (ASCII) letters, digits and punctuation."
+            )
     tokens = []
     index = 0
     while index < len(config):
         character = config[index]
-        if character.isspace():
+        if character in _NGINX_SPACE:
             index += 1
             continue
         if character == "#":
@@ -658,16 +672,29 @@ def _tokenize(config: str) -> list[str]:
                 index += 1
             if index >= len(config):
                 raise NginxConfigError("Configuration contains an unterminated quoted value.")
+            if "".join(value) in ("{", "}", ";"):
+                # It would be taken for the punctuation itself further on.
+                raise NginxConfigError("A quoted value can't be just '{', '}' or ';'.")
             tokens.append("".join(value))
             index += 1
+            if index < len(config) and config[index] not in _NGINX_SPACE + ";{":
+                raise NginxConfigError("Put a space or ';' after a closing quote.")
             continue
 
         value = []
-        while index < len(config) and not config[index].isspace() and config[index] not in "{};#":
+        while index < len(config) and config[index] not in _NGINX_SPACE and config[index] not in "{};":
+            if config[index] == "#":
+                raise NginxConfigError(
+                    "A '#' may only start a comment: put a space before it, or quote the value."
+                )
+            if config[index] == "$" and config[index + 1 : index + 2] == "{":
+                raise NginxConfigError("'${' is not allowed in managed configs; write $name instead.")
             if config[index] == "\\" and index + 1 < len(config):
                 index += 1
             value.append(config[index])
             index += 1
+        if index < len(config) and config[index] == "}" and value:
+            raise NginxConfigError("Put a ';' or a space before a closing brace.")
         if value:
             tokens.append("".join(value))
     return tokens

@@ -110,10 +110,14 @@ wait_for_webmanager() {
             ;;
     esac
 
+    # Given to Python as arguments, never pasted into its code: a setting
+    # must not be able to run anything as root.
+    [[ $app_port =~ ^[0-9]{1,5}$ ]] || return 1
     for _ in {1..30}; do
         if systemctl is-active --quiet webmanager \
             && "$APP_DIR/.venv/bin/python" -c \
-                "import urllib.request; urllib.request.urlopen('http://${health_host}:${app_port}/healthz', timeout=2).read()" \
+                'import sys, urllib.request; urllib.request.urlopen("http://%s:%s/healthz" % (sys.argv[1], sys.argv[2]), timeout=2).read()' \
+                "$health_host" "$app_port" \
                 >/dev/null 2>&1; then
             return 0
         fi

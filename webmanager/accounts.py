@@ -149,6 +149,16 @@ def has_password(user) -> bool:
     return value.startswith(("scrypt:", "pbkdf2:"))
 
 
+def forget_unproven_password(database, user) -> None:
+    """Called when someone proves an address another way (an emailed sign-in
+    link, GitHub, Google) on an account whose password sign-up was never
+    confirmed. That password may be a stranger's, who signed up with this
+    address hoping its owner would turn up later: it must stop working. The
+    owner can set their own with "Forgot your password?". Doesn't commit."""
+    if user is not None and not user["email_verified_at"] and has_password(user):
+        database.execute("UPDATE users SET password_hash = 'email-link-only' WHERE id = ?", (user["id"],))
+
+
 def check_new_password(password: str, email: str = "") -> str | None:
     if len(password) < PASSWORD_MIN:
         return f"Use at least {PASSWORD_MIN} characters."
@@ -528,6 +538,7 @@ def email_link():
         return _sign_in(user_id)
     if not user["email_verified_at"]:
         # Following the emailed link proves the address.
+        forget_unproven_password(database, user)
         database.execute("UPDATE users SET email_verified_at = CURRENT_TIMESTAMP WHERE id = ?", (user["id"],))
         database.commit()
     return _sign_in(user["id"])
@@ -725,6 +736,7 @@ def github_callback():
                 if user["github_login_id"]:
                     user = None
                     continue
+                forget_unproven_password(database, user)
                 database.execute(
                     "UPDATE users SET github_login_id = ?, email_verified_at = COALESCE(email_verified_at, "
                     "CURRENT_TIMESTAMP) WHERE id = ?", (github_id, user["id"]))
