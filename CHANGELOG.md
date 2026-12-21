@@ -1,5 +1,34 @@
 # Changelog
 
+## [2.22.1](https://github.com/coolguy1333/WebManager/compare/v2.22.0...v2.22.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* a failed start no longer leaves an app busy ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* a long site name no longer squeezes into a narrow column ([77a553c](https://github.com/coolguy1333/WebManager/commit/77a553cd691e081b054ac322e4901f3ff5413dfe))
+* a replica no longer runs out of open files while its primary is down ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* a sync still running at promotion can't overwrite the new primary's data ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* additional-domain rows show the whole address type and address ([77a553c](https://github.com/coolguy1333/WebManager/commit/77a553cd691e081b054ac322e4901f3ff5413dfe))
+* an app folder that links outside its repository is not built ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* an unconfirmed sign-up password stops working once the address is proven another way ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* answers relayed from the primary carry one Content-Type ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* bugs, security holes and layout problems from the December review ([99a8d39](https://github.com/coolguy1333/WebManager/commit/99a8d39e888fc5d6a49f37797fb80b900d567c59))
+* changing an existing share works on a site at its sharing limit ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* close review findings in replication, the config checker and sign-in ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* connector reads on a replica no longer re-fetch the database ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* each reason a site needs attention is on its own line ([77a553c](https://github.com/coolguy1333/WebManager/commit/77a553cd691e081b054ac322e4901f3ff5413dfe))
+* repository hosts with a trailing dot or non-ASCII letters are refused ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* root helper scripts never write through links or paste settings into code ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* smaller spacing slips in save bars, docs, analytics and team buttons ([77a553c](https://github.com/coolguy1333/WebManager/commit/77a553cd691e081b054ac322e4901f3ff5413dfe))
+* the Cloudflare worker survives a failed round ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* the Connect Claude card is centred with its text and buttons lined up ([77a553c](https://github.com/coolguy1333/WebManager/commit/77a553cd691e081b054ac322e4901f3ff5413dfe))
+* the connector's update_site keeps a site with no public domain internal ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* the dashboard's sign-in limits count each visitor, not the tunnel ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* the Nginx config check reads words exactly as Nginx does ([508e03f](https://github.com/coolguy1333/WebManager/commit/508e03fe2515c9294265e72210065dc8a75bafeb))
+* the Servers and Apps tables stack until there is room beside the sidebar ([77a553c](https://github.com/coolguy1333/WebManager/commit/77a553cd691e081b054ac322e4901f3ff5413dfe))
+* tidy layouts the page review found broken or cramped ([77a553c](https://github.com/coolguy1333/WebManager/commit/77a553cd691e081b054ac322e4901f3ff5413dfe))
+
 ## [2.22.0](https://github.com/coolguy1333/WebManager/compare/v2.21.0...v2.22.0) (2026-12-20)
 
 
