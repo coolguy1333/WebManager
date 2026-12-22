@@ -1789,6 +1789,8 @@ WEBMANAGER_APP_CPUS=0.5
 WEBMANAGER_APP_MAX_MEMORY_MB=4096
 WEBMANAGER_APP_MAX_CPUS=2
 WEBMANAGER_APP_START_TIMEOUT=60
+WEBMANAGER_APP_BUILD_MEMORY_MB=
+WEBMANAGER_APP_BUILD_CPUS=
 WEBMANAGER_DEBUG=0
 PYTHONUNBUFFERED=1
 PYTHONDONTWRITEBYTECODE=1
@@ -1830,6 +1832,8 @@ Defaults below are the values in the installed file.
 | `WEBMANAGER_APP_MAX_MEMORY_MB` | `4096` | The most memory an app's owner may give one app on its Resources page (super admins can go up to the machine's memory) |
 | `WEBMANAGER_APP_MAX_CPUS` | `2` | The most CPU cores an app's owner may give one app (super admins can go up to the machine's cores) |
 | `WEBMANAGER_APP_START_TIMEOUT` | `60` | Seconds an app has to pass its health check |
+| `WEBMANAGER_APP_BUILD_MEMORY_MB` | empty | Memory all app image builds together may use, so a heavy build can't starve the running apps. Empty: 60% of the machine's memory (at least 1024 MB). `0`: no limit. Docker only: builds then run in a limited builder container (`webmanager-build-…`); if it can't be started, builds run without limits and the log says so |
+| `WEBMANAGER_APP_BUILD_CPUS` | empty | CPU cores all app image builds together may use. Empty: all but half a core. `0`: no limit |
 | `WEBMANAGER_BACKUPS_ENABLED` | `1` | Make a backup every day (System → Backups) |
 | `WEBMANAGER_BACKUP_KEEP` | `14` | How many backups to keep |
 | `WEBMANAGER_WATCHDOG_ENABLED` | `1` | Check the hosting every minute, restart what died, track uptime |

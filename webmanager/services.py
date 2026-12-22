@@ -126,6 +126,9 @@ class RuntimeManager:
             binary,
             Path(self.app.instance_path) / "app-work",
             self.app.logger,
+            build_limits=app_support.default_build_limits(
+                self.app.config.get("APP_BUILD_MEMORY_MB"), self.app.config.get("APP_BUILD_CPUS")
+            ),
         )
 
     def stop_running_apps(self) -> list[str]:

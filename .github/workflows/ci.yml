@@ -75,6 +75,38 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  build-limits:
+    # Builds real images with the runner's Docker to check that the limited builder gets its memory and
+    # CPU limits and that they hold for a build's own commands (tests/test_build_limits.py). The builder
+    # and images are named after this run, so jobs sharing the Docker daemon can't collide.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","homelab"]') }}
+    timeout-minutes: 15
+    env:
+      WEBMANAGER_TEST_DOCKER_BUILDS: "1"
+      WEBMANAGER_TEST_BUILD_ID: ${{ github.run_id }}${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Build with limits
+        run: python -m unittest -v tests.test_build_limits
+
+      - name: Remove what the builds left
+        # The test removes its own builder and images; this is for a run that was cut off.
+        if: always()
+        run: |
+          docker ps -aq --filter "name=buildx_buildkit_wm-test-${WEBMANAGER_TEST_BUILD_ID}-" | xargs -r docker rm -f
+          docker volume ls -q --filter "name=buildx_buildkit_wm-test-${WEBMANAGER_TEST_BUILD_ID}-" | xargs -r docker volume rm -f
+          docker images -q --filter "label=webmanager.app=${WEBMANAGER_TEST_BUILD_ID: -15}" | sort -u | xargs -r docker rmi -f
+
   generic:
     # Owner-specific setup details (pattern-only test) and secrets (gitleaks over the full history).
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","homelab"]') }}

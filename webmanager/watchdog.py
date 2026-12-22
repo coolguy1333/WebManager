@@ -609,7 +609,7 @@ class Watchdog:
         container = getattr(runtime, "container_runtime", None)
         try:
             result = cleanup.run(getattr(container, "binary", None), self.app.config.get("LOG_ROOT"),
-                                 self.app.instance_path, aggressive=low)
+                                 self.app.instance_path, aggressive=low, runtime=container)
         except Exception:  # noqa: BLE001 - never stop the watchdog round
             self.app.logger.exception("Automatic cleanup failed")
             return
