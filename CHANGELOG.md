@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.24.0](https://github.com/coolguy1333/WebManager/compare/v2.23.0...v2.24.0) (2026-12-22)
+
+
+### Features
+
+* **apps:** limit build memory and CPU, warn about sites next to the dashboard ([da85294](https://github.com/coolguy1333/WebManager/commit/da85294ba3466d0290743c4b4b771e3ded61b991))
+* **apps:** limit the memory and CPU that app image builds may use ([b0f6c51](https://github.com/coolguy1333/WebManager/commit/b0f6c518fe701cc607f29acce696740f5352fd25))
+* **system:** warn when sites are hosted next to the dashboard's address ([c3b2108](https://github.com/coolguy1333/WebManager/commit/c3b2108d6fef87311336d99f240c90b80b5c6718))
+
 ## [2.23.0](https://github.com/coolguy1333/WebManager/compare/v2.22.1...v2.23.0) (2026-12-22)
 
 
