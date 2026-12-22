@@ -232,9 +232,12 @@ class RealDockerTests(unittest.TestCase):
         self.assertEqual(json.loads(labels.stdout).get("webmanager.app"), str(self.site_id))
 
         # A build step that takes far more memory than the limit is stopped,
-        # and the error says why. (tail keeps its whole input in memory.)
+        # and the error says why. (The text doubles 25 times, to about 335 MB:
+        # more than the limit, and little enough not to hurt if it isn't stopped.)
         (self.context / "Dockerfile").write_text(
-            "FROM busybox:stable\nRUN head -c 800m /dev/zero | tail -c 1 | wc -c\n", encoding="utf-8")
+            "FROM busybox:stable\n"
+            "RUN awk 'BEGIN { x = \"aaaaaaaaaa\"; for (i = 0; i < 25; i++) x = x x; print length(x) }'\n",
+            encoding="utf-8")
         with self.assertRaises(apps.AppError) as caught:
             self.runtime.build(self.site_id, self.context, "greedy")
         self.assertIn("WEBMANAGER_APP_BUILD_MEMORY_MB", str(caught.exception))
