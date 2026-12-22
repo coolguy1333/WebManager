@@ -11,16 +11,19 @@ Pieces in this module:
 
 import base64
 import hashlib
+import ipaddress
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -352,6 +355,84 @@ def effective_env(manifest: dict, stored: dict, *, app_id: int, public_url: str)
 # ---------------------------------------------------------------------------
 
 
+_ADD_RE = re.compile(r"^\s*ADD\s+(.*)$", re.IGNORECASE | re.DOTALL)
+_REMOTE_SOURCE_RE = re.compile(r"^(?:https?://|git://|ssh://|git@)", re.IGNORECASE)
+
+
+def _remote_add_sources(dockerfile_text: str) -> list[str]:
+    """The web and Git addresses a Dockerfile's ADD instructions download from."""
+    sources = []
+    logical = ""
+    for raw in dockerfile_text.splitlines():
+        line = raw.rstrip()
+        if not logical and line.lstrip().startswith("#"):
+            continue
+        if line.endswith("\\") or line.endswith("`"):
+            logical += line[:-1] + " "
+            continue
+        logical += line
+        match = _ADD_RE.match(logical)
+        logical = ""
+        if not match:
+            continue
+        body = match.group(1).strip()
+        if body.startswith("["):  # ADD ["source", "destination"]
+            try:
+                words = [str(word) for word in json.loads(body)]
+            except ValueError:
+                words = body.strip("[]").replace(",", " ").replace('"', " ").split()
+        else:
+            words = [word.strip("\"'") for word in body.split()]
+        sources += [word for word in words if _REMOTE_SOURCE_RE.match(word)]
+    return sources
+
+
+def check_build_downloads(context: Path) -> None:
+    """Refuse a Dockerfile whose ADD downloads from this server or a private
+    network address. Raises AppError.
+
+    The container runtime itself fetches those addresses while building,
+    outside the firewall that keeps running apps on the internet only, and
+    saves the answer into the image, which the app can then serve: a way to
+    read things on the server's own network. Addresses on the internet are
+    fine. (RUN steps are not checked here: they run in a container, behind
+    that firewall.)"""
+    try:
+        text = (Path(context) / DOCKERFILE_NAME).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return  # the build itself reports a missing Dockerfile
+    for source in _remote_add_sources(text):
+        if source.lower().startswith("git@"):
+            host = source.split("@", 1)[1].split(":", 1)[0]
+        else:
+            host = urlsplit(source).hostname or ""
+        host = host.strip("[]").rstrip(".").lower()
+        shown = source[:120]
+        if not host:
+            raise AppError(f"The {DOCKERFILE_NAME} has an ADD with an address that has no host: {shown}")
+        refused = AppError(
+            f"The {DOCKERFILE_NAME} downloads from {host} (ADD {shown}), which is this server or a "
+            "private network address. Apps may only download from the internet while building."
+        )
+        if host == "localhost" or host.endswith(".localhost"):
+            raise refused
+        try:
+            addresses = {ipaddress.ip_address(host)}
+        except ValueError:
+            try:
+                addresses = {
+                    ipaddress.ip_address(info[4][0].split("%", 1)[0])
+                    for info in socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+                }
+            except (socket.gaierror, UnicodeError, OSError, ValueError):
+                continue  # the name doesn't exist: the build fails on it by itself
+        for address in addresses:
+            if address.version == 6 and address.ipv4_mapped:
+                address = address.ipv4_mapped
+            if not address.is_global:
+                raise refused
+
+
 class ContainerRuntime:
     """Thin wrapper around the docker/podman CLI with hardened defaults."""
 
@@ -418,6 +499,7 @@ class ContainerRuntime:
     def build(self, site_id: int, context: Path, tag: str, log_path: Path | None = None) -> str:
         image = self.image_name(site_id, tag)
         readable_build_context(context)
+        check_build_downloads(context)
         result = self._run(
             ["build", "--label", f"webmanager.app={site_id}", "-t", image, str(context)],
             timeout=900,
