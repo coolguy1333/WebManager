@@ -433,13 +433,57 @@ def check_build_downloads(context: Path) -> None:
                 raise refused
 
 
+BUILDER_PREFIX = "webmanager-build-"
+# After the limited builder couldn't be started, builds go back to the plain
+# one for this long before it is tried again (keyed by builder name).
+BUILDER_RETRY_SECONDS = 3600
+_builder_failed_at: dict[str, float] = {}
+_BUILD_STEP_RE = re.compile(r"^#\d+ \[", re.MULTILINE)
+_OUT_OF_MEMORY_RE = re.compile(r"exit code: 137|\bOOM\b|out of memory|\bKilled\b", re.IGNORECASE)
+
+
+def default_build_limits(memory_mb=None, cpus=None) -> tuple[int, float]:
+    """What all image builds together may use: (memory in MB, CPU cores); 0
+    means no limit. Left to WebManager (None), builds get 60% of the machine's
+    memory (at least 1024 MB, never more than it has) and all but half a core
+    (at least one), so a heavy or runaway build can't starve the running apps."""
+    try:
+        total_mb = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // (1024 * 1024)
+    except (ValueError, OSError, AttributeError):
+        total_mb = 0
+    cores = os.cpu_count() or 1
+    if memory_mb is None:
+        memory_mb = max(1024, total_mb * 60 // 100) if total_mb else 0
+    if cpus is None:
+        cpus = max(1.0, cores - 0.5) if cores > 1 else 0.0
+    # Never more than the machine has (a setting copied from a bigger server).
+    memory_mb = min(int(memory_mb), total_mb) if total_mb else int(memory_mb)
+    return max(0, memory_mb), max(0.0, min(float(cpus), float(cores)))
+
+
+def out_of_memory_hint(output: str, memory_mb: int) -> str:
+    """A plain explanation when a limited build was stopped for using too
+    much memory, or "" otherwise."""
+    if not memory_mb or not _OUT_OF_MEMORY_RE.search(output or ""):
+        return ""
+    return (
+        f"The build was probably stopped for using too much memory: builds on this server may use "
+        f"{memory_mb} MB together. Make the build lighter, or ask an administrator to raise "
+        "WEBMANAGER_APP_BUILD_MEMORY_MB (System > Settings)."
+    )
+
+
 class ContainerRuntime:
     """Thin wrapper around the docker/podman CLI with hardened defaults."""
 
-    def __init__(self, binary: str, work_dir: Path, logger=None):
+    def __init__(self, binary: str, work_dir: Path, logger=None, build_limits=(0, 0.0),
+                 builder_prefix: str = BUILDER_PREFIX):
         self.binary = binary
         self.work_dir = Path(work_dir)
         self.logger = logger
+        # (memory in MB, CPU cores) for image builds; 0 = no limit.
+        self.build_limits = build_limits
+        self.builder_prefix = builder_prefix
 
     @staticmethod
     def detect(configured: str = "") -> str | None:
@@ -465,7 +509,7 @@ class ContainerRuntime:
         return f"webmanager-app-{site_id}:{safe}"
 
     # helpers ---------------------------------------------------------------
-    def _run(self, arguments, timeout=60, check=True):
+    def _run(self, arguments, timeout=60, check=True, env=None):
         try:
             result = subprocess.run(
                 [self.binary, *arguments],
@@ -473,6 +517,7 @@ class ContainerRuntime:
                 text=True,
                 timeout=timeout,
                 check=False,
+                env=env,
             )
         except FileNotFoundError as exc:
             raise AppError(f"{self.binary} is not installed.") from exc
@@ -500,11 +545,21 @@ class ContainerRuntime:
         image = self.image_name(site_id, tag)
         readable_build_context(context)
         check_build_downloads(context)
-        result = self._run(
-            ["build", "--label", f"webmanager.app={site_id}", "-t", image, str(context)],
-            timeout=900,
-            check=False,
-        )
+        plain = ["build", "--label", f"webmanager.app={site_id}", "-t", image, str(context)]
+        builder = self.limited_builder()
+        result = None
+        if builder:
+            result = self._run(
+                ["buildx", "build", "--builder", builder, "--load", "--progress", "plain", *plain[1:]],
+                timeout=900, check=False, env=self._builder_env(),
+            )
+            if result.returncode != 0 and not _BUILD_STEP_RE.search((result.stderr or "") + (result.stdout or "")):
+                # Not one build step ran: the builder itself is the problem,
+                # not this app. Build the way it was always done.
+                self._builder_unusable(builder, (result.stderr or result.stdout or "").strip()[-300:])
+                builder, result = None, None
+        if result is None:
+            result = self._run(plain, timeout=900, check=False)
         if log_path is not None:
             try:
                 with open(log_path, "a", encoding="utf-8") as handle:
@@ -514,10 +569,92 @@ class ContainerRuntime:
         if result.returncode != 0:
             output = (result.stderr or "") + "\n" + (result.stdout or "")
             reason, tail = summarize_build_failure(output)
-            hint = network_failure_hint(output)
+            hint = network_failure_hint(output) or (
+                out_of_memory_hint(output, self.build_limits[0]) if builder else "")
             tail = f"{hint}\n{tail}" if hint else tail
             raise AppError(f"The app image failed to build: {reason}\n{tail}" if reason else f"The app image failed to build:\n{tail}")
         return image
+
+    # the limited builder ----------------------------------------------------
+    def _builder_env(self) -> dict:
+        """Where the build tool keeps its list of builders: in WebManager's
+        own data folder, which the service may write (its home may not be)."""
+        return {**os.environ, "BUILDX_CONFIG": str(self.work_dir / "buildx")}
+
+    def builder_name(self) -> str:
+        """"" when builds aren't limited. The limits are in the name, so
+        changing them makes a new builder."""
+        memory_mb, cpus = self.build_limits
+        if not (memory_mb or cpus) or Path(self.binary).name != "docker":
+            return ""
+        return f"{self.builder_prefix}{int(memory_mb)}m-{int(round(cpus * 100))}c"
+
+    def _builder_unusable(self, name: str, why: str):
+        _builder_failed_at[name] = time.monotonic()
+        if self.logger is not None:
+            self.logger.warning(
+                "The limited image builder %s can't be used (%s); app images are built without "
+                "memory and CPU limits for now.", name, why or "no details",
+            )
+
+    def limited_builder(self) -> str:
+        """The name of a builder that holds every build step to the build
+        limits, started when needed, or "" to build the plain way (no limits
+        set, not Docker, or the builder can't be started here). Never raises.
+
+        Docker's own builder ignores memory and CPU options, so a limited
+        build runs in a builder container that has them. As a container on
+        the app network it also sits behind the app firewall."""
+        name = self.builder_name()
+        if not name:
+            return ""
+        failed_at = _builder_failed_at.get(name)
+        if failed_at is not None and time.monotonic() - failed_at < BUILDER_RETRY_SECONDS:
+            return ""
+        env = self._builder_env()
+        try:
+            (self.work_dir / "buildx").mkdir(parents=True, exist_ok=True)
+            if self._run(["buildx", "inspect", name], timeout=30, check=False, env=env).returncode != 0:
+                self._remove_other_builders(name, env)
+                memory_mb, cpus = self.build_limits
+                options = []
+                if memory_mb:
+                    options += ["--driver-opt", f"memory={memory_mb}m", "--driver-opt", f"memory-swap={memory_mb}m"]
+                if cpus:
+                    options += ["--driver-opt", "cpu-period=100000",
+                                "--driver-opt", f"cpu-quota={int(round(cpus * 100000))}"]
+                self._run(["buildx", "create", "--name", name, "--driver", "docker-container", *options],
+                          timeout=60, env=env)
+            # Starts it (and downloads the builder image the first time).
+            self._run(["buildx", "inspect", "--bootstrap", name], timeout=300, env=env)
+        except (AppError, OSError) as exc:
+            self._builder_unusable(name, str(exc)[-300:])
+            return ""
+        _builder_failed_at.pop(name, None)
+        return name
+
+    def prune_builder_cache(self, aggressive: bool = False):
+        """Clear the limited builder's build cache (all of it, or what is
+        older than a day). The output, or None when there is no such builder."""
+        name = self.builder_name()
+        if not name:
+            return None
+        env = self._builder_env()
+        if self._run(["buildx", "inspect", name], timeout=30, check=False, env=env).returncode != 0:
+            return None
+        result = self._run(
+            ["buildx", "prune", "--builder", name, "-f", *([] if aggressive else ["--filter", "until=24h"])],
+            timeout=600, check=False, env=env,
+        )
+        return result.stdout if result.returncode == 0 else None
+
+    def _remove_other_builders(self, keep: str, env):
+        """Builders made for limits that have since been changed."""
+        listing = self._run(["buildx", "ls"], timeout=30, check=False, env=env)
+        for line in (listing.stdout or "").splitlines():
+            other = line.split(" ", 1)[0].rstrip("*")
+            if other.startswith(self.builder_prefix) and other != keep and line[:1] not in (" ", "\t"):
+                self._run(["buildx", "rm", "-f", other], timeout=60, check=False, env=env)
 
     def remove_images(self, site_id: int, keep: str | None = None):
         result = self._run(

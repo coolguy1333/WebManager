@@ -25,6 +25,7 @@ LOG_KEEP_DAYS = 60
 SNAPSHOT_MAX_AGE = 3600
 SNAPSHOT_PREFIXES = ("wm-data-snapshot-", "wm-app-backup-")
 APP_CONTAINER_PREFIX = "webmanager-app-"
+BUILDER_CONTAINER_PREFIX = "buildx_buildkit_"
 
 
 def free_percent(path) -> float:
@@ -51,8 +52,9 @@ def _reclaimed(output) -> str:
     return ""
 
 
-def clean_containers(binary, aggressive=False) -> list[str]:
-    """Prune build cache, dangling images and foreign stopped containers."""
+def clean_containers(binary, aggressive=False, runtime=None) -> list[str]:
+    """Prune build cache, dangling images and foreign stopped containers.
+    runtime (apps.ContainerRuntime): also the cache of its limited builder."""
     done = []
     if not binary:
         return done
@@ -60,12 +62,21 @@ def clean_containers(binary, aggressive=False) -> list[str]:
     out = _docker(binary, cache)
     if out is not None and _reclaimed(out) not in ("", "0B"):
         done.append(f"build cache {_reclaimed(out)}")
+    if runtime is not None:
+        try:
+            out = runtime.prune_builder_cache(aggressive)
+        except Exception:  # noqa: BLE001 - the rest of the cleanup still runs
+            out = None
+        if out and _reclaimed(out) not in ("", "0B"):
+            done.append(f"limited build cache {_reclaimed(out)}")
     out = _docker(binary, ["image", "prune", "-f"])
     if out is not None and _reclaimed(out) not in ("", "0B"):
         done.append(f"dangling images {_reclaimed(out)}")
     listing = _docker(binary, ["ps", "-a", "--filter", "status=exited", "--filter", "status=dead",
                                "--filter", "status=created", "--format", "{{.Names}}"], timeout=60)
-    stale = [name for name in (listing or "").split() if not name.startswith(APP_CONTAINER_PREFIX)]
+    # Not the apps, and not a stopped image builder (it is started again when needed).
+    stale = [name for name in (listing or "").split()
+             if not name.startswith((APP_CONTAINER_PREFIX, BUILDER_CONTAINER_PREFIX))]
     if stale and _docker(binary, ["rm", *stale], timeout=120) is not None:
         done.append(f"{len(stale)} stopped container(s)")
     return done
@@ -112,9 +123,9 @@ def clean_files(log_root, temp_dir=None, now=None) -> list[str]:
     return done
 
 
-def run(binary, log_root, data_path, aggressive=False, temp_dir=None) -> dict:
+def run(binary, log_root, data_path, aggressive=False, temp_dir=None, runtime=None) -> dict:
     before = free_percent(data_path)
-    done = clean_files(log_root, temp_dir) + clean_containers(binary, aggressive)
+    done = clean_files(log_root, temp_dir) + clean_containers(binary, aggressive, runtime)
     return {"done": done, "free_before": before, "free_after": free_percent(data_path)}
 
 

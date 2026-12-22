@@ -33,6 +33,15 @@ def _env_flag(name: str, default: str = "") -> bool:
     return os.environ.get(name, default).lower() in {"1", "true", "yes", "on"}
 
 
+def _optional_number(name: str, kind):
+    """A number from the environment, or None when it is empty or not a
+    number (the setting is then left to WebManager)."""
+    try:
+        return kind(os.environ.get(name, "").strip())
+    except ValueError:
+        return None
+
+
 _LICENSE = Path(__file__).resolve().parent.parent / "LICENSE"
 # Where the footer's version links to.
 PROJECT_URL = "https://github.com/coolguy1333/WebManager"
@@ -121,6 +130,10 @@ def create_app(test_config=None):
         APP_MAX_MEMORY_MB=int(os.environ.get("WEBMANAGER_APP_MAX_MEMORY_MB", "4096")),
         APP_MAX_CPUS=float(os.environ.get("WEBMANAGER_APP_MAX_CPUS", "2")),
         APP_START_TIMEOUT=int(os.environ.get("WEBMANAGER_APP_START_TIMEOUT", "60")),
+        # What all image builds together may use. Empty: WebManager decides
+        # (apps.default_build_limits). 0: no limit.
+        APP_BUILD_MEMORY_MB=_optional_number("WEBMANAGER_APP_BUILD_MEMORY_MB", int),
+        APP_BUILD_CPUS=_optional_number("WEBMANAGER_APP_BUILD_CPUS", float),
         # LAN Git servers (host names or IPv4 addresses, comma-separated) that
         # people who aren't super admins may use; other private addresses are refused.
         LAN_GIT_HOSTS=os.environ.get("WEBMANAGER_LAN_GIT_HOSTS", "").strip(),

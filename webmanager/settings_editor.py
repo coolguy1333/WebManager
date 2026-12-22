@@ -31,10 +31,12 @@ SAFE_VALUE_RE = re.compile(r"^[A-Za-z0-9@._+,-]*$")
 MAX_REQUEST_BYTES = 16 * 1024
 
 
-def _setting(key, label, kind, help_text, group, *, config=None, low=None, high=None, choices=None, apps=False):
+def _setting(key, label, kind, help_text, group, *, config=None, low=None, high=None, choices=None, apps=False,
+             optional=False):
+    # optional: a number that may be left empty (WebManager then decides).
     return {
         "key": key, "label": label, "kind": kind, "help": help_text, "group": group,
-        "config": config, "low": low, "high": high, "choices": choices, "apps": apps,
+        "config": config, "low": low, "high": high, "choices": choices, "apps": apps, "optional": optional,
     }
 
 
@@ -80,6 +82,13 @@ SETTINGS = [
     _setting("WEBMANAGER_APP_START_TIMEOUT", "App start timeout (seconds)", "int",
              "How long an app may take to start answering.", "App limits", config="APP_START_TIMEOUT",
              low=10, high=900, apps=True),
+    _setting("WEBMANAGER_APP_BUILD_MEMORY_MB", "Memory for building apps (MB)", "int",
+             "What all image builds together may use, so a heavy build can't starve the running apps. "
+             "Empty: 60% of the machine's memory. 0: no limit.", "App limits", config="APP_BUILD_MEMORY_MB",
+             low=0, high=262144, apps=True, optional=True),
+    _setting("WEBMANAGER_APP_BUILD_CPUS", "CPUs for building apps", "float",
+             "Empty: all but half a core. 0: no limit.", "App limits", config="APP_BUILD_CPUS",
+             low=0, high=256, apps=True, optional=True),
 ]
 # Never on the Settings form: a replica copies these from its primary
 # (config_sync.py) so it can take over Google sign-in when promoted.
@@ -135,6 +144,8 @@ def normalize(key: str, raw, allow_sync_only: bool = False) -> str:
             raise ValueError(f"{label}: only letters, digits, - and _ are allowed.")
         return value
     if kind in ("int", "float"):
+        if not value and setting["optional"]:
+            return ""
         try:
             number = int(value) if kind == "int" else float(value)
         except ValueError:
