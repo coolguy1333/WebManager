@@ -1,5 +1,25 @@
 # Changelog
 
+## [2.23.0](https://github.com/coolguy1333/WebManager/compare/v2.22.1...v2.23.0) (2026-12-22)
+
+
+### Features
+
+* changing or resetting a password signs the account out on other devices ([5b0442c](https://github.com/coolguy1333/WebManager/commit/5b0442c15c09a1430eef8aefed00e91ca2e47a3e))
+* end other sign-ins on a password change, and sign out everywhere ([5131e0d](https://github.com/coolguy1333/WebManager/commit/5131e0d2e4da94bd75cecb09179a832ac945a350))
+* end other sign-ins on a password change, and sign out everywhere ([5b0442c](https://github.com/coolguy1333/WebManager/commit/5b0442c15c09a1430eef8aefed00e91ca2e47a3e))
+
+
+### Bug Fixes
+
+* an app's Dockerfile can't ADD from this server or a private network address ([2eb223b](https://github.com/coolguy1333/WebManager/commit/2eb223b9861fc343dc23a582a45b168e48667bf8))
+* delete areas look the same for sites, apps and the admin pages ([2eb223b](https://github.com/coolguy1333/WebManager/commit/2eb223b9861fc343dc23a582a45b168e48667bf8))
+* every button on the sign-in pages has the same height ([2eb223b](https://github.com/coolguy1333/WebManager/commit/2eb223b9861fc343dc23a582a45b168e48667bf8))
+* refuse app builds that download from private addresses, and tidy four layouts ([bd30770](https://github.com/coolguy1333/WebManager/commit/bd307700c93ae3c58544e986eb9bf78e7965bc01))
+* refuse app builds that download from private addresses, and tidy four layouts ([2eb223b](https://github.com/coolguy1333/WebManager/commit/2eb223b9861fc343dc23a582a45b168e48667bf8))
+* the folder picker's options use the same boxes as a site's settings ([2eb223b](https://github.com/coolguy1333/WebManager/commit/2eb223b9861fc343dc23a582a45b168e48667bf8))
+* the People & access tabs no longer shift on the Plans page ([2eb223b](https://github.com/coolguy1333/WebManager/commit/2eb223b9861fc343dc23a582a45b168e48667bf8))
+
 ## [2.22.1](https://github.com/coolguy1333/WebManager/compare/v2.22.0...v2.22.1) (2026-12-21)
 
 
