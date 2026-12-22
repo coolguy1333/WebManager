@@ -90,12 +90,12 @@
         <summary>{{ ui.icon('settings', 14) }}More options</summary>
         <div class="stack mt-16">
           {% if site_domains %}
-          <label class="check plain">
+          <label class="check">
             <input type="checkbox" name="use_domain_root" data-choice-root{% if draft.use_domain_root %} checked{% endif %}>
             <span><strong>Use the bare domain</strong><small>For example <code>example.com</code> instead of <code>name.example.com</code>. Only one site or app per domain can.</small></span>
           </label>
           {% endif %}
-          <label class="check plain" data-site-only>
+          <label class="check" data-site-only>
             <input type="checkbox" name="spa_fallback"{% if not draft or draft.spa_fallback %} checked{% endif %}>
             <span><strong>Single-page app</strong><small>Unknown paths show the index page (React, Vue and similar routers need this).</small></span>
           </label>
