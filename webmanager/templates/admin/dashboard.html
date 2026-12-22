@@ -341,6 +341,17 @@
 </div>
 {% endif %}
 
+{% if cookie_neighbours %}
+<div class="alert warning mb-24" id="cookie-neighbour-warning" role="alert">
+  {{ ui.icon('alert') }}
+  <div class="alert-body">
+    <strong>Websites are hosted right next to this dashboard's address</strong>
+    Sites on {% for site_domain, dashboard_host in cookie_neighbours[:3] %}<code>{{ site_domain }}</code>{{ ", " if not loop.last }}{% endfor %}{% if cookie_neighbours|length > 3 %} and {{ cookie_neighbours|length - 3 }} more{% endif %} share cookies with the dashboard at {% for host in cookie_neighbours|map("last")|unique %}<code>{{ host }}</code>{{ ", " if not loop.last }}{% endfor %}. A website hosted there could plant its own sign-in cookie on the dashboard.
+    <details class="mt-8"><summary>How to fix it</summary><p class="mt-8">Best: open the dashboard over https only and set <code>WEBMANAGER_SESSION_COOKIE_SECURE=1</code> in <code>/etc/webmanager/webmanager.env</code>, then run <code>sudo systemctl restart webmanager</code>. The sign-in cookie is then one only this exact address can set. Or host the websites on a different domain than the dashboard's.</p></details>
+  </div>
+</div>
+{% endif %}
+
 {% if insecure_cookie_reasons %}
 <div class="alert warning mb-24" id="insecure-cookie-warning" role="alert">
   {{ ui.icon('alert') }}
@@ -930,7 +941,7 @@ bash setup.sh --replica-of {{ join_address }} --peer-token {{ mesh_token }} --an
           {% elif setting.kind == "choice" %}
             <select id="{{ field_id }}" name="{{ setting.key }}"{% if setting.help %} aria-describedby="{{ field_id }}-help"{% endif %}>{% for choice in setting.choices %}<option value="{{ choice }}" {% if value == choice %}selected{% endif %}>{{ choice }}</option>{% endfor %}</select>
           {% elif setting.kind in ("int", "float") %}
-            <input id="{{ field_id }}" type="number" name="{{ setting.key }}" value="{{ value }}" min="{{ setting.low }}" max="{{ setting.high }}" step="{{ '1' if setting.kind == 'int' else '0.05' }}" required{% if setting.help %} aria-describedby="{{ field_id }}-help"{% endif %}>
+            <input id="{{ field_id }}" type="number" name="{{ setting.key }}" value="{{ value }}" min="{{ setting.low }}" max="{{ setting.high }}" step="{{ '1' if setting.kind == 'int' else '0.05' }}"{% if setting.optional %} placeholder="Automatic"{% else %} required{% endif %}{% if setting.help %} aria-describedby="{{ field_id }}-help"{% endif %}>
           {% else %}
             <input id="{{ field_id }}" name="{{ setting.key }}" value="{{ value|replace(',', ', ') }}" autocomplete="off" spellcheck="false" placeholder="{{ 'you@gmail.com, someone@example.com' if setting.kind == 'emails' else ('gitea.lan, 192.168.1.20' if setting.kind == 'hosts' else 'example.com') }}"{% if setting.help %} aria-describedby="{{ field_id }}-help"{% endif %}>
           {% endif %}

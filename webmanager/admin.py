@@ -40,6 +40,7 @@ from .domains import (
 )
 import secrets
 
+from . import domains as domain_support
 from . import activity, app_limits, backups, config_sync, failover, health, mesh, notifications, plans, quotas, server_aliases, server_control, settings_editor, settings_rollout, system_metrics
 from .security import insecure_cookie_reasons, login_required, validate_csrf
 from .version import VERSION
@@ -325,6 +326,13 @@ def dashboard():
             + (["this page was opened over https"] if not current_app.config.get("SESSION_COOKIE_SECURE")
                and dashboard_reached_over_https() else [])
             if active_section == "updates"
+            else []
+        ),
+        # Websites hosted next to the dashboard's own name, without the
+        # sign-in cookie that only this exact host can set.
+        cookie_neighbours=(
+            domain_support.site_domains_next_to_dashboard(get_db(), [request.host.rsplit(":", 1)[0].strip("[]")])
+            if active_section == "updates" and not current_app.config.get("SESSION_COOKIE_SECURE")
             else []
         ),
         app_control=(

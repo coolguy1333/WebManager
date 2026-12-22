@@ -228,6 +228,64 @@ class InsecureCookieWarningTests(Case):
         self.assertNotIn('id="insecure-cookie-warning"', self.page(HTTPS_CF))
 
 
+class CookieNeighbourWarningTests(Case):
+    """Websites hosted next to the dashboard's own name are flagged on the
+    System page, unless the sign-in cookie is the https-only "__Host-" one."""
+
+    def setUp(self):
+        super().setUp()
+        self.login_user(self.add_user("root", is_admin=True))
+
+    def page(self):
+        return html.unescape(self.client.get("/admin/?section=updates").get_data(as_text=True))
+
+    def test_families(self):
+        from webmanager.domains import cookie_family
+        self.assertEqual(cookie_family("dash.example.com"), "example.com")
+        self.assertEqual(cookie_family("a.b.example.co.uk"), "example.co.uk")
+        self.assertEqual(cookie_family("Example.com."), "example.com")
+        for not_a_name in ("localhost", "192.168.1.20", "::1", ""):
+            self.assertEqual(cookie_family(not_a_name), "")
+
+    def test_neighbours_are_found(self):
+        import sqlite3
+        from webmanager.domains import site_domains_next_to_dashboard
+        database = sqlite3.connect(":memory:")
+        database.row_factory = sqlite3.Row
+        database.executescript(
+            "CREATE TABLE domains (name TEXT); CREATE TABLE dashboard_domains (name TEXT);"
+            "INSERT INTO domains VALUES ('sites.example.com'), ('other.org'), ('example.net');"
+            "INSERT INTO dashboard_domains VALUES ('dash.example.com');"
+        )
+        self.assertEqual(site_domains_next_to_dashboard(database), [("sites.example.com", "dash.example.com")])
+        self.assertEqual(
+            site_domains_next_to_dashboard(database, ["panel.example.net", None, "192.168.1.20"]),
+            [("example.net", "panel.example.net"), ("sites.example.com", "dash.example.com")],
+        )
+
+    def test_shown_on_the_system_page_only_without_secure_cookies(self):
+        from webmanager import domains
+        neighbours = [("sites.example.com", "dash.example.com")]
+        with patch.object(domains, "site_domains_next_to_dashboard", return_value=neighbours):
+            page = self.page()
+            self.assertIn('id="cookie-neighbour-warning"', page)
+            self.assertIn("sites.example.com", page)
+            self.assertIn("WEBMANAGER_SESSION_COOKIE_SECURE=1", page)
+            self.app.config["SESSION_COOKIE_SECURE"] = True
+            self.assertNotIn('id="cookie-neighbour-warning"', self.page())
+
+    def test_not_shown_when_nothing_is_next_to_it(self):
+        from webmanager import domains
+        with patch.object(domains, "site_domains_next_to_dashboard", return_value=[]):
+            self.assertNotIn('id="cookie-neighbour-warning"', self.page())
+
+    def test_sites_under_the_dashboards_own_domain_are_flagged(self):
+        # The test server hosts sites under webmanager.example, the dashboard's own name.
+        page = self.page()
+        self.assertIn('id="cookie-neighbour-warning"', page)
+        self.assertIn("<code>webmanager.example</code>", page)
+
+
 class AccountEditingTests(Case):
     def setUp(self):
         super().setUp()

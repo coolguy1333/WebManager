@@ -136,6 +136,40 @@ def domain_is_dashboard(database, domain: str) -> bool:
     return domain.lower().rstrip(".") in dashboard_hostnames(database)
 
 
+_TWO_PART_ENDINGS = {"ac", "co", "com", "edu", "gov", "net", "org"}
+
+
+def cookie_family(hostname: str) -> str:
+    """The name a browser lets every host under it share cookies on, as well
+    as it can be told without the public suffix list: the last two labels
+    (example.com), or three for endings like co.uk. "" for an address or a
+    single-label name."""
+    hostname = (hostname or "").lower().rstrip(".")
+    labels = hostname.split(".")
+    if len(labels) < 2 or ":" in hostname or labels[-1].isdigit():
+        return ""
+    two_part = len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _TWO_PART_ENDINGS
+    return ".".join(labels[-3:] if two_part else labels[-2:])
+
+
+def site_domains_next_to_dashboard(database, extra_dashboard_hosts=()) -> list[tuple[str, str]]:
+    """[(site domain, dashboard address)] where websites are hosted on a name
+    next to (or under) the dashboard's, like site.example.com beside
+    dashboard.example.com. A browser lets such a website set cookies for the
+    whole family, so without the "__Host-" sign-in cookie (secure cookies) a
+    hosted site could plant its own sign-in cookie on the dashboard."""
+    hosts = sorted(dashboard_hostnames(database) | {h.lower().rstrip(".") for h in extra_dashboard_hosts if h})
+    families = {host: cookie_family(host) for host in hosts}
+    found = []
+    for row in database.execute("SELECT name FROM domains ORDER BY name").fetchall():
+        family = cookie_family(row["name"])
+        for host in hosts:
+            if family and family == families[host]:
+                found.append((row["name"], host))
+                break
+    return found
+
+
 def default_domain(database):
     blocked = blocked_domain_names(database)
     domain = database.execute(
