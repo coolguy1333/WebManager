@@ -691,6 +691,7 @@ class RuntimeManager:
                             site["port"],
                             hostnames,
                             gateway_port if hostnames else None,
+                            strict=False,
                         )
                     except NginxConfigError:
                         upgraded = current
@@ -1074,13 +1075,32 @@ class RuntimeManager:
                         site_config = route_site_config(
                             site_config, site["port"], hostnames, gateway_port
                         )
+                    # Stored configs get the older deny-list check, so an
+                    # update never takes a running site offline; every save
+                    # in the editor gets the strict allow list.
                     validate_site_config(
                         site_config,
                         site["document_root"],
                         site["port"],
                         hostnames,
                         gateway_port,
+                        strict=False,
                     )
+                    try:
+                        validate_site_config(
+                            site_config,
+                            site["document_root"],
+                            site["port"],
+                            hostnames,
+                            gateway_port,
+                        )
+                    except NginxConfigError as strict_exc:
+                        self.app.logger.warning(
+                            "%s keeps an Nginx config saved before the directive allow list: %s "
+                            "It still runs, but the next save in the config editor must pass.",
+                            site["name"],
+                            strict_exc,
+                        )
                 except NginxConfigError as exc:
                     message = f"{site['name']} has an unsafe Nginx config: {exc}"
                     if site["id"] == activating_site_id:

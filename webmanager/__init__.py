@@ -266,7 +266,10 @@ def create_app(test_config=None):
     app.config["SESSION_COOKIE_NAME"] = session_cookie_name(app.config["SESSION_COOKIE_SECURE"])
 
     if app.config["TRUST_PROXY"]:
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+        # Only the client address and scheme come from the local Nginx. The
+        # host is always the request's own Host header (Nginx sets it), never
+        # X-Forwarded-Host, which a client or a forwarding peer could choose.
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0)
 
     for key in ("REPOSITORY_ROOT", "NGINX_ROOT", "LOG_ROOT"):
         managed_files.ensure_directory(app.config[key])

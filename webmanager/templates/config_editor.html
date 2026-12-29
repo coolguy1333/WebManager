@@ -14,7 +14,7 @@
   {{ ui.icon('shield') }}
   <div class="alert-body">
     <strong>Guardrails</strong>
-    Keep the managed hostnames, ports, document root, and <code>disable_symlinks on</code>. Proxy, include, SSI, module, TLS, and file-writing directives are blocked, as are <code>..</code> paths and client-controlled variables (only <code>$uri</code>, <code>$host</code>, <code>$scheme</code> and similar are allowed).
+    Keep the managed hostnames, ports, document root, and <code>disable_symlinks on</code>. Only static-site directives can be used (<code>location</code>, <code>try_files</code>, <code>return</code>, <code>rewrite</code>, <code>error_page</code>, <code>add_header</code>, <code>expires</code>, <code>gzip</code>, <code>types</code>, <code>autoindex</code> and similar); proxy, include, SSI, module, TLS, file-writing and any other directives are refused, as are <code>..</code> paths and client-controlled variables (only <code>$uri</code>, <code>$host</code>, <code>$scheme</code> and similar are allowed).
   </div>
 </div>
 

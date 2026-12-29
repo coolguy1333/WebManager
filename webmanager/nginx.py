@@ -4,6 +4,71 @@ import socket
 from pathlib import Path
 
 
+# Directives a user-edited static site config may use. Anything else is
+# refused: an allow list, so a directive nobody thought about (a new module,
+# a file writer, a proxy) can't slip in. These cover everything WebManager
+# generates plus the usual static-site tweaks (redirects, headers, caching,
+# compression, MIME types, directory listings).
+ALLOWED_DIRECTIVES = frozenset({
+    "absolute_redirect",
+    "add_header",
+    "allow",
+    "autoindex",
+    "autoindex_exact_size",
+    "autoindex_format",
+    "autoindex_localtime",
+    "break",
+    "charset",
+    "charset_types",
+    "chunked_transfer_encoding",
+    "client_max_body_size",
+    "default_type",
+    "deny",
+    "disable_symlinks",
+    "error_page",
+    "etag",
+    "expires",
+    "gzip",
+    "gzip_comp_level",
+    "gzip_disable",
+    "gzip_min_length",
+    "gzip_proxied",
+    "gzip_static",
+    "gzip_types",
+    "gzip_vary",
+    "if",
+    "if_modified_since",
+    "index",
+    "internal",
+    "limit_except",
+    "limit_rate",
+    "limit_rate_after",
+    "listen",
+    "location",
+    "log_not_found",
+    "merge_slashes",
+    "override_charset",
+    "port_in_redirect",
+    "recursive_error_pages",
+    "return",
+    "rewrite",
+    "root",
+    "server_name",
+    "server_name_in_redirect",
+    "source_charset",
+    "sub_filter",
+    "sub_filter_last_modified",
+    "sub_filter_once",
+    "try_files",
+    "types",
+})
+# Inside a types { } block each entry is "mime/type ext ...;".
+MIME_TYPE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+-]*/[A-Za-z0-9][A-Za-z0-9.+-]*$")
+
+# The old deny list. Configs saved before the allow list are still checked
+# against it when they are written out, so a site that has been running with
+# an unusual (but never dangerous) directive isn't taken offline by an
+# update; the allow list applies to every save in the config editor.
 BLOCKED_DIRECTIVES = {
     "access_log",
     "alias",
@@ -515,7 +580,14 @@ def validate_site_config(
     port: int,
     hostname: str | list[str] | tuple[str, ...] | None = None,
     gateway_port: int | None = None,
+    strict: bool = True,
 ):
+    """Refuse a site config that could reach outside its own site.
+
+    ``strict`` (the default, used for every save) allows only
+    ALLOWED_DIRECTIVES. ``strict=False`` is the older deny-list check, used
+    only when already stored configs are written out again.
+    """
     directives = _parse_directives(_tokenize(config))
     if len(directives) != 1 or directives[0][0].lower() != "server" or directives[0][2] is None:
         raise NginxConfigError("Configuration must contain exactly one server block.")
@@ -559,13 +631,31 @@ def validate_site_config(
                 f"The server block must keep hostnames {' '.join(hostnames)}."
             )
 
-    def inspect(children, inside_server=True):
+    def inspect(children, inside_server=True, in_types=False):
         for name, arguments, nested in children:
             directive = name.lower()
             if directive == "server" and inside_server:
                 raise NginxConfigError("Nested or additional server blocks are not allowed.")
             for token in (name, *arguments):
                 _check_token(token)
+            if in_types:
+                if (
+                    nested is not None
+                    or not MIME_TYPE_RE.match(name)
+                    or not arguments
+                    or not all(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]*", value) for value in arguments)
+                ):
+                    raise NginxConfigError(
+                        "A types block may only list MIME types and file extensions."
+                    )
+                continue
+            if strict and directive not in ALLOWED_DIRECTIVES:
+                raise NginxConfigError(
+                    f"The {name} directive is not allowed in managed configs. Allowed: "
+                    f"{', '.join(sorted(ALLOWED_DIRECTIVES))}."
+                )
+            if directive == "types" and nested is None:
+                raise NginxConfigError("types needs a { } block.")
             if (
                 directive in BLOCKED_DIRECTIVES
                 or directive.endswith("_pass")
@@ -597,7 +687,7 @@ def validate_site_config(
                     raise NginxConfigError("disable_symlinks must remain enabled.")
 
             if nested is not None:
-                inspect(nested)
+                inspect(nested, in_types=strict and directive == "types")
 
     inspect(directives[0][2])
     if port not in seen_ports:
