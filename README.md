@@ -2764,8 +2764,12 @@ Before exposing WebManager publicly:
     firewall rule (see [APP_HOSTING.md](docs/APP_HOSTING.md#2-security-model-read-this-first)).
 
 The Nginx editor enforces each site's hostname, internal ports, document root,
-and symlink protection. It also rejects proxy, include, SSI, write, module, and
-other unsafe directives, parent-directory (`..`) paths, and any variable that
+and symlink protection. Only an allow list of static-site directives can be
+saved (`location`, `try_files`, `return`, `rewrite`, `error_page`, `add_header`,
+`expires`, `gzip*`, `types`, `autoindex*` and similar); proxy, include, SSI,
+write, module and anything else is refused. Configs saved before the allow list
+keep running under the older deny-list check until they are next edited. It
+also rejects parent-directory (`..`) paths, and any variable that
 carries raw client input (for example `$arg_*`, `$http_*`, `$cookie_*`, or
 `$request_uri`). Only normalised variables such as `$uri`, `$host`, `$scheme`,
 and regex captures are allowed, so a site config cannot be used to read files
