@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.24.1](https://github.com/coolguy1333/WebManager/compare/v2.24.0...v2.24.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* ignore X-Forwarded-Host and allow-list site config directives ([76fdac1](https://github.com/coolguy1333/WebManager/commit/76fdac18a7d5bf76335de58f260bd0d1737304b5))
+* ignore X-Forwarded-Host and allow-list site config directives ([9c77437](https://github.com/coolguy1333/WebManager/commit/9c7743774864672a14c6adcb7a32d8bb46d33787))
+
 ## [2.24.0](https://github.com/coolguy1333/WebManager/compare/v2.23.0...v2.24.0) (2026-12-22)
 
 
